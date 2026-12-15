@@ -1,17 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: brain_store
-# DESCRIPTION: Almacen del cerebro propio de AtlasGeo: un GRAFO de conocimiento
-#   (nodos + aristas) persistido como JSONL append-only (nodes.jsonl y
-#   edges.jsonl) — legible, versionable en git y sin dependencias. Cada registro
-#   lleva un `seq` (microsegundos) monotono, asi cualquier proceso (gateway, WebUI,
-#   CLI) puede leer SOLO lo nuevo desde un offset y mostrarlo en tiempo real.
-#   Event-sourcing: el ultimo registro de un id gana; nunca se reescribe el
-#   archivo (solo se agrega), por eso varios procesos pueden escribir a la vez.
-# INPUTS: {"root": "Path carpeta del cerebro", "layer": "learning|base"}
-# OUTPUTS: {"nodes/edges": "dicts", "changes(since)": "registros nuevos", "search()": "ranking lexico"}
-# DEPENDENCIES: [json, re, threading, msvcrt|fcntl]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Almacen del cerebro propio de AtlasGeo: un GRAFO de conocimiento (nodos + aristas) persistido como JSONL
+append-only (nodes.jsonl y edges.jsonl) — legible, versionable en git y sin dependencias. Cada registro lleva
+un `seq` (microsegundos) monotono, asi cualquier proceso (gateway, WebUI, CLI) puede leer SOLO lo nuevo desde
+un offset y mostrarlo en tiempo real. Event-sourcing: el ultimo registro de un id gana; nunca se reescribe el
+archivo (solo se agrega), por eso varios procesos pueden escribir a la vez."""
 
 from __future__ import annotations
 
@@ -23,16 +14,12 @@ import os
 import re
 import threading
 import time
-import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-try:  # Windows
-    import msvcrt  # type: ignore[import-not-found]
-except ImportError:  # pragma: no cover - POSIX
-    msvcrt = None  # type: ignore[assignment]
-    import fcntl  # type: ignore[import-not-found]
+from atlasgeo_ai.core.fsutil import atomic_write_text, os_file_lock
+from atlasgeo_ai.core.text import fold
 
 _log = logging.getLogger(__name__)
 
@@ -63,8 +50,7 @@ def slugify(text: str) -> str:
     """Id estable y legible. Si el titulo pierde informacion (alfabeto no latino, truncado a 64) se
     agrega un sufijo corto de hash del original para que dos titulos distintos NO colapsen en el mismo id."""
     raw = str(text)
-    norm = unicodedata.normalize("NFKD", raw.lower())
-    norm = "".join(c for c in norm if not unicodedata.combining(c))
+    norm = fold(raw)
     slug = re.sub(r"[^a-z0-9_]+", "_", norm).strip("_")
     lossy = any(c.isalnum() and not c.isascii() for c in norm)
     if not slug and not raw.strip():
@@ -77,9 +63,7 @@ def slugify(text: str) -> str:
 
 
 def tokens(text: str) -> list[str]:
-    text = unicodedata.normalize("NFKD", str(text).lower())
-    text = "".join(c for c in text if not unicodedata.combining(c))
-    return [t for t in _TOKEN_RE.findall(text) if len(t) > 2]
+    return [t for t in _TOKEN_RE.findall(fold(text)) if len(t) > 2]
 
 
 def _now() -> str:
@@ -119,38 +103,10 @@ def _sanitize_node(rec: dict[str, Any], layer: str) -> None:
 
 @contextlib.contextmanager
 def _file_lock(path: Path, timeout: float = _LOCK_TIMEOUT) -> Iterator[None]:
-    """Lock exclusivo ENTRE PROCESOS sobre un archivo auxiliar (msvcrt en Windows, fcntl en POSIX).
-
-    Si no se logra en `timeout`, se continua sin lock (mejor escribir que perder el nodo)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fh = path.open("a+b")
-    locked = False
-    try:
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                if msvcrt is not None:
-                    fh.seek(0)
-                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                locked = True
-                break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    _log.warning("lock del grafo %s no obtenido en %.0fs; se escribe sin lock", path, timeout)
-                    break
-                time.sleep(0.02)
+    """Lock exclusivo ENTRE PROCESOS sobre un archivo auxiliar. Si no se logra en `timeout`, se continua sin lock
+    (mejor escribir que perder el nodo)."""
+    with os_file_lock(path, timeout, strict=False):
         yield
-    finally:
-        if locked:
-            with contextlib.suppress(OSError):
-                if msvcrt is not None:
-                    fh.seek(0)
-                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-        fh.close()
 
 
 class GraphStore:
@@ -229,7 +185,10 @@ class GraphStore:
                         if rec.get("deleted"):     # tombstone: el nodo (y sus aristas) dejan de existir
                             self._nodes.pop(rec["id"], None)
                             self._tok_cache.pop(rec["id"], None)
-                            for key in [k for k in self._edges if rec["id"] in (k[0], k[1])]:
+                            # Solo las aristas ANTERIORES al borrado: las aristas se leen antes que los nodos, asi
+                            # que aqui ya estan tambien las de un nodo recreado despues (esas siguen vivas).
+                            for key in [k for k, e in self._edges.items()
+                                        if rec["id"] in (k[0], k[1]) and _as_int(e.get("seq")) < rec["seq"]]:
                                 del self._edges[key]
                             sink.append(rec)
                             continue
@@ -347,6 +306,36 @@ class GraphStore:
             self._last_seq = max(time.time_ns() // 1000, self._last_seq + 1)
             return self._last_seq
 
+    def compact(self) -> dict[str, dict[str, int]]:
+        """Reescribe la capa con su estado vivo: una linea por nodo y por arista, sin versiones viejas, parches ni
+        tombstones (el JSONL es append-only y crece con cada cambio). Va bajo el lock entre procesos y cada archivo se
+        reemplaza de forma atomica: los demas lectores ven que cambio su inicio y lo releen. Devuelve las lineas de
+        cada archivo antes y despues."""
+        if not self.writable:
+            raise PermissionError(f"la capa '{self.layer}' es de solo lectura")
+        report: dict[str, dict[str, int]] = {}
+        with _file_lock(self.root / LOCK_FILE):
+            self.refresh()
+            with self._lock:
+                live = {NODES_FILE: list(self._nodes.values()), EDGES_FILE: list(self._edges.values())}
+            for fname, records in live.items():
+                path = self.root / fname
+                try:
+                    before = path.read_bytes().count(b"\n")
+                except OSError:
+                    before = 0
+                if not before and not records:
+                    continue
+                records.sort(key=lambda r: _as_int(r.get("seq")))
+                text = "".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n" for r in records)
+                atomic_write_text(path, text, newline="\n")
+                report[fname] = {"before": before, "after": len(records)}
+            with self._lock:
+                for fname in live:
+                    self._reset(fname)
+        self.refresh()
+        return report
+
     def _append(self, fname: str, rec: dict[str, Any]) -> None:
         if not self.writable:
             raise PermissionError(f"la capa '{self.layer}' es de solo lectura")
@@ -424,6 +413,7 @@ class GraphStore:
             return False
         self._append(NODES_FILE, {"id": node_id, "deleted": True, "layer": self.layer, "seq": self._next_seq()})
         self._nodes.pop(node_id, None)
+        self._tok_cache.pop(node_id, None)
         for key in [k for k in self._edges if node_id in (k[0], k[1])]:
             del self._edges[key]
         return True

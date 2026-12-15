@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_process_control_tests
-# DESCRIPTION: Tests de process_control.kill_software: solo PIDs de AtlasGeo por
-#   defecto, confirmacion (force_all) para el resto y distincion de
-#   "acceso denegado" frente a "no esta en ejecucion". Sin procesos reales.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento de kill_software y del registro de PIDs"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de process_control.kill_software: solo PIDs de AtlasGeo por defecto, confirmacion (force_all) para el
+resto y distincion de "acceso denegado" frente a "no esta en ejecucion". Sin procesos reales."""
 
 from __future__ import annotations
 

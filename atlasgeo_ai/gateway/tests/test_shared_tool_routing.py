@@ -1,12 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: shared_tool_routing_tests
-# DESCRIPTION: export_layers_to_gpkg existe en QGIS y en ArcGIS Pro; el router la envia al servidor correcto
-#   segun los argumentos (layer_id -> qgis; memory\x / .gdb -> arcgispro) en vez de "gana la ultima registrada".
-# INPUTS: {}
-# OUTPUTS: {"asserts": "servidor elegido"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""export_layers_to_gpkg existe en QGIS y en ArcGIS Pro; el router la envia al servidor correcto segun los
+argumentos (layer_id -> qgis; memory\\x / .gdb -> arcgispro) en vez de "gana la ultima registrada"."""
+
 from types import SimpleNamespace
 
 from atlasgeo_ai.gateway.router import _pick_export_layers_to_gpkg

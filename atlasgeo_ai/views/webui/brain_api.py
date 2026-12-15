@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_brain_api
-# DESCRIPTION: API de la vista "Cerebro" (grafo 3D en tiempo real). Solo lee el
-#   cerebro: se dibujan la capa BASE (solo lectura salvo en un checkout) y la de
-#   APRENDIZAJE, y la vista deja ocultar el BASE. El gateway y la WebUI son procesos distintos: la vista se
-#   actualiza leyendo lo nuevo del JSONL (changes?since=), sin canal push.
-# INPUTS: {"since": "int seq", "id": "str nodo", "q": "str busqueda"}
-# OUTPUTS: {"json": "grafo compacto, cambios, detalle de nodo, busqueda"}
-# DEPENDENCIES: [fastapi, atlasgeo_ai.brain]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""API de la vista "Cerebro" (grafo 3D en tiempo real). Solo lee el cerebro: se dibujan la capa BASE (solo
+lectura salvo en un checkout) y la de APRENDIZAJE, y la vista deja ocultar el BASE. El gateway y la WebUI son
+procesos distintos: la vista se actualiza leyendo lo nuevo del JSONL (changes?since=), sin canal push."""
 
 from __future__ import annotations
 

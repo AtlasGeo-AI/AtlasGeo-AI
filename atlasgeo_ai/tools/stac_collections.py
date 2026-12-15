@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: stac_collections
-# DESCRIPTION: Colecciones de los catalogos STAC publicos (earth-search de AWS y Planetary Computer) para el
-#   buscador del editor de workflows: se leen una vez y se guardan en ~/.atlasgeo/cache/stac_collections.json
-#   (una semana). Cada coleccion dice en que catalogo esta, asi la caja se configura sola con su `stac_url`.
-# INPUTS: {"query": "str texto a buscar"}
-# OUTPUTS: {"items": "list[{id, title, description, group, set}]"}
-# DEPENDENCIES: [pystac-client]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Colecciones de los catalogos STAC publicos (earth-search de AWS y Planetary Computer) para el buscador del
+editor de workflows: se leen una vez y se guardan en ~/.atlasgeo/cache/stac_collections.json (una semana).
+Cada coleccion dice en que catalogo esta, asi la caja se configura sola con su `stac_url`."""
 
 from __future__ import annotations
 
@@ -17,11 +10,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import cache_dir
+from atlasgeo_ai.builtin_mcps.remote_sensing.catalog import DEFAULT_STAC_URL, PLANETARY_STAC_URL
+from atlasgeo_ai.paths import stac_assets_cache_path, stac_collections_cache_path
 
 # Alias que entiende el servidor remote_sensing (`stac_url`) y nombre para mostrar de cada catalogo.
-CATALOGS = (("earth-search", "earth-search (AWS)", "https://earth-search.aws.element84.com/v1"),
-            ("planetary-computer", "Planetary Computer", "https://planetarycomputer.microsoft.com/api/stac/v1"))
+CATALOGS = (("earth-search", "earth-search (AWS)", DEFAULT_STAC_URL),
+            ("planetary-computer", "Planetary Computer", PLANETARY_STAC_URL))
 # En earth-search estas colecciones estan en buckets de AWS de pago por descarga: sin cuenta de AWS fallan. En el
 # buscador va primero la copia gratuita de Planetary Computer y la de AWS lo avisa.
 AWS_REQUESTER_PAYS = frozenset({"landsat-c2-l2", "sentinel-1-grd", "sentinel-2-l1c"})
@@ -33,7 +27,7 @@ DESCRIPTION_CHARS = 120
 
 
 def _cache_path() -> Path:
-    return cache_dir() / "stac_collections.json"
+    return stac_collections_cache_path()
 
 
 def _fetch() -> list[dict[str, Any]]:
@@ -109,7 +103,7 @@ def _is_band(name: str, meta: dict[str, Any]) -> bool:
 
 
 def _assets_cache() -> Path:
-    return cache_dir() / ASSET_CACHE
+    return stac_assets_cache_path()
 
 
 def _fetch_assets(collection: str) -> list[dict[str, str]] | None:

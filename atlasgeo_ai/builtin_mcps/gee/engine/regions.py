@@ -9,8 +9,8 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session
 from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _check_bbox
-from atlasgeo_ai.builtin_mcps.gee.engine.settings import MAX_ASSET_REGION_FEATURES, _EE_ASSET_RE
-from atlasgeo_ai.tools import gee_auth, gee_recipes
+from atlasgeo_ai.builtin_mcps.gee.engine.settings import _EE_ASSET_RE, MAX_ASSET_REGION_FEATURES
+from atlasgeo_ai.tools import gee_auth, gee_inputs
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ def _region_from_asset(asset_id: str, region_filter: str = "") -> dict[str, Any]
     try:
         fc = ee.FeatureCollection(asset_id)
         data = fc.limit(MAX_ASSET_REGION_FEATURES).getInfo() or {}
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise ValueError(f"no pude leer el asset '{asset_id}': {gee_auth._explain(str(exc))}") from exc
     feats = [f for f in (data.get("features") or []) if f.get("geometry")]
     needle = (region_filter or "").strip().lower()
@@ -40,7 +40,7 @@ def _region_from_asset(asset_id: str, region_filter: str = "") -> dict[str, Any]
             raise ValueError(f"ningun poligono del asset contiene '{region_filter}'")
     if not feats:
         raise ValueError(f"el asset '{asset_id}' no tiene geometrias (¿es una tabla de poligonos?)")
-    info = gee_recipes.load_region(json.dumps({"type": "FeatureCollection", "features": feats}))
+    info = gee_inputs.load_region(json.dumps({"type": "FeatureCollection", "features": feats}))
     info["name"] = asset_id.rsplit("/", 1)[-1]
     info["source"] = asset_id
     return info
@@ -55,7 +55,7 @@ def _resolve_region(
         try:
             if _is_ee_asset_id(region):
                 return _region_from_asset(str(region).strip(), region_filter), None
-            r = gee_recipes.load_region(str(region), region_filter)
+            r = gee_inputs.load_region(str(region), region_filter)
         except Exception as exc:  # noqa: BLE001
             return None, f"Region no valida: {exc}"
         return r, None
@@ -64,7 +64,7 @@ def _resolve_region(
         return None, err
     box = [float(v) for v in bbox]
     return {
-        "geometry": gee_recipes.bbox_geometry(box),
+        "geometry": gee_inputs.bbox_geometry(box),
         "bbox": box,
         "name": "",
         "features": 1,
@@ -79,8 +79,8 @@ def _workspace_target(region: str, workspace: str = "") -> tuple[str, Path] | No
     """(nombre, raiz) del workspace donde guardar el resultado: el de la sesion (`workspace`, que el gateway
     pasa solo) o, si no, el que contiene el AOI (`region`). Nunca el de otra sesion/WebUI. None si no hay."""
     try:
-        from atlasgeo_ai.gateway.pathguard import workspace_containing
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
+        from atlasgeo_ai.workspaces.pathguard import workspace_containing
 
         name = (workspace or "").strip()
         if not name and region and not str(region).lstrip().startswith("{"):

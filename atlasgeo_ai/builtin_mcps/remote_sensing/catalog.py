@@ -1,19 +1,12 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_catalog
-# DESCRIPTION: Parte de red del servidor remote_sensing: catálogos STAC (alias,
-#   firma de Planetary Computer, buckets de pago, nivel 1), búsqueda de escenas,
-#   listado de colecciones y descarga de la escena completa con sus metadatos.
-# INPUTS: {"bbox": "list[float] WGS84", "stac_url": "str alias o URL", "item_id": "str"}
-# OUTPUTS: {"list[dict]/dict": "items STAC o archivos descargados"}
-# DEPENDENCIES: [pystac-client>=0.8.0]
-# EPSG_TARGET: 4326 (bbox de búsqueda)
-# ==============================================================================
-"""Catálogos STAC: búsqueda, firma de URLs y descarga de escenas completas (sin rasterio)."""
+"""Catálogos STAC: búsqueda, firma de URLs y descarga de escenas completas (sin rasterio).
+
+Parte de red del servidor remote_sensing: catálogos STAC (alias, firma de Planetary Computer, buckets de pago,
+nivel 1), búsqueda de escenas, listado de colecciones y descarga de la escena completa con sus metadatos.
+"""
 
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import os
 import posixpath
@@ -24,6 +17,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from atlasgeo_ai.core.http import get_json
 
 log = logging.getLogger(__name__)
 
@@ -72,8 +66,7 @@ def _is_planetary(stac_url: str) -> bool:
 
 
 def _http_get_json(url: str, timeout: float = 20.0) -> dict[str, Any]:
-    with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310 - URL fija de Planetary Computer
-        return json.loads(resp.read().decode("utf-8"))
+    return get_json(url, timeout=timeout)
 
 
 def _append_query(href: str, token: str) -> str:
@@ -392,8 +385,8 @@ def _scene_relpaths(hrefs: dict[str, str]) -> dict[str, str]:
 
 def _remote_size(url: str) -> int | None:
     try:
-        req = urllib.request.Request(url, method="HEAD")  # noqa: S310 - URL del catálogo STAC
-        with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
+        req = urllib.request.Request(url, method="HEAD")  # URL del catálogo STAC
+        with urllib.request.urlopen(req, timeout=30) as resp:
             size = resp.headers.get("Content-Length")
             return int(size) if size is not None else None
     except Exception:  # noqa: BLE001
@@ -405,7 +398,7 @@ def _fetch_file(url: str, dest: str) -> int:
     os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
     part = dest + ".part"
     try:
-        with urllib.request.urlopen(url, timeout=120) as resp, open(part, "wb") as fh:  # noqa: S310
+        with urllib.request.urlopen(url, timeout=120) as resp, open(part, "wb") as fh:
             shutil.copyfileobj(resp, fh, _SCENE_CHUNK)
             expected = resp.headers.get("Content-Length")
         size = os.path.getsize(part)
@@ -459,7 +452,7 @@ def _download_scene_impl(
     rel = _scene_relpaths({n: a.href for n, a in chosen.items()})
     sizes = dict(zip(urls, _download_pool().map(_remote_size, urls.values()), strict=True))
     total = sum(s or 0 for s in sizes.values())
-    mb = lambda b: round((b or 0) / 1e6, 1)  # noqa: E731
+    mb = lambda b: round((b or 0) / 1e6, 1)
     if total > max_gb * 1e9:
         return {"error": (
             f"La escena pesa {total / 1e9:.2f} GB y el límite es max_gb={max_gb}. Sube max_gb o pide solo "

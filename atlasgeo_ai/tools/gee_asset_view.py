@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_asset_view
-# DESCRIPTION: Datos para VER un asset de Earth Engine en el mapa de la WebUI: una tabla se devuelve como
-#   GeoJSON (limitada y simplificada) y una imagen/coleccion como URL de teselas de Google con un estiramiento
-#   de contraste calculado. Solo lectura: no modifica ni descarga el asset.
-# INPUTS: {"asset_id": "str ID completo del asset"}
-# OUTPUTS: {"kind": "vector|raster", "geojson": "dict", "tile_url": "str", "bbox": "[w,s,e,n]"}
-# DEPENDENCIES: [earthengine-api]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Datos para VER un asset de Earth Engine en el mapa de la WebUI: una tabla se devuelve como GeoJSON (limitada y
+simplificada) y una imagen/coleccion como URL de teselas de Google con un estiramiento de contraste calculado.
+Solo lectura: no modifica ni descarga el asset."""
 
 from __future__ import annotations
 

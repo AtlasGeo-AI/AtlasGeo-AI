@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: webui_reorganizacion_pestanas_tests
-# DESCRIPTION: Reorganizacion de la WebUI (solo diseño): (1) Bases de datos = Local | Remoto, con SpatiaLite/SQLite,
-#   GeoPackage y Geodatabase en Local, y PostgreSQL / Supabase / Otro servidor en Remoto; (2) la configuracion de cada
-#   servicio vive en Sistema > Configuración con los MISMOS IDs que usa el JS; (3) LiDAR y Earth Engine forman el grupo
-#   Teledetección; (4) ya no existe la pestaña Supabase.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ids, vistas, navegacion"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Reorganizacion de la WebUI (solo diseño): (1) Bases de datos = Local | Remoto, con SpatiaLite/SQLite,
+GeoPackage y Geodatabase en Local, y PostgreSQL / Supabase / Otro servidor en Remoto; (2) la configuracion de
+cada servicio vive en Sistema > Configuración con los MISMOS IDs que usa el JS; (3) LiDAR y Earth Engine
+forman el grupo Teledetección; (4) ya no existe la pestaña Supabase."""
+
 from __future__ import annotations
 
 import asyncio
@@ -22,8 +16,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-import atlasgeo_ai.views.webui.views  # noqa: E402,F401  (registra todas las vistas)
-from atlasgeo_ai.views.webui import registry  # noqa: E402
+import atlasgeo_ai.views.webui.views  # noqa: F401  (registra todas las vistas)
+from atlasgeo_ai.views.webui import registry
 
 STATE = {
     "spatial_dbs": [
@@ -199,7 +193,7 @@ def test_el_js_de_migrar_arma_el_destino_y_el_esquema_de_origen():
 
 
 def test_endpoint_de_esquemas_solo_para_servidores(monkeypatch):
-    from atlasgeo_ai.gateway import postgis
+    from atlasgeo_ai.databases import postgis
     from atlasgeo_ai.views.webui.routes import supabase as route
 
     seen = {}

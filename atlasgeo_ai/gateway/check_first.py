@@ -1,36 +1,16 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_check_first
-# DESCRIPTION: Protocolo Check-First APLICADO por codigo (no solo pedido en el prompt):
-#   las "salidas de emergencia" que permiten PROGRAMAR (run_qgis_code, run_arcpy_code, run_idl_code,
-#   validate_script) se rechazan con un mensaje claro si en la ventana reciente nadie
-#   consulto lo que ya existe (find_tool_for_task, list_skills/read_skill,
-#   list_generated_scripts, search_*_tools, buscar_en_cerebro...). Consultar es barato;
-#   asi el LLM nunca "se pone a programar" cuando ya hay una herramienta o skill.
-# INPUTS: {"tool": "str", "ttl": "segundos (ATLASGEO_CHECK_FIRST_TTL, default 900)"}
-# OUTPUTS: {"block_message": "str | None"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Protocolo Check-First APLICADO por codigo (no solo pedido en el prompt): las "salidas de emergencia" que
+permiten PROGRAMAR (run_qgis_code, run_arcpy_code, run_idl_code, validate_script) se rechazan con un mensaje
+claro si en la ventana reciente nadie consulto lo que ya existe (find_tool_for_task, list_skills/read_skill,
+list_generated_scripts, search_*_tools, buscar_en_cerebro...). Consultar es barato; asi el LLM nunca "se pone
+a programar" cuando ya hay una herramienta o skill."""
 
 from __future__ import annotations
 
 import os
 import time
 
-from atlasgeo_ai.gateway import session as _session
-
-# Herramientas que implican escribir/ejecutar codigo propio: ULTIMO recurso.
-GATED_TOOLS = frozenset({"run_qgis_code", "run_idl_code", "validate_script", "gee_run_code", "run_metashape_code",
-                         "run_arcpy_code", "colab_run_code"})
-
-# Consultas de "que ya existe": al llamarlas se abre la ventana para programar.
-DISCOVERY_TOOLS = frozenset({
-    "find_tool_for_task", "list_skills", "read_skill", "list_generated_scripts",
-    "search_geoprocessing_tools", "get_algorithm_details", "search_envi_tasks", "get_envi_task_details",
-    "search_arcpy_tools", "get_arcpy_tool_details", "list_arcpy_toolboxes", "buscar_en_cerebro", "search_memory", "list_components", "envi_check",
-    "search_metashape_api", "get_metashape_api_details", "metashape_check",
-    "gee_list_code_editor_scripts",
-})
+from atlasgeo_ai.core import session as _session
+from atlasgeo_ai.gateway.tool_policy import DISCOVERY_TOOLS, GATED_TOOLS  # API del modulo
 
 DEFAULT_TTL = 900.0   # 15 min (criterio practico: una tarea suele resolverse en esa ventana)
 

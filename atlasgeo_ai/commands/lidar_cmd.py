@@ -1,28 +1,17 @@
-# ==============================================================================
-# SCRIPT_ID: commands_lidar_cmd
-# DESCRIPTION: Comandos CLI de LiDAR (`atlasgeo lidar ...`), mismo motor que la
-#   WebUI (builtin_mcps/lidar). Subcomandos:
-#   classify <nube> [--method ml|ground|noise|vegetation] [--model auto|<nombre>]
-#            [-o salida] [--preview]   -> clasifica; ML por defecto (sin calibrar).
-#            --preview escribe en la vista previa (carpeta temporal del sistema) sin
-#            tocar el workspace: el resultado se abre luego en la WebUI.
-#   train <nubes clasificadas...> --name <modelo>  -> entrena un modelo ML supervisado.
-#   models                                       -> lista los modelos guardados.
-#   info <nube>                                  -> puntos, CRS y clases.
-#   dem <nube> [--resolution m] [--sin-relleno]  -> MDT/DSM GeoTIFF (huecos sin suelo en suave).
-#   classify --method complete                   -> con el suelo hecho, ruido/edificios/vegetación y el resto 1.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [builtin_mcps.lidar (extra `lidar`: laspy, xgboost; de serie: numpy, scipy, scikit-learn)]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Comandos CLI de LiDAR (`atlasgeo lidar ...`), mismo motor que la WebUI (builtin_mcps/lidar). Subcomandos:
+classify <nube> [--method ml|ground|noise|vegetation] [--model auto|<nombre>] [-o salida] [--preview] ->
+clasifica; ML por defecto (sin calibrar). --preview escribe en la vista previa (carpeta temporal del sistema)
+sin tocar el workspace: el resultado se abre luego en la WebUI. train <nubes clasificadas...> --name <modelo>
+-> entrena un modelo ML supervisado. models -> lista los modelos guardados. info <nube> -> puntos, CRS y
+clases. dem <nube> [--resolution m] [--sin-relleno] -> MDT/DSM GeoTIFF (huecos sin suelo en suave). classify
+--method complete -> con el suelo hecho, ruido/edificios/vegetación y el resto 1."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.views.cli import ux
+from atlasgeo_ai.core import ux
 
 _SUFFIX = {"ml": "_ml", "ground": "_ground", "noise": "_sinruido", "vegetation": "_veg", "complete": "_clases"}
 
@@ -74,11 +63,11 @@ def lidar_classify(args) -> None:
 
         rep = complete.complete_classes(str(src), out)
     else:
-        from atlasgeo_ai.builtin_mcps.lidar.classify.ground import _classify_ground_impl
-        from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import _classify_noise_impl, _classify_vegetation_impl
+        from atlasgeo_ai.builtin_mcps.lidar.classify.ground import classify_ground_impl
+        from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import classify_noise_impl, classify_vegetation_impl
 
-        impl = {"ground": _classify_ground_impl, "noise": _classify_noise_impl,
-                "vegetation": _classify_vegetation_impl}[method]
+        impl = {"ground": classify_ground_impl, "noise": classify_noise_impl,
+                "vegetation": classify_vegetation_impl}[method]
         rep = impl(str(src), out)
     if "error" in rep:
         _fail(rep["error"])
@@ -132,7 +121,7 @@ def lidar_models(_args) -> None:
 
 
 def lidar_dem(args) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.raster.dem import _generate_dem_impl
+    from atlasgeo_ai.builtin_mcps.lidar.raster.dem import generate_dem_impl
     from atlasgeo_ai.tools import lidar_stage
 
     src = Path(args.input)
@@ -145,7 +134,7 @@ def lidar_dem(args) -> None:
         _fail(f"Ya existe {out}; elige otra ruta con -o.")
     print(ux.rule(f"LiDAR · {args.surface.upper()} a {args.resolution:g} m"))
     print(ux.dim(f"  {src}  ->  {out}"))
-    rep = _generate_dem_impl(str(src), out, args.resolution, args.surface, None,
+    rep = generate_dem_impl(str(src), out, args.resolution, args.surface, None,
                              clean_objects=not args.sin_huellas, fill_gaps=not args.sin_relleno)
     if "error" in rep:
         _fail(rep["error"])
@@ -163,9 +152,9 @@ def lidar_dem(args) -> None:
 
 
 def lidar_info(args) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.points.info import _las_info_impl
+    from atlasgeo_ai.builtin_mcps.lidar.points.info import las_info_impl
 
-    rep = _las_info_impl(args.input)
+    rep = las_info_impl(args.input)
     if "error" in rep:
         _fail(rep["error"])
     print(ux.rule("LiDAR · info"))
@@ -174,3 +163,32 @@ def lidar_info(args) -> None:
     for cls, n in rep["classification_histogram"].items():
         print(f"    clase {cls}: {n:,}")
     print()
+
+
+def lidar_commit(args) -> None:
+    """Guarda un resultado de `vista_previa_lidar/` junto a su nube original (nombre unico; nunca sobrescribe)."""
+    from atlasgeo_ai.tools import lidar_stage, resources
+    from atlasgeo_ai.workspaces.pathguard import workspace_containing
+
+    path = Path(args.path).expanduser().resolve()
+    if not lidar_stage.is_staged(path):
+        _fail("No es un resultado en vista previa (carpeta vista_previa_lidar de un workspace).")
+    try:
+        dest = lidar_stage.commit(str(path), args.nombre)
+    except OSError as exc:
+        _fail(str(exc))
+    workspace = workspace_containing(dest)
+    if workspace:
+        resources.rescan_workspace(workspace)
+    print(ux.ok(f"Guardado en {dest}"))
+
+
+def lidar_discard(args) -> None:
+    """Borra un resultado de la vista previa (con sus metadatos); la nube original no se toca."""
+    from atlasgeo_ai.tools import lidar_stage
+
+    try:
+        origin = lidar_stage.discard(str(Path(args.path).expanduser().resolve()))
+    except ValueError as exc:
+        _fail(str(exc))
+    print(ux.ok("Descartado" + (f"; original: {origin}" if origin else "")))

@@ -1,13 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_editor_run_tests
-# DESCRIPTION: Fases 2 y 3 del editor visual de workflows: parametros dinamicos de QGIS / ENVI / RustGIS normalizados
-#   a un mismo formato, consulta al gateway (describe), lanzar una receta desde la WebUI en un workspace (con su
-#   sesion, para que los pasos usen ese workspace) y la API de la WebUI para ver el avance, cancelar y la ultima corrida.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "gateway/workflow_catalog.py (describe/run_recipe) y routes/workflow_editor.py"}
-# DEPENDENCIES: [pytest, fastapi.testclient]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Fases 2 y 3 del editor visual de workflows: parametros dinamicos de QGIS / ENVI / RustGIS normalizados a un
+mismo formato, consulta al gateway (describe), lanzar una receta desde la WebUI en un workspace (con su
+sesion, para que los pasos usen ese workspace) y la API de la WebUI para ver el avance, cancelar y la ultima
+corrida."""
 
 from __future__ import annotations
 
@@ -18,8 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from atlasgeo_ai.core import config_store
 from atlasgeo_ai.gateway import workflow_catalog
-from atlasgeo_ai.tools import config_store, recipe_runner, workflow_folder, workflows
+from atlasgeo_ai.tools import recipe_runner, workflow_folder, workflows
 
 
 @pytest.fixture()
@@ -93,8 +88,8 @@ def test_describe_consulta_al_programa_conectado():
 
 
 def test_ejecutar_desde_la_webui_en_un_workspace(perfil, monkeypatch):
-    from atlasgeo_ai.gateway import pathguard, workspace
     from atlasgeo_ai.tools import confirmaciones
+    from atlasgeo_ai.workspaces import pathguard, workspace
 
     ws = perfil / "ws"
     ws.mkdir()
@@ -156,8 +151,9 @@ def test_api_avance_cancelar_y_ultima_corrida(perfil, monkeypatch):
 
 def test_el_usuario_relanza_aunque_la_ultima_corrida_fallara(perfil, monkeypatch):
     """La compuerta 'confirmar tras un fallo' frena al LLM, no al usuario que pulsa Ejecutar en la WebUI."""
-    from atlasgeo_ai.gateway import local_tools, pathguard, workspace
+    from atlasgeo_ai.gateway import local_tools
     from atlasgeo_ai.tools import confirmaciones
+    from atlasgeo_ai.workspaces import pathguard, workspace
 
     ws = perfil / "ws"
     ws.mkdir()

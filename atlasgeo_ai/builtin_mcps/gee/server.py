@@ -1,38 +1,41 @@
-# ==============================================================================
-# SCRIPT_ID: gee_mcp_server
-# DESCRIPTION: Servidor MCP de Google Earth Engine (GEE) con acceso a todo el catalogo. El calculo
-#   ocurre en los servidores de Google con codigo del LLM (gee_run_code + helpers `gee.*`); el codigo
-#   que el usuario conserva vive en su Code Editor y se reutiliza con `params`; a la laptop solo llega el
-#   resultado exportado.
-#   Region por bbox o por poligono de un archivo del usuario; vista previa en mapa antes de exportar.
-#   Requiere `earthengine-api`, sesion de Google y un ID de proyecto registrado.
-# INPUTS: {"bbox|region": "WGS84 o archivo de poligonos", "collection": "id de GEE", "date_start/date_end": "ISO 8601"}
-# OUTPUTS: {"dict": "ruta del GeoTIFF, estadisticas, serie de tiempo, teselas de vista previa o codigo"}
-# DEPENDENCIES: [earthengine-api, shapely, geopandas]
-# EPSG_TARGET: EPSG:4326 (region de entrada y salida salvo `scale`)
-# ==============================================================================
 """MCP de Google Earth Engine: procesar en la nube y descargar solo el resultado.
 
-Solo registra las tools; la logica vive en el paquete `engine/` (un modulo por responsabilidad)."""
+Solo registra las tools; la logica vive en el paquete `engine/` (un modulo por responsabilidad).
+
+Servidor MCP de Google Earth Engine (GEE) con acceso a todo el catalogo. El calculo ocurre en los servidores
+de Google con codigo del LLM (gee_run_code + helpers `gee.*`); el codigo que el usuario conserva vive en su
+Code Editor y se reutiliza con `params`; a la laptop solo llega el resultado exportado. Region por bbox o por
+poligono de un archivo del usuario; vista previa en mapa antes de exportar. Requiere `earthengine-api`, sesion
+de Google y un ID de proyecto registrado.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import json as _json
 import logging
 import os
+import tempfile
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session
-from atlasgeo_ai.builtin_mcps.gee.engine.op_assets import _delete_asset_impl, _follow_impl, _list_assets_impl, _scripts_remote_impl, _task_status_impl, _upload_asset_impl
+from atlasgeo_ai.builtin_mcps.gee.engine.op_assets import (
+    _delete_asset_impl,
+    _follow_impl,
+    _list_assets_impl,
+    _scripts_remote_impl,
+    _task_status_impl,
+    _upload_asset_impl,
+)
+from atlasgeo_ai.builtin_mcps.gee.engine.op_catalog import _catalog_impl
+from atlasgeo_ai.builtin_mcps.gee.engine.op_export import _export_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_exports import _download_export_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_preview import _preview_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_run_code import _run_code_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_search import _search_impl
-from atlasgeo_ai.builtin_mcps.gee.engine.op_catalog import _catalog_impl
-from atlasgeo_ai.builtin_mcps.gee.engine.op_export import _export_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_validate import _validate_impl
 from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
-from atlasgeo_ai.tools import gee_auth, gee_lib, gee_recipes, gee_scripts_repo, gee_tracker
+from atlasgeo_ai.tools import gee_auth, gee_inputs, gee_lib, gee_scripts_repo, gee_tracker
 
 log = logging.getLogger(__name__)
 
@@ -61,13 +64,13 @@ async def gee_status(workspace: str = "") -> dict[str, Any]:
     return {
         **gee_auth.status(),
         "collections": "Cualquier coleccion del catalogo de GEE o asset propio: buscala con gee_catalog.",
-        "script_lang": gee_recipes.SCRIPT_LANG,  # el codigo se escribe solo en JavaScript
+        "script_lang": gee_inputs.SCRIPT_LANG,  # el codigo se escribe solo en JavaScript
         # tools JavaScript del repositorio de tools de AtlasGeo-AI (mascara por sensor, escenas, cobertura y las que
         # agregue el usuario): como importarlas con require
         "lib": await asyncio.to_thread(_tools_summary),
         # lo que el usuario eligio en la WebUI: area dibujada/cargada (`aoi.path` va como `region`,
         # con `aoi.region_filter` como `region_filter`) y asset propio (`asset`, como `collection` o `source`)
-        "ui_context": gee_recipes.load_context(workspace),
+        "ui_context": gee_inputs.load_context(workspace),
     }
 
 
@@ -393,19 +396,16 @@ def _preload_native() -> None:
         try:
             __import__(mod)
         except (
-            Exception
-        ) as exc:  # noqa: BLE001 - opcional: sin ellas la herramienta devuelve su error normal
+            Exception  # noqa: BLE001 - opcional: sin ellas la herramienta devuelve su error normal
+        ) as exc:  # opcional: sin ellas la herramienta devuelve su error normal
             log.warning("no se pudo precargar %s: %s", mod, exc)
     try:
         __import__("fiona")  # motor alternativo de geopandas (si esta instalado)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        log.debug("precarga opcional de modulos nativos", exc_info=True)
     # `gpd.read_file` importa perezoso sus drivers: una lectura de prueba aqui evita que ocurra por
     # primera vez dentro de asyncio.to_thread (mismo cuelgue de DLL).
     try:
-        import json as _json
-        import tempfile
-
         import geopandas as gpd
 
         with tempfile.TemporaryDirectory() as tmp:

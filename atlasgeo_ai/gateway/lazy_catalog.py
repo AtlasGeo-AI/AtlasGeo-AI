@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_lazy_catalog
-# DESCRIPTION: Catalogo PEREZOSO de herramientas. En modo "lazy" el cliente solo ve (list_tools)
-#   un conjunto minimo: meta-tools (atlas_servers/atlas_describe/atlas_call), descubrimiento,
-#   cerebro/scripts, workspace y las herramientas PELIGROSAS (destructivas o que ejecutan
-#   codigo), que siguen visibles por nombre para que el cliente pida permiso explicito.
-#   El resto se descubre con find_tool_for_task / atlas_describe y se ejecuta con atlas_call.
-#   Ahorra los tokens de enviar todas las definiciones al LLM en cada conversacion.
-# INPUTS: {"ATLASGEO_TOOL_EXPOSURE": "lazy (defecto) | full"}
-# OUTPUTS: {"visible": "frozenset[str]", "handlers": "atlas_servers / atlas_describe / atlas_call"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Catalogo PEREZOSO de herramientas. En modo "lazy" el cliente solo ve (list_tools) un conjunto minimo:
+meta-tools (atlas_servers/atlas_describe/atlas_call), descubrimiento, cerebro/scripts, workspace y las
+herramientas PELIGROSAS (destructivas o que ejecutan codigo), que siguen visibles por nombre para que el
+cliente pida permiso explicito. El resto se descubre con find_tool_for_task / atlas_describe y se ejecuta con
+atlas_call. Ahorra los tokens de enviar todas las definiciones al LLM en cada conversacion."""
 
 from __future__ import annotations
 
@@ -18,26 +10,7 @@ import json
 import os
 from typing import Any
 
-# Herramientas que SIEMPRE se listan en modo lazy.
-META_TOOLS = frozenset({"atlas_servers", "atlas_describe", "atlas_call"})
-
-# Eliminan/sobrescriben datos o ejecutan codigo/comandos arbitrarios: visibles por nombre y
-# NUNCA ejecutables via atlas_call (asi el cliente las aprueba una a una).
-DANGEROUS_TOOLS = frozenset({
-    "run_qgis_code", "run_idl_code", "run_arcpy_tool", "run_arcpy_code", "rustgis_run_command", "rustgis_run_tool",
-    "delete_file", "delete_dataset", "remove_layer", "remove_temporary_layers", "remove_task", "close_arcgis_pro", "db_migrate",
-    "enable_extension",
-    "gee_delete_asset", "gee_run_code", "colab_run_code",
-    "run_metashape_code", "metashape_close_session",
-})
-
-# Nucleo del flujo (cerebro, scripts, workspace): barato y se usa en casi toda tarea.
-CORE_TOOLS = frozenset({
-    "workspace_list", "workspace_select", "workspace_create",
-    "find_tool_for_task", "list_skills", "read_skill",
-    "buscar_en_cerebro", "leer_nota_cerebro",
-    "list_generated_scripts", "run_generated_script", "validate_script", "log_execution",
-})
+from atlasgeo_ai.gateway.tool_policy import CORE_TOOLS, DANGEROUS_TOOLS, META_TOOLS
 
 VISIBLE_IN_LAZY = META_TOOLS | DANGEROUS_TOOLS | CORE_TOOLS
 

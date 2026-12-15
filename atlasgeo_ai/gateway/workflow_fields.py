@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_workflow_fields
-# DESCRIPTION: Como muestra el editor visual de workflows cada campo de una tool (solo presentacion: ni la tool ni
-#   la receta cambian). Oculta lo que la receta ya maneja o no debe ir en ella, pasa a "Avanzado" lo tecnico,
-#   ofrece listas cerradas donde el esquema solo dice "texto" y decide a que se puede enlazar cada campo:
-#   resultados de otra caja y entradas de la receta (datos), solo entradas (opciones cerradas) o nada (codigo).
-# INPUTS: {"tool": "nombre de la tool", "schema": "inputSchema"}
-# OUTPUTS: {"schema": "el mismo esquema con ui/link/enum/labels por campo"}
-# DEPENDENCIES: [tools.recipes]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Como muestra el editor visual de workflows cada campo de una tool (solo presentacion: ni la tool ni la receta
+cambian). Oculta lo que la receta ya maneja o no debe ir en ella, pasa a "Avanzado" lo tecnico, ofrece listas
+cerradas donde el esquema solo dice "texto" y decide a que se puede enlazar cada campo: resultados de otra
+caja y entradas de la receta (datos), solo entradas (opciones cerradas) o nada (codigo)."""
 
 from __future__ import annotations
 
@@ -34,7 +27,7 @@ HIDDEN_FIELDS = frozenset({
 }) | CONFIRM_KEYS
 # Tecnicos: con su valor por defecto casi siempre basta. Un campo obligatorio nunca va a Avanzado (with_field_ui).
 ADVANCED_FIELDS = frozenset({
-    "timeout", "load_outputs", "limit", "offset", "gui", "show", "odm_url", "sample_size", "max_points",
+    "timeout", "load_outputs", "limit", "offset", "gui", "show", "sample_size", "max_points",
     "as_job", "detail", "chunk", "chunk_label", "new_chunk", "options", "map_frame", "map_name",
     "schema", "geom_column", "target_geom", "join_geom", "join_schema", "input_srid", "include_geometry",
     "key_column", "delimiter", "skip_rows", "save_alpha", "script_name", "extensions", "path_params",
@@ -323,9 +316,6 @@ FIELD_HINTS: dict[str, dict[str, dict[str, Any]]] = {
                                  **{k: _ADV for k in ("columns", "delimiter", "skip_rows")}},
     "metashape_export_index": {"path": {"suggest": OUT_TIF}, "project": _PSX, "chunk": _ADV, "options": _ADV},
     "metashape_export_bands": {"path": {"suggest": OUT_TIF}, "project": _PSX, "chunk": _ADV, "options": _ADV},
-    # ODM
-    "start_reconstruction": {"images_dir": {"title": "Carpeta de fotos"}},
-    "download_outputs": {"output_dir": {"suggest": OUT_DIR}},
     # ENVI
     "run_envi_task": {"output_dir": {"suggest": OUT_DIR}, "show": _ADV},
     "envi_run_model": {"model": _file("Modelo (.model)", "Modelo de ENVI", "*.model"), "output_dir": {"suggest": OUT_DIR},
@@ -418,8 +408,6 @@ LINK_FROM: dict[str, dict[str, dict[str, str]]] = {
     **{tool: {**{src: {"project": "=path"} for src in ("metashape_create_project", "metashape_open_project")},
               **{src: {"project": "=project"} for src in METASHAPE_PROJECT_USERS}}
        for tool in METASHAPE_PROJECT_USERS},
-    # ODM: la tarea lanzada por start_reconstruction.
-    "download_outputs": {"start_reconstruction": {"task_id": "task_id"}},
     # Earth Engine: bajar la exportacion a Drive de la caja anterior y revisar el archivo bajado.
     "gee_download_export": {"gee_run_code": {"task_id": "export.task_id"}, "gee_export": {"task_id": "task_id"}},
     "gee_validate_output": {"gee_export": {"path": "output_path"}, "gee_download_export": {"path": "files.0.output_path"},

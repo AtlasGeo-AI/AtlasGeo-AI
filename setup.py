@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # SCRIPT_ID: setup
 # DESCRIPTION: Muestra la configuracion JSON MCP para cada cliente LLM (no crea archivos)
 # INPUTS: {"cli_args": "--client (claude|opencode|cursor|antigravity|all) [--mode (gateway|direct)] [--runner (venv|uv)]"}
@@ -11,41 +11,30 @@
 # RUNNER uv: command = uv (run atlasgeo_ai/main.py), resuelve el entorno del proyecto.
 # ==============================================================================
 
-import sys
+import argparse
+import contextlib
 import json
 import shutil
-import argparse
+import sys
 
-from atlasgeo_ai.paths import (
-    logs_dir,
-    repo_root,
-)
+from atlasgeo_ai.paths import builtin_mcps_dir, builtin_skills_dir, load_env, logs_dir, repo_root
 
 REPO_ROOT = repo_root()
+load_env()   # .env del repo y luego el del perfil (manda el del perfil)
 
-# ---- Rutas base (datos dinamicos en ~/.atlasgeo, fuente en el paquete) ----
-try:
-    from dotenv import load_dotenv
-
-    load_dotenv(REPO_ROOT / ".env")
-except ImportError:
-    pass
-
-SKILLS_PATH = str(REPO_ROOT / "atlasgeo_ai" / "builtin_skills")
 LOGS_PATH = str(logs_dir())
-
-BUILTIN = REPO_ROOT / "atlasgeo_ai" / "builtin_mcps"
+BUILTIN = builtin_mcps_dir()
 
 # ---- Servidores directos (modo direct, para depuracion) ----
 MCP_SERVERS = {
-    "qgis": {"path": BUILTIN / "qgis" / "src" / "mcp_qgis" / "server.py", "desc": "QGIS Desktop integration"},
+    "qgis": {"path": BUILTIN / "qgis" / "mcp_qgis" / "server.py", "desc": "QGIS Desktop integration"},
 }
 
 GATEWAY_PATH = REPO_ROOT / "atlasgeo_ai" / "main.py"
 
 
 # ==============================================================================
-# 1. CONSTRUCCIÃ“N DEL JSON MCP
+# 1. CONSTRUCCIÓN DEL JSON MCP
 # ==============================================================================
 
 def _mcp_server_entry(server_name, server_info):
@@ -55,7 +44,6 @@ def _mcp_server_entry(server_name, server_info):
         "args": [str(server_info["path"])],
         "cwd": str(REPO_ROOT),
         "env": {
-            "SKILLS_PATH": SKILLS_PATH,
             "LOGS_PATH": LOGS_PATH,
             "PYTHONPATH": str(REPO_ROOT),
         },
@@ -68,11 +56,11 @@ def _available_servers():
 
 
 def _gateway_launch(runner):
-    """Devuelve (command, args) para lanzar main.py segÃºn el runner elegido."""
+    """Devuelve (command, args) para lanzar main.py según el runner elegido."""
     if runner == "uv":
         uv_path = shutil.which("uv")
         if uv_path is None:
-            raise SystemExit("uv no estÃ¡ en el PATH. InstÃ¡lalo con: powershell -c 'irm https://astral.sh/uv/install.ps1 | iex'")
+            raise SystemExit("uv no está en el PATH. Instálalo con: powershell -c 'irm https://astral.sh/uv/install.ps1 | iex'")
         return uv_path, ["run", "--quiet", str(GATEWAY_PATH)]
     return sys.executable or "python", [str(GATEWAY_PATH)]
 
@@ -87,7 +75,6 @@ def _gateway_config(runner="venv"):
                 "args": args,
                 "cwd": str(REPO_ROOT),
                 "env": {
-                    "SKILLS_PATH": SKILLS_PATH,
                     "LOGS_PATH": LOGS_PATH,
                     "PYTHONPATH": str(REPO_ROOT),
                 },
@@ -153,7 +140,7 @@ CLIENTS = {
 
 
 # ==============================================================================
-# 3. MAIN â€” SOLO IMPRIME, NO CREA
+# 3. MAIN — SOLO IMPRIME, NO CREA
 # ==============================================================================
 
 def main():
@@ -185,10 +172,8 @@ def main():
     for _stream in (sys.stdout, sys.stderr):
         _reconf = getattr(_stream, "reconfigure", None)
         if _reconf is not None:
-            try:
+            with contextlib.suppress(ValueError, OSError):   # un stream ya cerrado o sin soporte se deja igual
                 _reconf(errors="replace")
-            except Exception:
-                pass
 
     clients = ["claude", "opencode", "cursor", "antigravity", "gemini"] if args.client == "all" else [args.client]
 
@@ -210,7 +195,7 @@ def main():
     print("  Rutas absolutas resueltas desde .env (o fallback a la raiz del repo):")
     print(f"    PYTHON   : {sys.executable or 'python'}")
     print(f"    ROOT     : {REPO_ROOT}")
-    print(f"    SKILLS   : {SKILLS_PATH}")
+    print(f"    SKILLS   : {builtin_skills_dir()}")
     print(f"    LOGS     : {LOGS_PATH}")
     print("=" * 70)
 

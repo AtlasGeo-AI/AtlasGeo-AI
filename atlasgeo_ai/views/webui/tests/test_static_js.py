@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: webui_static_js_tests
-# DESCRIPTION: Pruebas del front sin navegador (requieren `node`): sintaxis de
-#   todos los .js propios y logica pura de navegacion/workflow ejecutada en un
-#   contexto vm (js_harness.js).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "JS valido y logica de grupos/flujo correcta"}
-# DEPENDENCIES: [pytest, node]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Pruebas del front sin navegador (requieren `node`): sintaxis de todos los .js propios y logica pura de
+navegacion/workflow ejecutada en un contexto vm (js_harness.js)."""
 
 from __future__ import annotations
 

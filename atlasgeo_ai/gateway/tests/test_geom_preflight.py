@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_geom_preflight_tests
-# DESCRIPTION: geometry_preflight: valida solo el subconjunto (where), exige filtro en tablas grandes, detecta el
-#   indice espacial, resume motivos de invalidez y NO escribe nada (solo lectura).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "informe correcto, compuerta de tabla grande, recomendaciones, solo lectura"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""geometry_preflight: valida solo el subconjunto (where), exige filtro en tablas grandes, detecta el indice
+espacial, resume motivos de invalidez y NO escribe nada (solo lectura)."""
 
 from __future__ import annotations
 
@@ -20,8 +13,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import geom_preflight as gp  # noqa: E402
-from atlasgeo_ai.gateway import local_tools  # noqa: E402
+from atlasgeo_ai.gateway import geom_preflight as gp
+from atlasgeo_ai.gateway import local_tools
 
 
 # ---------------------------------------------------------------- funciones puras

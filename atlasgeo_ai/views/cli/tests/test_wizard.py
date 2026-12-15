@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_wizard_tests
-# DESCRIPTION: Asistente `atlasgeo init`: checklist, datos opcionales (Enter omite), --default sin preguntas,
-#   secretos nunca impresos y pendientes con su comando.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "plan, resultado, salida"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Asistente `atlasgeo init`: checklist, datos opcionales (Enter omite), --default sin preguntas, secretos nunca
+impresos y pendientes con su comando."""
 
 from __future__ import annotations
 
@@ -16,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.views.cli import ux, wizard  # noqa: E402
+from atlasgeo_ai.core import ux
+from atlasgeo_ai.views.cli import wizard
 
 SC = {
     "python": "3.12.1", "uv": "uv",
@@ -104,11 +98,11 @@ def test_escaneo_por_secciones(capsys):
 
 
 def test_arcgis_instala_addin(monkeypatch):
-    from atlasgeo_ai.commands import arcgis_cmd
+    from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
     from atlasgeo_ai.tools import installer
 
     monkeypatch.setattr(installer, "_configure_arcgis_pro", lambda: {"instalado": True})
-    monkeypatch.setattr(arcgis_cmd, "install", lambda: {"ok": True, "variant": "net8"})
+    monkeypatch.setattr(arcgis_bridge, "install", lambda: {"ok": True, "variant": "net8"})
     res = wizard.Result()
     wizard._arcgis(res)
     assert res.rows[0][2] == "ok" and "add-in" in res.rows[0][1]
@@ -125,9 +119,9 @@ def test_envi_detectado_instala_la_extension_en_default(monkeypatch):
 
 
 def test_envi_instala_extension(monkeypatch):
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
-    monkeypatch.setattr(envi_cmd, "install", lambda: {"ok": True, "installed_to": "x/atlasgeo_bridge.sav"})
+    monkeypatch.setattr(envi_bridge, "install", lambda: {"ok": True, "installed_to": "x/atlasgeo_bridge.sav"})
     res = wizard.Result()
     wizard._envi(res)
     assert res.rows[0] == ("Extensión de ENVI", "instalada", "ok")
@@ -135,9 +129,9 @@ def test_envi_instala_extension(monkeypatch):
 
 
 def test_envi_abierto_deja_la_extension_pendiente_con_su_comando(monkeypatch):
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
-    monkeypatch.setattr(envi_cmd, "install", lambda: {"ok": False, "error": "archivo en uso (¿ENVI abierto?)"})
+    monkeypatch.setattr(envi_bridge, "install", lambda: {"ok": False, "error": "archivo en uso (¿ENVI abierto?)"})
     res = wizard.Result()
     wizard._envi(res)
     assert res.rows[0][2] == "warn"

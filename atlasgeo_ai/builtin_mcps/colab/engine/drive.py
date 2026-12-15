@@ -1,19 +1,15 @@
-# ==============================================================================
-# SCRIPT_ID: colab_drive
-# DESCRIPTION: Carpeta de Drive de AtlasGeo (Mi unidad/AtlasGeo-AI/colab) para que los archivos de la maquina de
-#   Colab sobrevivan a su apagado: guardar en Drive desde la maquina, listar lo guardado, traerlo de vuelta a una
-#   maquina nueva y bajarlo al workspace. Subir y traer corre DENTRO de la maquina (los datos no pasan por el equipo)
-#   con un token de acceso temporal limitado a drive.file: solo ve lo que AtlasGeo creo en Drive.
-# INPUTS: {"paths": "rutas relativas a la carpeta de trabajo de la maquina o a la carpeta de Drive"}
-# OUTPUTS: {"dict": "archivos guardados, traidos o bajados"}
-# DEPENDENCIES: [google-auth; requests dentro de la maquina]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Guardar en Drive los archivos de la maquina de Colab y traerlos de vuelta."""
+"""Guardar en Drive los archivos de la maquina de Colab y traerlos de vuelta.
+
+Carpeta de Drive de AtlasGeo (Mi unidad/AtlasGeo-AI/colab) para que los archivos de la maquina de Colab
+sobrevivan a su apagado: guardar en Drive desde la maquina, listar lo guardado, traerlo de vuelta a una
+maquina nueva y bajarlo al workspace. Subir y traer corre DENTRO de la maquina (los datos no pasan por el
+equipo) con un token de acceso temporal limitado a drive.file: solo ve lo que AtlasGeo creo en Drive.
+"""
 
 from __future__ import annotations
 
 import json
+import os
 import string
 from pathlib import Path
 from typing import Any
@@ -27,6 +23,7 @@ from atlasgeo_ai.paths import free_path
 
 DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
+DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 LIST_FIELDS = "nextPageToken,files(id,name,mimeType,size,modifiedTime)"
 PAGE_SIZE = 1000
 HTTP_TIMEOUT_S = (30, 600)
@@ -39,8 +36,8 @@ def _atlas_drive(raw_params):
     import hashlib, json, os, requests
 
     params = json.loads(raw_params)
-    api, upload = "https://www.googleapis.com/drive/v3/files", "https://www.googleapis.com/upload/drive/v3/files"
-    folder_mime, timeout, chunk = "$folder_mime", (30, 600), $chunk
+    api, upload = "$api", "$upload"
+    folder_mime, timeout, chunk = "$folder_mime", $timeout, $chunk
     http = requests.Session()
     http.headers.update({"Authorization": "Bearer " + params["token"], "x-goog-user-project": params["project"]})
     workdir = params["workdir"]
@@ -156,7 +153,7 @@ def _scoped_token() -> str:
     scoped = Credentials.from_authorized_user_info(info, [DRIVE_FILE_SCOPE])
     try:
         scoped.refresh(Request())
-    except Exception as exc:  # noqa: BLE001 - red o sesion revocada: el mensaje dice que hacer
+    except Exception as exc:  # red o sesion revocada: el mensaje dice que hacer
         raise ColabError(f"No se pudo obtener el acceso a Drive: {exc}") from exc
     return str(scoped.token)
 
@@ -245,7 +242,8 @@ def _run_on_machine(runner: KernelRunner, params: dict[str, Any]) -> list[dict[s
     http = auth.authorized_session()
     params = {**params, "token": _scoped_token(), "project": auth.quota_project(), "folder": folder_id(http),
               "workdir": settings.WORKDIR}
-    code = _MACHINE_CODE.substitute(folder_mime=FOLDER_MIME, chunk=STREAM_CHUNK_BYTES, page_size=PAGE_SIZE,
+    code = _MACHINE_CODE.substitute(api=DRIVE_FILES_URL, upload=DRIVE_UPLOAD_URL, timeout=repr(HTTP_TIMEOUT_S),
+                                    folder_mime=FOLDER_MIME, chunk=STREAM_CHUNK_BYTES, page_size=PAGE_SIZE,
                                     marker=RESULT_MARKER, params=repr(json.dumps(params)))
     return result_of(runner.run_internal(code, TRANSFER_IDLE_S), "la transferencia con Drive")
 
@@ -280,7 +278,14 @@ def download(path: str, root: Path) -> dict[str, Any]:
                                          timeout=HTTP_TIMEOUT_S)
     if not resp.ok:
         raise_for_google(resp, auth.quota_project())
-    with resp, target.open("wb") as fh:
-        for block in resp.iter_content(STREAM_CHUNK_BYTES):
-            fh.write(block)
+    # A un .part y luego al nombre final: una descarga cortada no deja un archivo truncado con aspecto de producto.
+    part = target.with_name(target.name + ".part")
+    try:
+        with resp, part.open("wb") as fh:
+            for block in resp.iter_content(STREAM_CHUNK_BYTES):
+                fh.write(block)
+        os.replace(part, target)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
     return {"path": str(target), "drive_path": rel, "size": target.stat().st_size}

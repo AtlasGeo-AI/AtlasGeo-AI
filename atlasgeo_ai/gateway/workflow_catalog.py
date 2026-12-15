@@ -1,20 +1,12 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_workflow_catalog
-# DESCRIPTION: Lo que el editor visual de workflows (WebUI, otro proceso) le pide al daemon del gateway:
-#   - catalog: todas las herramientas conectadas (salvo las prohibidas en una receta) con su esquema completo y los
-#     campos que devuelven cuando se conocen (tools/tool_outputs.py);
-#   - algorithms: busca los algoritmos de UNA herramienta (QGIS, ENVI, GeoLibre de RustGIS o arcpy) en su programa
-#     (solo lectura) para la lista desplegable del editor;
-#   - describe: los parametros de un algoritmo de QGIS, una tarea de ENVI o una herramienta de GeoLibre (RustGIS),
-#     consultados al programa conectado (solo lectura) y normalizados a un mismo formato para el formulario
-#     (marcando las entradas de datos y los parametros de CRS);
-#   - run_recipe: lanza una receta de AtlasGeo en un workspace (con esa sesion). La lanza el usuario, asi que no
-#     aplica la compuerta de confirmacion tras un fallo, que es para el LLM.
-# INPUTS: {"router": "Router del gateway"}
-# OUTPUTS: {"dict": "catalogo / parametros normalizados / job lanzado"}
-# DEPENDENCIES: [tools.tool_outputs, tools.recipes, gateway.local_tools, gateway.session]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Lo que el editor visual de workflows (WebUI, otro proceso) le pide al daemon del gateway: - catalog: todas las
+herramientas conectadas (salvo las prohibidas en una receta) con su esquema completo y los campos que
+devuelven cuando se conocen (tools/tool_outputs.py); - algorithms: busca los algoritmos de UNA herramienta
+(QGIS, ENVI, GeoLibre de RustGIS o arcpy) en su programa (solo lectura) para la lista desplegable del editor;
+- describe: los parametros de un algoritmo de QGIS, una tarea de ENVI o una herramienta de GeoLibre (RustGIS),
+consultados al programa conectado (solo lectura) y normalizados a un mismo formato para el formulario
+(marcando las entradas de datos y los parametros de CRS); - run_recipe: lanza una receta de AtlasGeo en un
+workspace (con esa sesion). La lanza el usuario, asi que no aplica la compuerta de confirmacion tras un fallo,
+que es para el LLM."""
 
 from __future__ import annotations
 
@@ -25,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.gateway import tool_results, workflow_fields
-from atlasgeo_ai.tools.gee_recipes import export_dict_keys
+from atlasgeo_ai.tools.gee_inputs import export_dict_keys
 from atlasgeo_ai.tools.recipe_data import CRS_ARGS
 from atlasgeo_ai.tools.recipes import BAND_FILTER_KEY, BAND_FILTER_TOOLS, CODE_FILE_KEY, CODE_TOOLS, FORBIDDEN_TOOLS
 from atlasgeo_ai.tools.tool_outputs import PROCESSING_TOOLS
@@ -114,9 +106,9 @@ def _whole_words(query: str, entry: dict[str, Any]) -> int:
 
 def _stored_gee_code(script_id: str) -> str:
     """Codigo de un script del Code Editor (`<repo>/<carpeta>/<nombre>`)."""
-    from atlasgeo_ai.tools import gee_exports, gee_scripts_repo
+    from atlasgeo_ai.tools import gee_auth, gee_scripts_repo
 
-    ee, err = gee_exports.init_ee()
+    ee, err = gee_auth.initialize_ee()
     if err:
         raise ValueError(err)
     repo, rel = gee_scripts_repo.resolve_ref(ee, script_id)
@@ -190,7 +182,7 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
         return all(w in " ".join(str(t) for t in texts).lower() for w in words)
 
     if kind in (LOOKUP_SPATIAL_DB, LOOKUP_ANY_DB):    # bases registradas (y, en any_db, las conexiones PostGIS)
-        from atlasgeo_ai.gateway import postgis, spatial
+        from atlasgeo_ai.databases import postgis, spatial
 
         rows = [{"id": n, "title": n, "description": str(e.get("path") or ""), "group": "Base local"}
                 for n, e in sorted(spatial.registered_dbs().items()) if match(n, e.get("path"))]
@@ -224,7 +216,7 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
                  "software": str(w.get("software") or "")} for w in workflows.listing(texto=query)]
         return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay workflows registrados."})}
     if kind == LOOKUP_POSTGIS_CONN:                   # conexiones registradas por el usuario (sin credenciales)
-        from atlasgeo_ai.gateway import postgis
+        from atlasgeo_ai.databases import postgis
 
         words = str(query or "").lower().split()
         names = [n for n in sorted(postgis.registered_conns()) if all(w in n.lower() for w in words)]
@@ -513,8 +505,6 @@ def normalize_search(tool: str, payload: Any) -> list[dict[str, Any]]:
 
 async def algorithms(router: Any, tool: str, query: str) -> dict[str, Any]:
     """Algoritmos de la herramienta `tool` que coinciden con `query` (consultados a su programa, solo lectura)."""
-    from atlasgeo_ai.gateway import local_tools
-
     if tool not in SEARCHERS:
         return {"error": f"'{tool}' no tiene una lista de algoritmos."}
     searcher, arg = SEARCHERS[tool]
@@ -522,13 +512,11 @@ async def algorithms(router: Any, tool: str, query: str) -> dict[str, Any]:
     failure = tool_results.failure(res)
     if failure:
         return {"error": failure}
-    return {"tool": tool, "query": query, "items": normalize_search(tool, local_tools._recipe_payload(res))}
+    return {"tool": tool, "query": query, "items": normalize_search(tool, tool_results.recipe_payload(res))}
 
 
 async def describe(router: Any, tool: str, ident: str) -> dict[str, Any]:
     """Parametros de `ident` (algoritmo, tarea o herramienta) para el paso `tool` de una receta."""
-    from atlasgeo_ai.gateway import local_tools
-
     if tool not in DESCRIBERS:
         return {"error": f"'{tool}' no tiene parametros dinamicos."}
     if not str(ident or "").strip():
@@ -538,7 +526,7 @@ async def describe(router: Any, tool: str, ident: str) -> dict[str, Any]:
     failure = tool_results.failure(res)
     if failure:
         return {"error": failure}
-    payload = local_tools._recipe_payload(res)
+    payload = tool_results.recipe_payload(res)
     params = normalize_details(tool, payload, ident)
     if not params:
         return {"error": f"'{ident}' no devolvio parametros."}
@@ -547,10 +535,10 @@ async def describe(router: Any, tool: str, ident: str) -> dict[str, Any]:
 
 async def run_recipe(router: Any, args: dict[str, Any]) -> dict[str, Any]:
     """Lanza una receta en `args['workspace']` (sesion propia para que sus pasos usen ese workspace)."""
-    from atlasgeo_ai.gateway import local_tools
-    from atlasgeo_ai.gateway import session as _session
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
+    from atlasgeo_ai.core import session as _session
+    from atlasgeo_ai.gateway.local_tools import workflows
     from atlasgeo_ai.tools import recipe_runner
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     ws = str(args.get("workspace") or "").strip()
     if ws not in workspace_roots():
@@ -559,7 +547,7 @@ async def run_recipe(router: Any, args: dict[str, Any]) -> dict[str, Any]:
     token = recipe_runner.USER_LAUNCH.set(True)                # lo lanza el usuario: ya es su aprobacion
     try:
         with _session.bind(_session.SessionInfo(id="webui-" + uuid.uuid4().hex[:6], workspace=ws, client="webui")):
-            res = await local_tools._handle_workflow_run(router, call)
+            res = await workflows._handle_workflow_run(router, call)
     finally:
         recipe_runner.USER_LAUNCH.reset(token)
     text = tool_results.text(res)

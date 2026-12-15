@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_core_pdal_cli
-# DESCRIPTION: Backend PDAL por línea de comandos (`pdal pipeline`). Permite usar PDAL
-#   real (SMRF/PMF/CSF, streaming) sin el paquete pip 'pdal': basta el ejecutable que
-#   ya traen QGIS/OSGeo4W, conda o el PATH. Se descubre solo.
-# INPUTS: {"spec": "dict pipeline PDAL"}
-# OUTPUTS: {"metadata": "dict con el metadata del pipeline (filters.stats, etc.)"}
-# DEPENDENCIES: [pdal (ejecutable)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Backend PDAL por línea de comandos (`pdal pipeline`). Permite usar PDAL real (SMRF/PMF/CSF, streaming) sin el
+paquete pip 'pdal': basta el ejecutable que ya traen QGIS/OSGeo4W, conda o el PATH. Se descubre solo."""
 
 from __future__ import annotations
 
@@ -23,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps import osgeo_install
+from atlasgeo_ai.core.procs import kill_popen
 
 # Valor «sin dato» único de todos los GeoTIFF que escribe el módulo LiDAR.
 NODATA = -9999.0
@@ -107,7 +100,7 @@ def same_file(a: str, b: str) -> bool:
             return os.path.samefile(a, b)
     except OSError:
         pass
-    norm = lambda p: os.path.normcase(os.path.realpath(os.path.abspath(str(p))))  # noqa: E731
+    norm = lambda p: os.path.normcase(os.path.realpath(os.path.abspath(str(p))))
     return norm(a) == norm(b)
 
 
@@ -127,22 +120,8 @@ def check_cancel() -> None:
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
-    """Mata pdal y sus hijos (taskkill /T en Windows): si no, sigue consumiendo RAM/CPU tras cancelar."""
-    try:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=20)
-        else:
-            proc.kill()
-    except (OSError, subprocess.SubprocessError):
-        pass
-    try:
-        proc.kill()
-    except OSError:
-        pass
-    try:
-        proc.wait(timeout=10)
-    except subprocess.SubprocessError:
-        pass
+    """Mata pdal y sus hijos: si no, sigue consumiendo RAM/CPU tras cancelar."""
+    kill_popen(proc)
 
 _EXE_CACHE: dict[tuple[str, str], str] = {}
 

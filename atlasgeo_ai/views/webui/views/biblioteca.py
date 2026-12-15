@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_biblioteca
-# DESCRIPTION: Vistas "Biblioteca global" y "Workflows" de la WebUI (grupo Datos). Biblioteca: registrar carpetas
-#   de datos que usa cualquier workspace (rasters, nubes, fotos de dron, scripts, documentos) con un alias y su
-#   sistema de coordenadas (EPSG:4326 o zona UTM), reescanearlas, ver su catalogo y quitarlas (sin borrar
-#   archivos). Workflows: registrar recetas (Batch Process de Metashape, modelos de QGIS) independientes de la
-#   Biblioteca, ver sus pasos y quitarlas. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.helpers, registry, views.workspaces (zonas UTM)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Vistas "Biblioteca global" y "Workflows" de la WebUI (grupo Datos). Biblioteca: registrar carpetas de datos
+que usa cualquier workspace (rasters, nubes, fotos de dron, scripts, documentos) con un alias y su sistema de
+coordenadas (EPSG:4326 o zona UTM), reescanearlas, ver su catalogo y quitarlas (sin borrar archivos).
+Workflows: registrar recetas (Batch Process de Metashape, modelos de QGIS) independientes de la Biblioteca,
+ver sus pasos y quitarlas. Sin LLM."""
 
 from __future__ import annotations
 

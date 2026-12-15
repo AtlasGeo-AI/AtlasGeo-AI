@@ -1,27 +1,20 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gateway_activity
-# DESCRIPTION: Parsea gateway.log para reconstruir el estado de los backends y
-#   la actividad reciente del gateway (Fase 2.3/7.2). El gateway corre en un
-#   proceso aparte tanto de la WebUI como de la CLI — `atlasgeo_ai.core.event_bus.
-#   EventBus` ya escribe cada evento en gateway.log con un formato reconocible;
-#   esta función lo reconstruye en datos estructurados reutilizables por
-#   CUALQUIER vista (WebUI: tarjetas de estado; CLI: `atlasgeo gateway status`),
-#   sin necesitar ningún canal nuevo entre procesos.
-# INPUTS: {}
-# OUTPUTS: {"dict": "backends: {name: {status, last_seen, tools}}, activity: [...]"}
-# DEPENDENCIES: [atlasgeo_ai.paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Parsea gateway.log para reconstruir el estado de los backends y la actividad reciente del gateway. El gateway
+corre en un proceso aparte tanto de la WebUI como de la CLI — `atlasgeo_ai.core.event_bus. EventBus` ya
+escribe cada evento en gateway.log con un formato reconocible; esta función lo reconstruye en datos
+estructurados reutilizables por CUALQUIER vista (WebUI: tarjetas de estado; CLI: `atlasgeo gateway status`),
+sin necesitar ningún canal nuevo entre procesos."""
 
 from __future__ import annotations
 
+import logging
 import re
+from datetime import datetime
 from typing import Any
 
-from datetime import datetime
-
 from atlasgeo_ai.core.activity_store import read_events, read_tool_usage
-from atlasgeo_ai.paths import logs_dir
+from atlasgeo_ai.paths import gateway_log_path
+
+log = logging.getLogger(__name__)
 
 _LINE_RE = re.compile(
     r"^(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) - \S+ - \S+ - \[gateway\] (?P<rest>.*)$"
@@ -163,7 +156,7 @@ def from_events(
                 "id": p["id"], "name": p.get("name", "?"), "status": "running",
                 "steps": [], "started_at": ts, "finished_at": None, "error": None,
                 "params": p.get("params") or {}, "sources": p.get("sources") or [],
-                "output_files": [], "memory_note": None,
+                "output_files": [], "brain_node": None,
             }
         elif name == "job_step" and p.get("id") in jobs:
             steps = jobs[p["id"]]["steps"]
@@ -177,7 +170,7 @@ def from_events(
             jobs[p["id"]].update(
                 status=p.get("status", "success"), finished_at=ts, error=p.get("error"),
                 output_files=p.get("output_files") or [],
-                memory_note=p.get("memory_note"),
+                brain_node=p.get("brain_node"),
             )
 
     for server, st in call_stats.items():
@@ -234,7 +227,8 @@ _LOCAL = "__local__"
 # Tools nativas del gateway que sirven PostGIS con las conexiones registradas en la WebUI (sin proceso MCP propio).
 POSTGIS_LOCAL_TOOLS = ("postgis_conn_list", "postgis_conn_schema", "postgis_conn_query", "db_migrate", "enable_extension")
 _CATALOG_TTL_S = 20.0
-_catalog_cache: tuple[float, dict[str, dict[str, Any]]] | None = None
+# (instante, backends, si el registro de servidores se pudo leer)
+_catalog_cache: tuple[float, dict[str, dict[str, Any]], bool] | None = None
 
 
 def catalog_backends() -> dict[str, dict[str, Any]]:
@@ -250,30 +244,44 @@ def catalog_backends() -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {
         _LOCAL: {"status": "idle", "tools": 0, "last_seen": None, "note": "herramientas locales del gateway"},
     }
+    registry_read = False
     try:
         from atlasgeo_ai.gateway.config import get_server_registry
 
         for spec in get_server_registry():
             out[spec.name] = {"status": "idle", "tools": 0, "last_seen": None, "note": spec.description[:80]}
-    except Exception:  # noqa: BLE001 - config ilegible: se muestra al menos lo opcional
-        pass
+        registry_read = True
+    except Exception:
+        log.debug("config ilegible: se muestra al menos lo opcional", exc_info=True)
     try:                # conexiones PostGIS registradas en la WebUI: las sirven las tools nativas postgis_conn_*
-        from atlasgeo_ai.gateway.postgis import registered_conns
+        from atlasgeo_ai.databases.postgis import registered_conns
 
         if registered_conns():
             out.setdefault("postgis", {"status": "idle", "tools": len(POSTGIS_LOCAL_TOOLS), "last_seen": None,
                                        "note": "conexiones PostGIS registradas (postgis_conn_*)"})
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        log.debug("catalog_backends: fallo no critico ignorado", exc_info=True)
     for name, note in _OPTIONAL_BACKENDS.items():
         out.setdefault(name, {"status": "unconfigured", "tools": 0, "last_seen": None, "note": note})
-    _catalog_cache = (now, out)
+    _catalog_cache = (now, out, registry_read)
     return out
 
 
+def known_backends() -> set[str] | None:
+    """Nombres de los backends que existen hoy en esta instalacion; None si el registro de servidores no se pudo
+    leer (entonces no se puede saber cuales se retiraron)."""
+    backends = catalog_backends()
+    return set(backends) if _catalog_cache and _catalog_cache[2] else None
+
+
 def _with_catalog(data: dict[str, Any]) -> dict[str, Any]:
-    """Anade al estado los backends del catalogo que aun no tienen eventos (sin pisar los reales)."""
+    """Anade al estado los backends del catalogo que aun no tienen eventos (sin pisar los reales) y quita los que
+    solo quedan en eventos viejos de un servidor que ya no existe."""
     backends = data.setdefault("backends", {})
+    known = known_backends()
+    if known is not None:
+        for name in [name for name in backends if name not in known]:
+            del backends[name]
     for name, info in catalog_backends().items():
         backends.setdefault(name, dict(info))
     return data
@@ -325,8 +333,8 @@ def _from_log(tail_lines: int = 1000) -> dict[str, Any]:
     ``backends[name]`` incluye, además de status/last_seen/tools, un bloque
     ``calls`` agregado sobre TODA la ventana leída (no solo los últimos
     ``_MAX_ACTIVITY`` del feed): total, éxitos, errores y latencia media —
-    la base de datos del dashboard de salud (Fase 7)."""
-    path = logs_dir() / "gateway.log"
+    la base de datos del dashboard de salud."""
+    path = gateway_log_path()
     backends: dict[str, dict[str, Any]] = {}
     activity: list[dict[str, Any]] = []
     call_stats: dict[str, dict[str, float]] = {}

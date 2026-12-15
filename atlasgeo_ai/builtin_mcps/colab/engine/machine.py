@@ -1,14 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: colab_machine
-# DESCRIPTION: Ejecutar funciones de AtlasGeo dentro de la maquina de Colab y leer su resultado: el codigo corre fuera
-#   del historial del usuario (`run_internal`), recibe sus parametros como JSON y responde una linea marcada con
-#   RESULT_MARKER. Lo usan Drive (transferencias) y las funciones espaciales (capas, vista en mapa).
-# INPUTS: {"source": "codigo que define la funcion", "function": "su nombre", "params": "dict JSON"}
-# OUTPUTS: {"Any": "lo que la funcion devolvio, ya decodificado"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Funciones de AtlasGeo ejecutadas en la maquina de Colab."""
+"""Funciones de AtlasGeo ejecutadas en la maquina de Colab.
+
+Ejecutar funciones de AtlasGeo dentro de la maquina de Colab y leer su resultado: el codigo corre fuera del
+historial del usuario (`run_internal`), recibe sus parametros como JSON y responde una linea marcada con
+RESULT_MARKER. Lo usan Drive (transferencias) y las funciones espaciales (capas, vista en mapa).
+"""
 
 from __future__ import annotations
 

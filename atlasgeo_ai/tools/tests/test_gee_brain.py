@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from atlasgeo_ai.brain import brain as brain_mod
-from atlasgeo_ai.tools import gee_brain, gee_scripts_repo
+from atlasgeo_ai.tools import gee_brain, gee_refs
 
 TOOLS = "users/u/AtlasGeo-AI"
 NUBES = """// AtlasGeo-AI: mascara de nubes por sensor (lo mantiene AtlasGeo; no lo edites aqui).
@@ -26,7 +26,7 @@ var EXPORT = {ndvi: img, rgb: img};
 @pytest.fixture()
 def cerebro(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(gee_scripts_repo, "code_editor_user", lambda: "users/u")
+    monkeypatch.setattr(gee_refs, "code_editor_user", lambda: "users/u")
     brain_mod.clear_brain_cache()
     yield brain_mod.get_brain()
     brain_mod.clear_brain_cache()
@@ -150,11 +150,11 @@ def test_find_tool_responde_directo_con_uno_solo_del_cerebro(monkeypatch):
 
     hit = {"ref": "Mios/Analisis/ndvi", "server": "gee", "kind": "analisis", "que_hace": "NDVI",
            "ejecutar": "gee_run_code(...)", "entradas": [], "salidas": ["ndvi"]}
-    monkeypatch.setattr(lt.references, "candidates", lambda q, server=None: {"reutilizar": hit, "parecidas": []})
+    monkeypatch.setattr(lt.brain.references, "candidates", lambda q, server=None: {"reutilizar": hit, "parecidas": []})
     out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "ndvi sentinel"}))["content"][0]["text"])
     assert out["reutilizar"]["ref"] == "Mios/Analisis/ndvi" and "matches" not in out
     tools = [{"tool": "AtlasGeo-AI/preproceso/nubes", "que_hace": "nubes", "importar": "require(...)"}]
-    monkeypatch.setattr(lt.references, "candidates", lambda q, server=None: {"reutilizar": None, "parecidas": []})
+    monkeypatch.setattr(lt.brain.references, "candidates", lambda q, server=None: {"reutilizar": None, "parecidas": []})
     monkeypatch.setattr(gee_brain, "import_tools", lambda q: tools)
     out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "ndvi con landsat"}))["content"][0]["text"])
     assert out["tools_gee"]["tools"] == tools and "matches" in out and "No existe en el cerebro" in out["cerebro"]

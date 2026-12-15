@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_config_vacia_tests
-# DESCRIPTION: Regresion: un atlasgeo_config.json VACIO (recien creado por el perfil) no es corrupcion: se lee como
-#   configuracion por defecto y no se aparta como .corrupt. El perfil nuevo lo crea como JSON valido.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "sin ConfigCorruptError"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Regresion: un atlasgeo_config.json VACIO (recien creado por el perfil) no es corrupcion: se lee como
+configuracion por defecto y no se aparta como .corrupt. El perfil nuevo lo crea como JSON valido."""
 
 from __future__ import annotations
 
@@ -17,8 +10,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai import paths  # noqa: E402
-from atlasgeo_ai.tools import config_store  # noqa: E402
+from atlasgeo_ai import paths
+from atlasgeo_ai.core import config_store
 
 
 def test_archivo_vacio_no_es_corrupcion(tmp_path, monkeypatch):

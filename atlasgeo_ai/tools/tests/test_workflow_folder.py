@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_folder_tests
-# DESCRIPTION: Carpeta de workflows del usuario: subcarpetas por programa, registro automatico de lo que se deja
-#   ahi (y no de lo que el usuario quito), mover los workflows del perfil y de la carpeta anterior, copiar al
-#   registrar, aviso de archivo mal ubicado, problemas de la receta en el listado, editor y abrir.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/workflow_folder.py y la carpeta en tools/workflows.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Carpeta de workflows del usuario: subcarpetas por programa, registro automatico de lo que se deja ahi (y no de
+lo que el usuario quito), mover los workflows del perfil y de la carpeta anterior, copiar al registrar, aviso
+de archivo mal ubicado, problemas de la receta en el listado, editor y abrir."""
 
 from __future__ import annotations
 
@@ -17,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, workflow_folder, workflows
+from atlasgeo_ai.tools import workflow_folder, workflows
+from atlasgeo_ai.core import config_store
 
 RECIPE = {"atlasgeo_workflow": 1, "name": "Pendiente",
           "steps": [{"id": "slope", "tool": "run_processing", "arguments": {"algorithm": "native:slope"}}]}
@@ -97,31 +91,32 @@ def test_editor_y_abrir(perfil, monkeypatch):
 
 
 def test_webui_muestra_la_carpeta_y_los_botones(perfil):
-    from atlasgeo_ai.tools import console
+    from atlasgeo_ai.views.webui import jobs
     from atlasgeo_ai.views.webui.views import registry
 
-    html = registry.render("workflows", console.state())
+    html = registry.render("workflows", jobs.state())
     assert 'data-modal-tpl="tpl-wf-folder"' in html and "Aún no hay carpeta de workflows" in html
     assert html.count('data-kind="set-workflows-folder"') == 2 and 'name="nombre"' in html     # usar o crear
     assert "set-workflows-editor" not in html and 'id="wf-editor"' not in html       # sin elegir editor de texto
     (perfil / "base").mkdir()
     job = type("Job", (), {"emit": lambda self, *a: None})()
-    asyncio.run(console.h_set_workflows_folder(job, {"path": str(perfil / "base"), "nombre": "Mis workflows"}))
+    asyncio.run(jobs.h_set_workflows_folder(job, {"path": str(perfil / "base"), "nombre": "Mis workflows"}))
     assert workflows.folder() == (perfil / "base" / "Mis workflows").resolve()
     with pytest.raises(SystemExit, match="Ya existe"):
-        asyncio.run(console.h_set_workflows_folder(job, {"path": str(perfil / "base"), "nombre": "Mis workflows"}))
+        asyncio.run(jobs.h_set_workflows_folder(job, {"path": str(perfil / "base"), "nombre": "Mis workflows"}))
     (workflows.folder() / "atlas" / "p.atlas.json").write_text(json.dumps(RECIPE), encoding="utf-8")
-    html = registry.render("workflows", console.state())
+    html = registry.render("workflows", jobs.state())
     assert "Pendiente" in html and 'data-job="open-workflow"' in html and 'data-job="open-workflow-folder"' in html
     assert 'data-kind="add-workflow"' in html and "Mis workflows" in html
     for kind in ("set-workflows-folder", "open-workflow", "open-workflow-folder"):
-        assert kind in console.HANDLERS and kind in console.TITLES
+        assert kind in jobs.HANDLERS and kind in jobs.TITLES
 
 
 def test_abrir_receta_desde_un_archivo(tmp_path, monkeypatch):
     import json
 
-    from atlasgeo_ai.tools import config_store, workflow_folder, workflows
+    from atlasgeo_ai.tools import workflow_folder, workflows
+    from atlasgeo_ai.core import config_store
 
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlasgeo_config.json")
@@ -147,7 +142,8 @@ def test_el_llm_edita_la_receta_abierta_sin_pisar_cambios(tmp_path, monkeypatch)
     import json
 
     from atlasgeo_ai.gateway import local_tools
-    from atlasgeo_ai.tools import config_store, workflow_folder, workflow_live, workflows
+    from atlasgeo_ai.tools import workflow_folder, workflow_live, workflows
+    from atlasgeo_ai.core import config_store
 
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlasgeo_config.json")

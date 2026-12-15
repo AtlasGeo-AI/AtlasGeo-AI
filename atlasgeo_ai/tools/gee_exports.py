@@ -1,25 +1,20 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_exports
-# DESCRIPTION: Registro local de las exportaciones de Google Earth Engine a Drive (tareas que siguen corriendo en
-#   Google cuando el LLM ya termino) y su estado. El MCP de GEE registra cada tarea al iniciarla; la WebUI y
-#   `gee_task_status` la consultan a Earth Engine (una sola llamada Task.list) y guardan el estado. Solo guarda
-#   metadatos (id, descripcion, carpeta, estado); nunca resultados ni credenciales.
-# INPUTS: {"task_id": "str", "description": "str", "folder": "str"}
-# OUTPUTS: {"exports": "list[dict] con state, elapsed_s, error"}
-# DEPENDENCIES: [earthengine-api (solo al refrescar)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Registro local de las exportaciones de Google Earth Engine a Drive (tareas que siguen corriendo en Google
+cuando el LLM ya termino) y su estado. El MCP de GEE registra cada tarea al iniciarla; la WebUI y
+`gee_task_status` la consultan a Earth Engine (una sola llamada Task.list) y guardan el estado. Solo guarda
+metadatos (id, descripcion, carpeta, estado); nunca resultados ni credenciales."""
 
 from __future__ import annotations
 
 import json
-import os
-import tempfile
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import gee_runtime_dir
+from atlasgeo_ai.core.config_store import atomic_write_text
+
+log = logging.getLogger(__name__)
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 MAX_KEPT = 50
@@ -46,18 +41,10 @@ def _load() -> list[dict[str, Any]]:
 
 
 def _save(items: list[dict[str, Any]]) -> None:
-    p = store_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(p.parent), suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(items[-MAX_KEPT:], fh, ensure_ascii=False, indent=1)
-        os.replace(tmp, p)
+        atomic_write_text(store_path(), json.dumps(items[-MAX_KEPT:], ensure_ascii=False, indent=1, default=str))
     except OSError:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        pass   # el registro es una ayuda: sin el, la tarea sigue en Earth Engine
 
 
 def record(task_id: str, description: str = "", folder: str = "", **extra: Any) -> None:
@@ -67,8 +54,8 @@ def record(task_id: str, description: str = "", folder: str = "", **extra: Any) 
         items.append({"task_id": task_id, "description": description, "folder": folder, "state": "READY",
                       "started_at": _now(), "updated_at": _now(), "error": None, **extra})
         _save(items)
-    except Exception:  # noqa: BLE001 - el registro nunca rompe una exportacion
-        pass
+    except Exception:
+        log.debug("el registro nunca rompe una exportacion", exc_info=True)
 
 
 KINDS = {"export": "Exportación", "asset": "Subida de asset", "script": "Script al Code Editor"}
@@ -140,24 +127,6 @@ def list_exports() -> list[dict[str, Any]]:
     return out
 
 
-def init_ee() -> tuple[Any, str | None]:
-    """Earth Engine inicializado con la sesion/proyecto de AtlasGeo, o (None, mensaje)."""
-    from atlasgeo_ai.tools import gee_auth
-
-    st = gee_auth.status()
-    if not st.get("installed"):
-        return None, "Falta earthengine-api."
-    if not st.get("logged_in") or not st.get("project"):
-        return None, "Conecta Google Earth Engine y elige el proyecto en esta vista."
-    try:
-        import ee  # type: ignore
-
-        ee.Initialize(project=st["project"])
-        return ee, None
-    except Exception as exc:  # noqa: BLE001
-        return None, gee_auth._explain(str(exc))
-
-
 def _drive_export_names(ee: Any) -> set[str]:
     """Nombres de los archivos de exportacion que siguen en Drive (sin papelera), con la sesion de Earth Engine."""
     from googleapiclient.discovery import build
@@ -207,6 +176,7 @@ def refresh(ee: Any) -> None:
     """Actualiza el estado de las tareas activas con UNA llamada a Earth Engine."""
     pending = {e["task_id"] for e in _load() if e.get("state") not in TERMINAL}
     if not pending:
+        _delete_finished_staging(ee)
         return
     seen: set[str] = set()
     for t in ee.batch.Task.list():
@@ -216,3 +186,21 @@ def refresh(ee: Any) -> None:
             seen.add(t.id)
     for tid in pending - seen:
         update_state(tid, "FAILED", "Earth Engine ya no conoce la tarea (¿otro proyecto o expiró?).")
+    _delete_finished_staging(ee)
+
+
+def _delete_finished_staging(ee: Any) -> None:
+    """Las subidas de GeoTIFF dejan una copia en el bucket del usuario: al terminar la ingestion (bien o mal) se borra."""
+    items = _load()
+    changed = False
+    for e in items:
+        if e.get("gcs") and e.get("state") in TERMINAL and not e.get("gcs_deleted"):
+            try:
+                from atlasgeo_ai.tools.gee_asset_upload import delete_staged
+
+                e["gcs_deleted"] = delete_staged(ee, str(e.get("project") or ""), str(e["gcs"]))
+                changed = True
+            except Exception:
+                logging.getLogger(__name__).debug("no se pudo borrar %s", e["gcs"], exc_info=True)
+    if changed:
+        _save(items)

@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gee_hardening_tests
-# DESCRIPTION: Auditoria de robustez de GEE: configuracion/contexto corruptos, codigo generado sin inyeccion,
-#   parametros NaN/inf, descargas gigantes o zip "bomba", escritura atomica y nombres reservados de Windows.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ninguna entrada rara revienta, se cuela como codigo o llena disco/RAM"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Auditoria de robustez de GEE: configuracion/contexto corruptos, codigo generado sin inyeccion, parametros
+NaN/inf, descargas gigantes o zip "bomba", escritura atomica y nombres reservados de Windows."""
 
 from __future__ import annotations
 
@@ -22,9 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, inputs, regions, settings, transfer  # noqa: E402
-import os  # noqa: E402
-from atlasgeo_ai.tools import gee_auth, gee_recipes  # noqa: E402
+import os
+
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, inputs, regions, settings, transfer
+from atlasgeo_ai.tools import gee_auth, gee_inputs
 
 
 @pytest.fixture(autouse=True)
@@ -54,7 +48,7 @@ def test_seccion_gee_corrupta_no_tumba_el_estado(contenido):
 
 
 def _ws(tmp_path, name="demo"):
-    from atlasgeo_ai.gateway import workspace as ws
+    from atlasgeo_ai.workspaces import workspace as ws
 
     carpeta = tmp_path / name
     carpeta.mkdir()
@@ -65,24 +59,24 @@ def _ws(tmp_path, name="demo"):
 @pytest.mark.parametrize("contenido", ["[1, 2]", '"x"', "7", "{roto"])
 def test_context_json_corrupto(contenido, tmp_path):
     w = _ws(tmp_path)
-    p = gee_recipes.context_path(w)
+    p = gee_inputs.context_path(w)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(contenido, encoding="utf-8")
-    assert gee_recipes.load_context(w) == {"aoi": None, "asset": "", "workspace": w}
-    assert gee_recipes.set_asset("users/yo/mi_imagen", w)["asset"] == "users/yo/mi_imagen"
+    assert gee_inputs.load_context(w) == {"aoi": None, "asset": "", "workspace": w}
+    assert gee_inputs.set_asset("users/yo/mi_imagen", w)["asset"] == "users/yo/mi_imagen"
 
 
 def test_context_se_escribe_sin_temporales(tmp_path):
     w = _ws(tmp_path)
-    gee_recipes.set_asset("users/yo/mi_imagen", w)
-    assert not list(gee_recipes.context_path(w).parent.glob("*.tmp"))
+    gee_inputs.set_asset("users/yo/mi_imagen", w)
+    assert not list(gee_inputs.context_path(w).parent.glob("*.tmp"))
 
 
 def test_context_sin_workspace_no_se_guarda_ni_se_hereda(tmp_path):
     with pytest.raises(ValueError):
-        gee_recipes.set_asset("users/yo/mi_imagen")
-    assert gee_recipes.load_context("") == {"aoi": None, "asset": "", "workspace": ""}
-    assert gee_recipes.load_context("no_existe")["aoi"] is None
+        gee_inputs.set_asset("users/yo/mi_imagen")
+    assert gee_inputs.load_context("") == {"aoi": None, "asset": "", "workspace": ""}
+    assert gee_inputs.load_context("no_existe")["aoi"] is None
 
 
 def test_credenciales_no_se_filtran_en_estado():
@@ -96,17 +90,11 @@ def test_credenciales_no_se_filtran_en_estado():
 
 def test_nombres_reservados_de_windows_no_son_ruta_de_dispositivo():
     for n in ("CON", "nul", "COM1", "lpt3.py", "aux.js"):
-        assert not gee_recipes.slug(n).split(".")[0].upper() in gee_recipes._WIN_RESERVED
-    assert gee_recipes.slug("ndvi_v1.2") == "ndvi_v1.2"
+        assert not gee_inputs.slug(n).split(".")[0].upper() in gee_inputs._WIN_RESERVED
+    assert gee_inputs.slug("ndvi_v1.2") == "ndvi_v1.2"
 
 
 # ---- parametros extremos --------------------------------------------------------------------------------------------
-
-@pytest.mark.parametrize("scale", [float("nan"), float("inf"), -3.0, 0.0, "diez"])
-def test_scale_invalido_cae_a_la_resolucion_nativa(scale):
-    assert inputs._scale_or(scale, 10) == 10.0
-    assert inputs._scale_or(30, 10) == 30.0
-
 
 def test_bbox_nan_inf_y_fechas_raras():
     for bb in ([float("nan"), 0, 1, 1], [0, 0, float("inf"), 1], [0, 0, 1], None, "abc", [-181, 0, 0, 1]):

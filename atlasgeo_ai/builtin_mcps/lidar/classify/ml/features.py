@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_ml_features
-# DESCRIPTION: Superficie del suelo y rasgos geométricos por punto para el clasificador ML.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Superficie del suelo y rasgos geométricos por punto para el clasificador ML."""
 
 from __future__ import annotations

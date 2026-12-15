@@ -1,20 +1,14 @@
-# ==============================================================================
-# SCRIPT_ID: commands_db_cmd
-# DESCRIPTION: Comandos CLI de bases de datos espaciales: `atlasgeo spatialite`
-#   (add / list / remove / tables), `atlasgeo postgis` (add / list / remove / enable /
-#   extensions / schemas / tables) y `atlasgeo preflight` (geometrias invalidas e indices).
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [rich, tools.resources, tools.config_store]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Comandos CLI de bases de datos espaciales: `atlasgeo spatialite` (add / list / remove / tables), `atlasgeo
+postgis` (add / list / remove / enable / extensions / schemas / tables) y `atlasgeo preflight` (geometrias
+invalidas e indices)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from atlasgeo_ai.gateway import spatial
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
+from atlasgeo_ai.core.ux import data_table as _table
+from atlasgeo_ai.databases import spatial
 from atlasgeo_ai.tools.resources import (
     add_postgis_conn,
     add_spatial_db,
@@ -23,33 +17,6 @@ from atlasgeo_ai.tools.resources import (
     remove_postgis_conn,
     remove_spatial_db,
 )
-
-try:  # rich es opcional (fallback a texto plano)
-    from rich.console import Console
-    from rich.table import Table
-    from rich.text import Text
-
-    _HAS_RICH = True
-except Exception:  # noqa: BLE001
-    _HAS_RICH = False
-
-def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
-    if _HAS_RICH:
-        table = Table(title=Text(title), title_justify="left")
-        for col in columns:
-            table.add_column(col)
-        for row in rows:
-            # Text(...) evita que Rich interprete "[...]" de rutas/alias como markup
-            # (un "[/x]" suelto lanza MarkupError y tumbaba el comando).
-            table.add_row(*(Text(str(cell)) for cell in row))
-        Console().print(table)
-    else:
-        print(title)
-        print("  " + " | ".join(columns))
-        for row in rows:
-            print("  " + " | ".join(row))
-    print()
-
 
 # ---------------------------------------------------------------------------
 # SpatiaLite
@@ -64,7 +31,7 @@ def spatialite_add(args) -> None:
         # `atlasgeo spatialite add datos.gpkg`); si no existe, relativa al repo.
         cwd_path = (Path.cwd() / path).resolve()
         path = cwd_path if cwd_path.is_file() else (repo_root() / path).resolve()
-    from atlasgeo_ai.gateway import gdb
+    from atlasgeo_ai.databases import gdb
 
     if not (path.is_file() or gdb.is_gdb(path)):
         print(f"Error: '{path}' no existe o no es un archivo (una Geodatabase es la CARPETA que termina en .gdb).")
@@ -187,8 +154,8 @@ def postgis_extensions(args) -> None:
     import asyncio
     import sys
 
+    from atlasgeo_ai.core import ux
     from atlasgeo_ai.gateway import migrate, pg_extensions
-    from atlasgeo_ai.views.cli import ux
 
     try:
         st = asyncio.run(pg_extensions.extension_status(args.alias))
@@ -250,7 +217,7 @@ def spatialite_tables(args) -> None:
 
 def _workspace_info(name: str) -> dict:
     """{name, path, epsg} de un workspace registrado (o termina con el error)."""
-    from atlasgeo_ai.gateway import workspace
+    from atlasgeo_ai.workspaces import workspace
 
     info = workspace.workspace_info(name)
     if info is None:
@@ -299,7 +266,8 @@ def _extract(args, source: str) -> None:
     try:
         res = asyncio.run(layer_extract.extract(
             source, args.alias, args.tabla, info,
-            schema=getattr(args, "esquema", "public"), where=args.where, intersects=args.intersects, output=output))
+            schema=getattr(args, "esquema", "public"), where=args.where, intersects=args.intersects, output=output,
+            replace=args.reemplazar))
     except (layer_extract.ExtractError, ValueError, KeyError, RuntimeError) as exc:
         raise SystemExit(f"Error: {exc}") from exc
     print(f"{res['features']} entidades -> {res['path']} (EPSG:{res['epsg']})")
@@ -319,13 +287,14 @@ def postgis_schemas(args) -> None:
     """`atlasgeo postgis schemas <alias>`: esquemas con tablas espaciales (el origen de `migrate --origen-esquema`)."""
     import asyncio
 
-    from atlasgeo_ai.gateway import migrate, postgis
+    from atlasgeo_ai.gateway import migrate
+    from atlasgeo_ai.databases import postgis
 
     if args.alias not in postgis.registered_conns():
         raise SystemExit(f"Error: '{args.alias}' no es una conexion PostGIS registrada (atlasgeo postgis list).")
     try:
         schemas = asyncio.run(migrate.list_source_schemas(args.alias))
-    except Exception as exc:  # noqa: BLE001 - sin conexion, sin PostGIS, credenciales...
+    except Exception as exc:  # sin conexion, sin PostGIS, credenciales...
         raise SystemExit(f"Error: {exc}") from exc
     _table(f"Esquemas con tablas espaciales en '{args.alias}'", ["esquema"], [[name] for name in schemas])
 
@@ -344,7 +313,8 @@ def db_preflight(args) -> None:
     Codigo de salida: 0 todo bien, 1 hay invalidas o no se pudo validar, 2 falta el filtro en una tabla grande."""
     import asyncio
 
-    from atlasgeo_ai.gateway import geom_preflight, postgis
+    from atlasgeo_ai.gateway import geom_preflight
+    from atlasgeo_ai.databases import postgis
 
     target = {"conn": args.base} if args.base in postgis.registered_conns() else {"db": args.base}
     try:

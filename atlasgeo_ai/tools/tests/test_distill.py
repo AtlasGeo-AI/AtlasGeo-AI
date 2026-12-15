@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_distill_tests
-# DESCRIPTION: Tests del destilador de documentos (relevancia heuristica sin LLM y
-#   volcado al cerebro de APRENDIZAJE, nunca al BASE).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "seleccion, foco, ruido, capa de destino"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del destilador de documentos (relevancia heuristica sin LLM y volcado al cerebro de APRENDIZAJE, nunca
+al BASE)."""
 
 from __future__ import annotations
 

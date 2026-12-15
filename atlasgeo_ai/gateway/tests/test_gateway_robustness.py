@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_robustness_tests
-# DESCRIPTION: Auditoria de robustez del gateway: settings con nan/inf, cortes
-#   abruptos y lineas gigantes en el transporte, handshake sobredimensionado en
-#   el daemon, telemetria que falla en el router y timeout None en el cliente.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ningun caso tumba el proceso ni deja llamadas colgadas"}
-# DEPENDENCIES: [pytest, asyncio]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de robustez del gateway: settings con nan/inf, cortes abruptos y lineas gigantes en el transporte,
+handshake sobredimensionado en el daemon, telemetria que falla en el router y timeout None en el cliente."""
 
 from __future__ import annotations
 
@@ -20,9 +12,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import daemon, settings  # noqa: E402
-from atlasgeo_ai.gateway.router import Router  # noqa: E402
-from atlasgeo_ai.gateway.transport import stream_pair_from_asyncio  # noqa: E402
+from atlasgeo_ai.gateway import daemon, settings
+from atlasgeo_ai.gateway.router import Router
+from atlasgeo_ai.gateway.transport import stream_pair_from_asyncio
 
 
 # ------------------------------------------------------------------ settings

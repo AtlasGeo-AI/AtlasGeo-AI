@@ -1,19 +1,13 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_fields_tests
-# DESCRIPTION: Presentacion de los campos en el editor de workflows: ocultos, avanzados, codigo, opciones cerradas y
-#   a que se puede enlazar cada campo; y que las listas de opciones sigan coincidiendo con su servidor.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "pistas ui/link/enum por campo"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Presentacion de los campos en el editor de workflows: ocultos, avanzados, codigo, opciones cerradas y a que se
+puede enlazar cada campo; y que las listas de opciones sigan coincidiendo con su servidor."""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-from atlasgeo_ai.gateway import workflow_catalog, workflow_fields as wf
+from atlasgeo_ai.gateway import workflow_catalog
+from atlasgeo_ai.gateway import workflow_fields as wf
 
 MCPS = Path(__file__).resolve().parents[2] / "builtin_mcps"
 
@@ -169,7 +163,7 @@ def test_cajas_de_remote_sensing_faciles_de_llenar(monkeypatch):
 
 
 def test_cajas_de_qgis_faciles_de_llenar(monkeypatch):
-    from atlasgeo_ai.gateway import postgis
+    from atlasgeo_ai.databases import postgis
 
     capa = wf.field_ui("set_raster_style", "layer_id", {"type": "string"})
     assert capa["title"] == "Capa"
@@ -200,9 +194,9 @@ def test_cajas_de_arcgis_faciles_de_llenar():
 
 
 def test_cajas_de_lidar_faciles_de_llenar(tmp_path, monkeypatch):
+    import geopandas as gpd
     import laspy
     import numpy as np
-    import geopandas as gpd
     from pyproj import CRS
     from shapely.geometry import box
 
@@ -237,7 +231,6 @@ def test_resto_de_servidores_faciles_de_llenar():
     assert wf.field_ui("db_migrate", "install_postgis", {"type": "boolean"})["ui"] == "advanced"
     assert wf.field_ui("run_generated_script", "script_id", {"type": "string"})["lookup"] == "generated_script"
     assert wf.LINK_FROM["metashape_run_stage"]["metashape_create_project"] == {"project": "=path"}
-    assert wf.LINK_FROM["download_outputs"]["start_reconstruction"] == {"task_id": "task_id"}
     assert wf.ALGORITHM_OUTPUTS["run_envi_task"] == "outputs.{name}"
     assert wf.LINK_FROM["rustgis_read_features"]["rustgis_run_tool"] == {"layer": "layersAdded.0"}
 
@@ -253,7 +246,7 @@ def test_salidas_y_archivos_puntuales_no_son_datos_de_capa():
 
 
 def test_workflow_run_muestra_solo_los_campos_del_programa():
-    from atlasgeo_ai.gateway.local_tool_schemas import WORKFLOW_RUN_SCHEMA
+    from atlasgeo_ai.gateway.local_tools.schemas import WORKFLOW_RUN_SCHEMA
 
     props = wf.with_field_ui("workflow_run", WORKFLOW_RUN_SCHEMA)["properties"]
     assert props["name"]["lookup"] == "workflow_name" and "software" not in props["name"]
@@ -265,7 +258,6 @@ def test_workflow_run_muestra_solo_los_campos_del_programa():
 
 
 def test_run_generated_script_toma_el_script_validado_de_un_archivo(tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import script_registry
 
     scripts = tmp_path / "scripts" / "executor"
     scripts.mkdir(parents=True)
@@ -274,7 +266,6 @@ def test_run_generated_script_toma_el_script_validado_de_un_archivo(tmp_path, mo
     suelto = tmp_path / "prueba.py"
     suelto.write_text("print('ok')", encoding="utf-8")
     monkeypatch.setattr("atlasgeo_ai.tools.biblioteca.scripts_dir", lambda: tmp_path / "scripts")
-    monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
     hit = workflow_catalog.lookup(workflow_catalog.LOOKUP_SCRIPT, str(validado))
     assert [i["id"] for i in hit["items"]] == ["ndvi_lotes"]
     miss = workflow_catalog.lookup(workflow_catalog.LOOKUP_SCRIPT, str(suelto))

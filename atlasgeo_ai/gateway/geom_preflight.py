@@ -1,13 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_geom_preflight
-# DESCRIPTION: Verificacion previa (SOLO LECTURA) antes de un analisis espacial: valida las geometrias del
-#   SUBCONJUNTO que se va a usar (WHERE) y comprueba si la tabla tiene indice espacial. Informa y recomienda;
-#   nunca repara ni crea nada por si sola.
-# INPUTS: {"conn|db": "str conexion PostGIS o BD SpatiaLite/GPKG", "table": "str", "where": "str condicion SQL"}
-# OUTPUTS: {"informe": "dict con filas, invalidas, motivos, vertices maximos, indices y recomendaciones"}
-# DEPENDENCIES: [asyncpg, aiosqlite]
-# EPSG_TARGET: n/a
-# ==============================================================================
 """Verificacion previa de geometrias e indices para PostGIS/Supabase y SpatiaLite/GeoPackage.
 
 Reglas que aplica (acordadas con el dueno del proyecto):
@@ -15,6 +5,10 @@ Reglas que aplica (acordadas con el dueno del proyecto):
     (`tabla_completa=true`) o si la tabla es pequena (<= SMALL_TABLE_ROWS filas).
   * Nunca modifica datos: no repara geometrias ni crea indices. Recomienda `ST_MakeValid` dentro de la consulta
     (sin tocar el original) y propone el indice, que el usuario debe confirmar.
+
+Verificacion previa (SOLO LECTURA) antes de un analisis espacial: valida las geometrias del SUBCONJUNTO que se
+va a usar (WHERE) y comprueba si la tabla tiene indice espacial. Informa y recomienda; nunca repara ni crea
+nada por si sola.
 """
 
 from __future__ import annotations
@@ -23,7 +17,7 @@ import re
 from collections import Counter
 from typing import Any, Iterable
 
-from atlasgeo_ai.gateway import gdb, postgis, spatial
+from atlasgeo_ai.databases import gdb, postgis, spatial
 
 SMALL_TABLE_ROWS = 10_000        # por debajo, validar la tabla entera es barato y un indice no compensa
 HEAVY_VERTICES = 100_000         # poligonos de este tamano pueden agotar el tiempo de espera al repararlos/intersectarlos
@@ -134,12 +128,6 @@ def _gate_message(est_rows: int | None) -> str:
     )
 
 
-def _pg_ident(name: str) -> str:
-    if not isinstance(name, str) or not name or "\x00" in name:
-        raise ValueError(f"identificador SQL no valido: {name!r}")
-    return '"' + name.replace('"', '""') + '"'
-
-
 async def preflight_postgis(
     conn: str, table: str, schema: str = "public", geom_column: str = "geom",
     where: str = "", tabla_completa: bool = False,
@@ -179,7 +167,7 @@ async def preflight_postgis(
         report["mensaje"] = _gate_message(est_rows)
         return report
 
-    src = f"SELECT {_pg_ident(geom_column)} AS g FROM {_pg_ident(schema)}.{_pg_ident(table)}"
+    src = f"SELECT {spatial.quote_ident(geom_column)} AS g FROM {spatial.quote_ident(schema)}.{spatial.quote_ident(table)}"
     if where:
         src += f" WHERE ({where})"
     report["subconjunto"] = {"filtro": where or "(tabla completa)"}

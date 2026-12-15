@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_scripts_catalog_tests
-# DESCRIPTION: Tests del ciclo de aprendizaje (F0/F5): parseo del contrato de
-#   scripts, catalogo check-first (list_generated_scripts con query), persistencia
-#   de scripts PyQGIS validados. Sin LLM.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de parse_contract_header/_handle_list_scripts"}
-# DEPENDENCIES: [pytest, gateway.local_tools, executor.sandbox]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Tests del ciclo de aprendizaje (F0/F5): parseo del contrato de scripts, catalogo check-first
+(list_generated_scripts con query), persistencia de scripts PyQGIS validados. Sin LLM."""
 
 from __future__ import annotations
 
@@ -18,8 +10,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sandbox import parse_contract_header  # noqa: E402
-from atlasgeo_ai.gateway import local_tools  # noqa: E402
+from atlasgeo_ai.executor.sandbox import parse_contract_header
+from atlasgeo_ai.gateway import local_tools
 
 SCRIPT = '''# ==============================================================================
 # SCRIPT_ID: ndvi_sentinel
@@ -61,10 +53,8 @@ def _seed(base: Path) -> None:
 
 def _solo_runtime(monkeypatch, tmp_path):
     """Aísla el catálogo: solo el runtime de la prueba (sin cerebros reales)."""
-    from atlasgeo_ai.tools import script_registry
 
-    monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(tmp_path))
-    monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
+    monkeypatch.setattr(local_tools.scripts, "_scripts_root", lambda: Path(tmp_path))
 
 
 def test_list_scripts_devuelve_contrato(tmp_path, monkeypatch):

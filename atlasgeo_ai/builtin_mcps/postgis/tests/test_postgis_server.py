@@ -1,42 +1,15 @@
-# ==============================================================================
-# SCRIPT_ID: postgis_mcp_tests
-# DESCRIPTION: Tests del MCP PostGIS sin base de datos real: se sustituye
-#   `pg_execute` y se comprueba el filtrado de lectura/escritura y la
-#   confirmacion de operaciones destructivas.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "guards y forma de las consultas"}
-# DEPENDENCIES: [pytest, asyncpg]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del MCP PostGIS sin base de datos real: se sustituye `pg_execute` y se comprueba el filtrado de
+lectura/escritura y la confirmacion de operaciones destructivas."""
 
 from __future__ import annotations
 
 import asyncio
-import importlib
 import json
-import sys
-from pathlib import Path
 
 import pytest
 
-PG_DIR = Path(__file__).resolve().parents[1]          # .../builtin_mcps/postgis
-def _load_isolated(pkg_dir: Path, modname: str):
-    """Importa un MCP cuyo paquete interno se llama `src` sin pisar el `src` de otro MCP."""
-    saved = {k: v for k, v in sys.modules.items() if k == "src" or k.startswith("src.")}
-    for k in saved:
-        del sys.modules[k]
-    sys.path.insert(0, str(pkg_dir))
-    try:
-        return importlib.import_module(modname)
-    finally:
-        sys.path.remove(str(pkg_dir))
-        for k in [k for k in sys.modules if k == "src" or k.startswith("src.")]:
-            del sys.modules[k]
-        sys.modules.update(saved)
-
-
 try:
-    pg = _load_isolated(PG_DIR, "src.postgis.server")
+    from atlasgeo_ai.builtin_mcps.postgis import server as pg
 except ImportError as exc:  # pragma: no cover
     pytest.skip(f"asyncpg/mcp no disponibles: {exc}", allow_module_level=True)
 

@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_mcp_connect_tests
-# DESCRIPTION: Tests offline de `tools/mcp_connect.py`: lista blanca (solo Supabase), parseo del JSON pegado
-#   (mcpServers / mcp / entrada suelta), escritura QUIRURGICA en la config del cliente (conserva el resto y
-#   hace .bak), registro en atlasgeo_config.json con secretos enmascarados, cliente TOML/YAML = manual, quitar,
-#   y el CLI/endpoint web.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "validacion, archivos escritos, secretos"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline de `tools/mcp_connect.py`: lista blanca (solo Supabase), parseo del JSON pegado (mcpServers /
+mcp / entrada suelta), escritura QUIRURGICA en la config del cliente (conserva el resto y hace .bak), registro
+en atlasgeo_config.json con secretos enmascarados, cliente TOML/YAML = manual, quitar, y el CLI/endpoint web."""
 
 from __future__ import annotations
 
@@ -21,8 +13,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import clients, mcp_connect  # noqa: E402
-from atlasgeo_ai.tools.config_store import AtlasConfig, mask_mcp_entry  # noqa: E402
+from atlasgeo_ai.tools import clients, mcp_connect
+from atlasgeo_ai.core.config_store import AtlasConfig, mask_mcp_entry
 
 URL = "https://mcp.supabase.com/mcp?project_ref=abcd1234&read_only=true"
 SUPA = {"mcpServers": {"supabase": {"url": URL}}}
@@ -31,7 +23,7 @@ TOKEN = "sbp_0123456789secretotoken"
 
 @pytest.fixture()
 def entorno(tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import config_store
+    from atlasgeo_ai.core import config_store
 
     # CONFIG_PATH se fija al importar: cada test usa su propio atlasgeo_config.json (sin estado compartido).
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "atlasgeo_config.json")
@@ -106,8 +98,8 @@ def test_secretos_enmascarados_en_vistas_y_respuesta(entorno):
     pub = AtlasConfig().list_mcp_connections_public()
     assert TOKEN not in json.dumps(pub)
     assert pub["supabase"]["clients"]["cursor"]["entry"]["headers"]["Authorization"] == "***"
-    # el archivo de AtlasGeo conserva el valor real (lo necesita el cliente) pero es privado
-    assert TOKEN in AtlasConfig().path.read_text(encoding="utf-8")
+    # AtlasGeo conserva el valor real (lo necesita el cliente), cifrado en disco (DPAPI en Windows)
+    assert TOKEN in json.dumps(AtlasConfig().load()["mcp_connections"])
     assert mask_mcp_entry({"url": "https://mcp.supabase.com/mcp?access_token=zzz&project_ref=a"})["url"].count("zzz") == 0
 
 

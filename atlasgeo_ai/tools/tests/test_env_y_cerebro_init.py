@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_env_y_cerebro_init_tests
-# DESCRIPTION: Regresiones de la instalacion: (1) una ruta de Windows con espacios se escribe en el .env de forma que
-#   python-dotenv la lee igual (antes "Pro\bin" se corrompia y ArcGIS Pro quedaba caido); (2) `init` no crea ni
-#   escribe el cerebro BASE (carpeta de desarrollo) aunque el modo sea development.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "valor identico; BASE intacto"}
-# DEPENDENCIES: [pytest, python-dotenv]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Regresiones de la instalacion: (1) una ruta de Windows con espacios se escribe en el .env de forma que
+python-dotenv la lee igual (antes "Pro\\bin" se corrompia y ArcGIS Pro quedaba caido); (2) `init` no crea ni
+escribe el cerebro BASE (carpeta de desarrollo) aunque el modo sea development."""
 
 from __future__ import annotations
 
@@ -18,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import installer, knowledge  # noqa: E402
+from atlasgeo_ai.tools import installer, knowledge
 
 
 @pytest.mark.parametrize("value", [
@@ -37,12 +30,10 @@ def test_env_var_ida_y_vuelta(tmp_path, value):
     assert env.read_text(encoding="utf-8").count("RUTA") == 1
 
 
-def test_init_no_toca_el_cerebro_base(tmp_path, monkeypatch):
-    base = tmp_path / "repo" / "brain_base"
+def test_init_crea_solo_el_cerebro_de_aprendizaje(tmp_path, monkeypatch):
     learning = tmp_path / "perfil" / "brain_learning"
-    monkeypatch.setattr(knowledge, "brain_base_dir", lambda: base)
     monkeypatch.setattr(knowledge, "brain_learning_dir", lambda: learning)
-    monkeypatch.setattr(knowledge, "base_writable", lambda: False)
+    monkeypatch.setattr(knowledge, "base_layer_writable", lambda: False)
     rep = knowledge.ensure_brains()
-    assert not base.exists()
-    assert learning.exists() and rep["base"]["solo_lectura"] is True
+    assert learning.is_dir() and not any(learning.iterdir())
+    assert rep["base"]["solo_lectura"] is True and rep["created"] == [str(learning)]

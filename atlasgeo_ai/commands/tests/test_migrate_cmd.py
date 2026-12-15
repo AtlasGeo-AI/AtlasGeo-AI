@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: commands_migrate_cmd_tests
-# DESCRIPTION: Tests offline de `atlasgeo migrate`, del endpoint /api/migrate de la WebUI y de los
-#   subcomandos `gateway start|restart|stop --all` (parser y despacho). El motor se simula.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "parser, salida, errores, secretos"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline de `atlasgeo migrate`, del endpoint /api/migrate de la WebUI y de los subcomandos `gateway
+start|restart|stop --all` (parser y despacho). El motor se simula."""
 
 from __future__ import annotations
 
@@ -20,9 +13,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 pytest.importorskip("asyncpg")
-from atlasgeo_ai.commands import migrate_cmd  # noqa: E402
-from atlasgeo_ai.gateway import migrate  # noqa: E402
-from atlasgeo_ai.views.cli.parser import build_parser  # noqa: E402
+from atlasgeo_ai.commands import migrate_cmd
+from atlasgeo_ai.gateway import migrate
+from atlasgeo_ai.views.cli.parser import build_parser
 
 PLAN = {
     "origen": "campo", "tipo_origen": "spatialite/geopackage", "destino": "supabase", "esquema_destino": "atlasgeo_campo",

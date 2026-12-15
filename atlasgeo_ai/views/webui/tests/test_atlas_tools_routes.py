@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: webui_atlas_tools_routes_tests
-# DESCRIPTION: Rutas /api/atlas-tools de la WebUI: listar las tools de la caja AtlasGeo-AI por programa y grupo,
-#   revisar un .py antes de importarlo (programa, clases, parametros declarados), importarlo por el daemon del
-#   gateway (solo con confirmacion) y quitar una tool.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "views.webui.routes.atlas_tools"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Rutas /api/atlas-tools de la WebUI: listar las tools de la caja AtlasGeo-AI por programa y grupo, revisar un
+.py antes de importarlo (programa, clases, parametros declarados), importarlo por el daemon del gateway (solo
+con confirmacion) y quitar una tool."""
 
 from __future__ import annotations
 
@@ -102,12 +95,12 @@ def test_quitar_una_tool(client, tmp_path):
 
 
 def test_dato_de_prueba_desde_una_base_registrada(client, tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.tools import layer_extract
 
     calls = []
 
-    async def extract(source, name, table, workspace, *, schema="public", where="", intersects="", output=""):
+    async def extract(source, name, table, workspace, *, schema="public", where="", intersects="", output="", replace=False):
         calls.append((source, name, table))
         Path(output).parent.mkdir(parents=True, exist_ok=True)
         Path(output).write_text("", encoding="utf-8")

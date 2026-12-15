@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_client
-# DESCRIPTION: Cliente stdio unificado. Conecta un ClientSession MCP al
-#   subproceso backend gestionado por ManagedProcess (mismo cableado que
-#   stdio_client pero sobre un proceso ya lanzado con create_subprocess_exec)
-#   y extrae el catálogo de herramientas con list_tools().
-# INPUTS: {"process": "ManagedProcess"}
-# OUTPUTS: {"tools": "list[mcp.types.Tool]"}
-# DEPENDENCIES: [mcp, anyio]
-# ==============================================================================
+"""Cliente stdio unificado. Conecta un ClientSession MCP al subproceso backend gestionado por ManagedProcess
+(mismo cableado que stdio_client pero sobre un proceso ya lanzado con create_subprocess_exec) y extrae el
+catálogo de herramientas con list_tools()."""
 
 from __future__ import annotations
 
@@ -43,7 +36,7 @@ class BackendClient:
     scope propio) se ejecuta en UNA task dedicada: se entra y se sale dentro de
     la misma corutina ``_session_runner``. Las llamadas llegan a esa task por
     una cola, pero cada una se DESPACHA en su propia task: ``ClientSession``
-    multiplexa por id de request, asi una tool larga (ODM, LiDAR, gee) no
+    multiplexa por id de request, asi una tool larga (Metashape, LiDAR, gee) no
     bloquea ping/health/get_task_status. Si la sesion muere o se cierra, TODOS
     los futures pendientes fallan con ``BackendDownError``.
     """
@@ -165,7 +158,12 @@ class BackendClient:
         self._closing = True
         self._fail_pending("intento de conexion fallido")
         tasks = [self._session_task, self._reader_task, self._writer_task, self._stderr_task]
-        self._session_task = self._reader_task = self._writer_task = self._stderr_task = None
+        self._session_task = None
+        await self._release_io(tasks)
+
+    async def _release_io(self, tasks: list[asyncio.Task | None]) -> None:
+        """Cancela y espera las tareas de E/S dadas y cierra los streams del transporte."""
+        self._reader_task = self._writer_task = self._stderr_task = None
         for task in tasks:
             if task is not None and not task.done():
                 task.cancel()
@@ -234,22 +232,7 @@ class BackendClient:
                 )
         self._session_task = None
 
-        tasks = [self._reader_task, self._writer_task, self._stderr_task]
-        self._reader_task = self._writer_task = self._stderr_task = None
-        for task in tasks:
-            if task is not None and not task.done():
-                task.cancel()
-        for task in tasks:
-            if task is not None:
-                with contextlib.suppress(BaseException):
-                    await task
-
-        with contextlib.suppress(Exception):
-            if self._read_writer is not None:
-                await self._read_writer.aclose()
-            if self._write_reader is not None:
-                await self._write_reader.aclose()
-        self._read_writer = self._write_reader = None
+        await self._release_io([self._reader_task, self._writer_task, self._stderr_task])
 
     def describe(self) -> dict[str, Any]:
         return {

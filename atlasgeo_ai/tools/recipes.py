@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: recipes
-# DESCRIPTION: Recetas propias de AtlasGeo (`*.atlas.json`): una automatización que encadena tools del gateway
-#   de uno o varios programas (Metashape, QGIS, ArcGIS Pro, bases espaciales...) y se repite siempre igual, sin
-#   que el LLM vuelva a razonar cada paso. Lectura, validacion estatica (llaves, tools prohibidas, referencias
-#   entre pasos, entradas y control de flujo), resolución de referencias y guardado de recetas nuevas o editadas.
-#   Todas las llaves del archivo van en ingles.
-# INPUTS: {"path": "str ruta de la receta", "recipe": "dict receta", "params": "dict valores de las entradas"}
-# OUTPUTS: {"dict": "pasos, entradas, problemas; argumentos resueltos"}
-# DEPENDENCIES: [json, re]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Recetas propias de AtlasGeo (`*.atlas.json`): una automatización que encadena tools del gateway de uno o
+varios programas (Metashape, QGIS, ArcGIS Pro, bases espaciales...) y se repite siempre igual, sin que el LLM
+vuelva a razonar cada paso. Lectura, validacion estatica (llaves, tools prohibidas, referencias entre pasos,
+entradas y control de flujo), resolución de referencias y guardado de recetas nuevas o editadas. Todas las
+llaves del archivo van en ingles."""
 
 from __future__ import annotations
 
@@ -65,7 +58,7 @@ FORBIDDEN_TOOLS = frozenset({
     "validate_script",
     "atlas_call", "atlasgeo_reload", "workspace_select", "workspace_create", "workflow_save", "workflow_job",
     "workflow_canvas",
-    "delete_file", "delete_dataset", "remove_layer", "remove_task", "gee_delete_asset", "cancel_job", "cancel_task",
+    "delete_file", "delete_dataset", "remove_layer", "gee_delete_asset", "cancel_job",
     "close_arcgis_pro", "metashape_close_session", "envi_close_session",
 })
 # Tools que ya no existen -> que usar en su lugar (una receta vieja se marca con el reemplazo, no con "desconocida").
@@ -447,11 +440,13 @@ def _check_ref(ref: str, inputs: dict[str, Any], earlier: list[str], where: str)
     return None
 
 
-def check(recipe: dict[str, Any]) -> list[str]:
-    recipe = upgrade(recipe)
-    """Problemas de la receta que se ven sin ejecutarla (vacio = se puede ejecutar)."""
-    if not isinstance(recipe, dict):
-        return ["La receta debe ser un objeto JSON."]
+def _ref_problems(value: Any, inputs: dict[str, Any], earlier: list[str], where: str) -> list[str]:
+    """Referencias `${...}` de `value` que no apuntan a una entrada ni a un paso anterior."""
+    return [msg for ref in refs(value) if (msg := _check_ref(ref, inputs, earlier, where))]
+
+
+def _header_problems(recipe: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
+    """Formato, nombre, descripcion y entradas de la receta. Devuelve (problemas, entradas validas como objeto)."""
     problems = _unknown("receta", recipe, TOP_KEYS)
     if recipe.get(FORMAT_KEY) != FORMAT_VERSION:
         problems.append(f"'{FORMAT_KEY}' debe ser {FORMAT_VERSION}.")
@@ -479,6 +474,300 @@ def check(recipe: dict[str, Any]) -> list[str]:
             problems.append(f"{where}: 'default' no es de tipo {kind}.")
         elif kind == "layer" and isinstance(spec.get("default"), dict):
             problems += layer_problems(spec["default"], where)
+    return problems, inputs
+
+
+def _tool_step_problems(where: str, tool: Any) -> list[str]:
+    """Paso que llama a una tool del gateway: que la nombre, que exista y que se permita en una receta."""
+    problems: list[str] = []
+    if not isinstance(tool, str) or not tool.strip():
+        problems.append(f"{where}: 'tool' obligatorio (nombre de la tool del gateway).")
+    elif tool in REMOVED_TOOLS:
+        problems.append(f"{where}: la tool '{tool}' ya no existe; usa {REMOVED_TOOLS[tool]}.")
+    elif tool in FORBIDDEN_TOOLS:
+        problems.append(f"{where}: la tool '{tool}' no se permite en una receta (borrado, cambio de workspace "
+                        "o validacion de scripts).")
+    return problems
+
+
+def _decision_problems(step: dict[str, Any], control: str, where: str, inputs: dict[str, Any],
+                       earlier: list[str]) -> list[str]:
+    """IF / ELIF / WHILE...: su condicion (una o, en los multiples, una lista de al menos dos)."""
+    problems: list[str] = []
+    expression = step.get("expression")
+    allowed_expr = (dict, bool, str, list) if control in MULTI else (dict, bool, str)
+    if not isinstance(expression, allowed_expr) or expression == "":
+        problems.append(f"{where}: escribe la condicion del bloque.")
+    elif control in MULTI and isinstance(expression, list):
+        if len(expression) < 2:
+            problems.append(f"{where}: {control.upper()} necesita al menos dos condiciones.")
+        else:
+            problems += [problem for index, item in enumerate(expression, 1)
+                         for problem in _expression_problems(item, f"{where} {control.upper()}[{index}]")]
+    else:
+        problems += _expression_problems(expression, where + " expression")
+    return problems + _ref_problems(expression, inputs, earlier, where + " expression")
+
+
+def _for_problems(step: dict[str, Any], where: str, inputs: dict[str, Any], earlier: list[str]) -> list[str]:
+    """FOR (count) o FOR EACH (items: referencias a salidas de pasos anteriores)."""
+    problems: list[str] = []
+    items = step.get("items")
+    if items is None:
+        if (isinstance(step.get("count"), bool) or not isinstance(step.get("count"), int)
+                or not 1 <= step["count"] <= 100):
+            problems.append(f"{where}: FOR requiere count entre 1 y 100 o una lista items.")
+    elif not isinstance(items, list) or not 1 <= len(items) <= 100:
+        problems.append(f"{where}: FOR EACH requiere entre 1 y 100 elementos en items.")
+    else:
+        for index, item in enumerate(items, 1):
+            item_refs = refs(item)
+            if not isinstance(item, str) or len(item_refs) != 1 or not item.strip().startswith("${"):
+                problems.append(f"{where}: items[{index}] debe ser una referencia a un resultado, p. ej. "
+                                "'${steps.ndvi.output_path}'.")
+            for ref in item_refs:
+                if not ref.startswith("steps."):
+                    problems.append(f"{where}: items[{index}] debe apuntar a la salida de un paso anterior.")
+                msg = _check_ref(ref, inputs, earlier, f"{where} items[{index}]")
+                if msg:
+                    problems.append(msg)
+    return problems
+
+
+def _script_problems(step: dict[str, Any], where: str, inputs: dict[str, Any], earlier: list[str]) -> list[str]:
+    """Caja Script: codigo en la caja o un archivo .py (uno de los dos), en Python y dentro del tope."""
+    problems: list[str] = []
+    code, file = step.get("code"), step.get("file")
+    has_code = isinstance(code, str) and bool(code.strip())
+    has_file = isinstance(file, str) and bool(file.strip())
+    if has_code == has_file:
+        problems.append(f"{where}: escribe el script en la caja o carga un archivo {SCRIPT_SUFFIX} (uno de los dos).")
+    if has_code and len(code) > SCRIPT_MAX_CHARS:
+        problems.append(f"{where}: el script supera {SCRIPT_MAX_CHARS} caracteres.")
+    if has_file and not refs(file) and Path(file).suffix.lower() != SCRIPT_SUFFIX:
+        problems.append(f"{where}: el archivo de script debe ser {SCRIPT_SUFFIX}.")
+    if step.get("language", SCRIPT_LANGUAGES[0]) not in SCRIPT_LANGUAGES:
+        problems.append(f"{where}: la caja Script solo admite Python ('py').")
+    return problems + _ref_problems(file, inputs, earlier, where + " file")
+
+
+def _workspace_step_problems(step: dict[str, Any], where: str, inputs: dict[str, Any],
+                             earlier: list[str]) -> list[str]:
+    """Caja Workspace: destino, la salida que copia y, opcional, el nombre del archivo."""
+    problems: list[str] = []
+    if not isinstance(step.get("workspace"), str) or not step["workspace"].strip():
+        problems.append(f"{where}: selecciona el workspace de destino.")
+    if not isinstance(step.get("artifact"), str) or not refs(step.get("artifact")):
+        problems.append(f"{where}: selecciona una salida de proceso como artefacto.")
+    problems += _ref_problems(step.get("artifact"), inputs, earlier, where + " artifact")
+    filename = step.get("filename", "")
+    if not isinstance(filename, str) or (filename and (Path(filename).name != filename or filename in {".", ".."})):
+        problems.append(f"{where}: filename debe ser solo un nombre de archivo.")
+    return problems
+
+
+def _step_problems(n: int, step: Any, inputs: dict[str, Any], earlier: list[str]) -> list[str]:
+    """Problemas de UN paso (tool o bloque de control). `earlier`: ids de los pasos anteriores."""
+    if not isinstance(step, dict):
+        return [f"steps[{n}]: debe ser un objeto."]
+    sid = step.get("id")
+    where = f"paso {n} ({sid})" if sid else f"paso {n}"
+    problems = _unknown(where, step, STEP_KEYS)
+    if not isinstance(sid, str) or not _STEP_ID_RE.match(sid):
+        problems.append(f"{where}: 'id' obligatorio en minusculas, numeros y _ (p. ej. 'ortho').")
+    elif sid in earlier:
+        problems.append(f"{where}: 'id' repetido.")
+    tool = step.get("tool")
+    control = step.get("control")
+    if control is not None and control not in CONTROL_TYPES:
+        problems.append(f"{where}: bloque de control desconocido.")
+    if not control:
+        problems += _tool_step_problems(where, tool)
+    if "server" in step and not isinstance(step["server"], str):
+        problems.append(f"{where}: 'server' debe ser texto.")
+    args = step.get("arguments", {})
+    if not isinstance(args, dict):
+        problems.append(f"{where}: 'arguments' debe ser un objeto.")
+        args = {}
+    if not control and tool in CODE_TOOLS:
+        problems += _code_source_problems(where, tool, args)
+    if not control and tool == "gee_export" and any(k in args for k in RETIRED_GEE_EXPORT_ARGS):
+        problems.append(f"{where}: gee_export ya no ejecuta scripts (solo exporta un dato del catalogo o un asset); "
+                        "usa gee_run_code con el script y su seccion Exportar (export_destination...).")
+    for key in _confirm_keys(args):
+        problems.append(f"{where}: '{key}' no puede ir en la receta: esa confirmacion la da el usuario al "
+                        "ejecutar.")
+    if "wait" in step and not isinstance(step["wait"], bool):
+        problems.append(f"{where}: 'wait' debe ser true o false.")
+    timeout = step.get("timeout_min")
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0):
+        problems.append(f"{where}: 'timeout_min' debe ser un numero de minutos mayor que 0.")
+    if "when" in step:
+        problems += _expression_problems(step["when"], where + " when")
+    problems += _ref_problems(step.get("when"), inputs, earlier, where + " when")
+    if "repeat" in step and (isinstance(step["repeat"], bool) or not isinstance(step["repeat"], int)
+                              or not 1 <= step["repeat"] <= 100):
+        problems.append(f"{where}: 'repeat' debe ser un entero entre 1 y 100.")
+    problems += _ref_problems([args, step.get("items")], inputs, earlier, where)
+    if control in DECISIONS:
+        problems += _decision_problems(step, control, where, inputs, earlier)
+    if control == "for":
+        problems += _for_problems(step, where, inputs, earlier)
+    if control == "script":
+        problems += _script_problems(step, where, inputs, earlier)
+    if control == "workspace":
+        problems += _workspace_step_problems(step, where, inputs, earlier)
+    if control == "timer" or "timer" in step:
+        problems += _timer_problems(step.get("timer"), where)
+        if isinstance(step.get("timer"), dict):
+            problems += _ref_problems(step["timer"].get("path"), inputs, earlier, where + " timer.path")
+    if "message" in step and not isinstance(step["message"], str):
+        problems.append(f"{where}: 'message' debe ser texto.")
+    if control in {"notify", "stop"}:
+        if not str(step.get("message") or "").strip():
+            problems.append(f"{where}: escribe el mensaje del bloque {'Notify' if control == 'notify' else 'Stop'}.")
+        problems += _ref_problems(step.get("message"), inputs, earlier, where + " message")
+    if "crs" in step:
+        problems += crs_problems(step["crs"], where)
+    return problems
+
+
+def _link_problems(links: list[Any], step_by_id: dict[str, dict[str, Any]], step_ids: list[str]
+                   ) -> tuple[list[str], list[tuple[str, str, str]], set[tuple[str, str]]]:
+    """Cada conexion [origen, destino, puerto]: pasos que existen, puerto que el origen tiene, sin duplicados y en el
+    orden de `steps`. Devuelve (problemas, conexiones validas, salidas (paso, puerto) conectadas)."""
+    problems: list[str] = []
+    valid_links: list[tuple[str, str, str]] = []
+    seen_links: set[tuple[str, str, str]] = set()
+    connected: set[tuple[str, str]] = set()
+    step_order = {sid: index for index, sid in enumerate(step_ids)}
+    for index, edge in enumerate(links, 1):
+        where = f"layout.links[{index}]"
+        if not isinstance(edge, (list, tuple)) or len(edge) not in {2, 3}:
+            problems.append(f"{where} debe ser [origen, destino] o [origen, destino, puerto].")
+            continue
+        source, target = edge[0], edge[1]
+        port = edge[2] if len(edge) == 3 else "output_1"
+        if not isinstance(source, str) or source not in step_by_id:
+            problems.append(f"{where}: paso de origen desconocido '{source}'.")
+            continue
+        if not isinstance(target, str) or target not in step_by_id:
+            problems.append(f"{where}: paso de destino desconocido '{target}'.")
+            continue
+        if source == target:
+            problems.append(f"{where}: un paso no puede conectarse consigo mismo.")
+            continue
+        source_control = step_by_id[source].get("control")
+        allowed_ports = ({"output_1", "output_2"} if source_control in TWO_WAY
+                         else set() if source_control == "stop" else {"output_1"})
+        if port not in allowed_ports:
+            problems.append(f"{where}: el paso '{source}' no tiene una salida '{port}'.")
+            continue
+        normalized = (source, target, port)
+        if normalized in seen_links:
+            problems.append(f"{where}: conexión duplicada '{source}' → '{target}'.")
+            continue
+        seen_links.add(normalized)
+        connected.add((source, port))
+        valid_links.append(normalized)
+        if step_order[source] >= step_order[target]:
+            problems.append(f"{where}: '{source}' debe aparecer antes de '{target}' en steps.")
+    return problems, valid_links, connected
+
+
+def _has_cycle(graph: dict[str, set[str]], step_ids: list[str]) -> bool:
+    """True si las conexiones forman un ciclo (orden topologico de Kahn incompleto)."""
+    indegree = {sid: 0 for sid in step_ids}
+    for targets in graph.values():
+        for target in targets:
+            if target in indegree:
+                indegree[target] += 1
+    queue = [sid for sid, degree in indegree.items() if degree == 0]
+    visited = 0
+    while queue:
+        source = queue.pop()
+        visited += 1
+        for target in graph.get(source, set()):
+            if target in indegree:
+                indegree[target] -= 1
+                if indegree[target] == 0:
+                    queue.append(target)
+    return visited != len(indegree)
+
+
+def _control_link_problems(control_steps: list[dict[str, Any]], step_by_id: dict[str, dict[str, Any]],
+                           valid_links: list[tuple[str, str, str]], connected: set[tuple[str, str]],
+                           graph: dict[str, set[str]], roots: dict[str, dict[str, set[str]]]) -> list[str]:
+    """Salidas obligatorias de cada bloque de control, la entrada No de ELIF/ELSE y el cuerpo de FOR."""
+    problems: list[str] = []
+    for step in control_steps:
+        sid, kind = step.get("id"), step.get("control")
+        if kind in TWO_WAY:
+            # Decision sin salida "no": si no se cumple, la receta se detiene y avisa.
+            needed = ("output_1",) if kind in DECISIONS else ("output_1", "output_2")
+            for port in needed:
+                if (sid, port) not in connected:
+                    problems.append(f"Bloque {sid} necesita conectar la salida {port}.")
+        if kind in {"elif", "else"}:
+            parents = [(source, port) for source, target, port in valid_links
+                       if target == sid and step_by_id[source].get("control") in {"if", "elif"}]
+            if len(parents) != 1 or parents[0][1] != "output_2":
+                problems.append(f"Bloque {sid} requiere una entrada No desde un IF o ELIF.")
+        if kind == "for":
+            body = reachable(graph, roots.get(sid, {}).get("output_1", set()))
+            exits = reachable(graph, roots.get(sid, {}).get("output_2", set()))
+            body -= exits
+            if not body:
+                problems.append(f"FOR {sid} requiere al menos un paso en el cuerpo antes de su salida.")
+            nested = [body_id for body_id in body if step_by_id.get(body_id, {}).get("control") == "for"]
+            if nested:
+                problems.append(f"FOR anidados no están soportados: {sid} contiene {nested}.")
+    return problems
+
+
+def _layout_problems(layout: Any, steps: list[Any]) -> list[str]:
+    """El layout del editor: posiciones de pasos que existen y conexiones validas, sin ciclos, con las salidas que
+    piden los bloques de control."""
+    control_steps = [s for s in steps if isinstance(s, dict) and s.get("control")]
+    if layout is None:
+        return (["La receta usa bloques de control, pero no tiene layout.links para definir sus ramas."]
+                if control_steps else [])
+    if not isinstance(layout, dict):
+        return ["'layout' debe ser un objeto (posiciones del editor visual)."]
+    problems = _unknown("layout", layout, LAYOUT_KEYS)
+    step_ids = [s.get("id") for s in steps if isinstance(s, dict) and isinstance(s.get("id"), str)]
+    step_by_id = {s.get("id"): s for s in steps if isinstance(s, dict) and isinstance(s.get("id"), str)}
+    nodes = layout.get("nodes", {})
+    if not isinstance(nodes, dict):
+        problems.append("layout.nodes debe ser un objeto de posiciones por id de paso.")
+    else:
+        problems += [f"layout.nodes: no existe el paso '{node_id}'." for node_id in nodes if node_id not in step_by_id]
+    links = layout.get("links", [])
+    if not isinstance(links, list):
+        return problems + ["layout.links debe ser una lista de conexiones."]
+    link_problems, valid_links, connected = _link_problems(links, step_by_id, step_ids)
+    problems += link_problems
+    graph, roots = layout_graph({"layout": {"links": valid_links}})
+    if _has_cycle(graph, step_ids):
+        problems.append("layout.links contiene un ciclo; usa los puertos de salida de FOR para modelar repeticiones.")
+    return problems + _control_link_problems(control_steps, step_by_id, valid_links, connected, graph, roots)
+
+
+def _outputs_problems(recipe: dict[str, Any], inputs: dict[str, Any], earlier: list[str]) -> list[str]:
+    outputs = recipe.get("outputs", {})
+    if outputs is None:
+        return []
+    if not isinstance(outputs, dict):
+        return ["'outputs' debe ser un objeto {nombre: '${steps.<id>.<campo>}'}."]
+    return [msg for name, value in outputs.items() for msg in _ref_problems(value, inputs, earlier, f"outputs.{name}")]
+
+
+def check(recipe: dict[str, Any]) -> list[str]:
+    """Problemas de la receta que se ven sin ejecutarla (vacio = se puede ejecutar)."""
+    recipe = upgrade(recipe)
+    if not isinstance(recipe, dict):
+        return ["La receta debe ser un objeto JSON."]
+    problems, inputs = _header_problems(recipe)
     steps = recipe.get("steps")
     if not isinstance(steps, list) or not steps:
         return problems + ["'steps' debe ser una lista con al menos un paso."]
@@ -486,256 +775,11 @@ def check(recipe: dict[str, Any]) -> list[str]:
         problems.append(f"La receta tiene {len(steps)} pasos (max. {MAX_STEPS}).")
     earlier: list[str] = []
     for n, step in enumerate(steps, 1):
-        if not isinstance(step, dict):
-            problems.append(f"steps[{n}]: debe ser un objeto.")
-            continue
-        sid = step.get("id")
-        where = f"paso {n} ({sid})" if sid else f"paso {n}"
-        problems += _unknown(where, step, STEP_KEYS)
-        if not isinstance(sid, str) or not _STEP_ID_RE.match(sid):
-            problems.append(f"{where}: 'id' obligatorio en minusculas, numeros y _ (p. ej. 'ortho').")
-        elif sid in earlier:
-            problems.append(f"{where}: 'id' repetido.")
-        tool = step.get("tool")
-        control = step.get("control")
-        if control is not None and control not in CONTROL_TYPES:
-            problems.append(f"{where}: bloque de control desconocido.")
-        if not control and (not isinstance(tool, str) or not tool.strip()):
-            problems.append(f"{where}: 'tool' obligatorio (nombre de la tool del gateway).")
-        elif not control and tool in REMOVED_TOOLS:
-            problems.append(f"{where}: la tool '{tool}' ya no existe; usa {REMOVED_TOOLS[tool]}.")
-        elif not control and tool in FORBIDDEN_TOOLS:
-            problems.append(f"{where}: la tool '{tool}' no se permite en una receta (borrado, cambio de workspace "
-                            "o validacion de scripts).")
-        if "server" in step and not isinstance(step["server"], str):
-            problems.append(f"{where}: 'server' debe ser texto.")
-        args = step.get("arguments", {})
-        if not isinstance(args, dict):
-            problems.append(f"{where}: 'arguments' debe ser un objeto.")
-            args = {}
-        if not control and tool in CODE_TOOLS:
-            problems += _code_source_problems(where, tool, args)
-        if not control and tool == "gee_export" and any(k in args for k in RETIRED_GEE_EXPORT_ARGS):
-            problems.append(f"{where}: gee_export ya no ejecuta scripts (solo exporta un dato del catalogo o un asset); "
-                            "usa gee_run_code con el script y su seccion Exportar (export_destination...).")
-        for key in _confirm_keys(args):
-            problems.append(f"{where}: '{key}' no puede ir en la receta: esa confirmacion la da el usuario al "
-                            "ejecutar.")
-        if "wait" in step and not isinstance(step["wait"], bool):
-            problems.append(f"{where}: 'wait' debe ser true o false.")
-        timeout = step.get("timeout_min")
-        if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
-                                    or timeout <= 0):
-            problems.append(f"{where}: 'timeout_min' debe ser un numero de minutos mayor que 0.")
-        if "when" in step:
-            problems += _expression_problems(step["when"], where + " when")
-        for ref in refs(step.get("when")):
-            msg = _check_ref(ref, inputs, earlier, where + " when")
-            if msg:
-                problems.append(msg)
-        if "repeat" in step and (isinstance(step["repeat"], bool) or not isinstance(step["repeat"], int)
-                                  or not 1 <= step["repeat"] <= 100):
-            problems.append(f"{where}: 'repeat' debe ser un entero entre 1 y 100.")
-        for ref in refs([args, step.get("items")]):
-            msg = _check_ref(ref, inputs, earlier, where)
-            if msg:
-                problems.append(msg)
-        if control in DECISIONS:
-            allowed_expr = (dict, bool, str, list) if control in MULTI else (dict, bool, str)
-            if not isinstance(step.get("expression"), allowed_expr) or step.get("expression") == "":
-                problems.append(f"{where}: escribe la condicion del bloque.")
-            elif control in MULTI and isinstance(step.get("expression"), list):
-                if len(step["expression"]) < 2:
-                    problems.append(f"{where}: {control.upper()} necesita al menos dos condiciones.")
-                else:
-                    problems += [problem for index, item in enumerate(step["expression"], 1)
-                                 for problem in _expression_problems(item, f"{where} {control.upper()}[{index}]")]
-            else:
-                problems += _expression_problems(step.get("expression"), where + " expression")
-            for ref in refs(step.get("expression")):
-                msg = _check_ref(ref, inputs, earlier, where + " expression")
-                if msg:
-                    problems.append(msg)
-        if control == "for":
-            items = step.get("items")
-            if items is None:
-                if (isinstance(step.get("count"), bool) or not isinstance(step.get("count"), int)
-                        or not 1 <= step["count"] <= 100):
-                    problems.append(f"{where}: FOR requiere count entre 1 y 100 o una lista items.")
-            elif not isinstance(items, list) or not 1 <= len(items) <= 100:
-                problems.append(f"{where}: FOR EACH requiere entre 1 y 100 elementos en items.")
-            else:
-                for index, item in enumerate(items, 1):
-                    item_refs = refs(item)
-                    if not isinstance(item, str) or len(item_refs) != 1 or not item.strip().startswith("${"):
-                        problems.append(f"{where}: items[{index}] debe ser una referencia a un resultado, p. ej. "
-                                        "'${steps.ndvi.output_path}'.")
-                    for ref in item_refs:
-                        if not ref.startswith("steps."):
-                            problems.append(f"{where}: items[{index}] debe apuntar a la salida de un paso anterior.")
-                        msg = _check_ref(ref, inputs, earlier, f"{where} items[{index}]")
-                        if msg:
-                            problems.append(msg)
-        if control == "script":
-            code, file = step.get("code"), step.get("file")
-            has_code = isinstance(code, str) and bool(code.strip())
-            has_file = isinstance(file, str) and bool(file.strip())
-            if has_code == has_file:
-                problems.append(f"{where}: escribe el script en la caja o carga un archivo {SCRIPT_SUFFIX} (uno de los dos).")
-            if has_code and len(code) > SCRIPT_MAX_CHARS:
-                problems.append(f"{where}: el script supera {SCRIPT_MAX_CHARS} caracteres.")
-            if has_file and not refs(file) and Path(file).suffix.lower() != SCRIPT_SUFFIX:
-                problems.append(f"{where}: el archivo de script debe ser {SCRIPT_SUFFIX}.")
-            if step.get("language", SCRIPT_LANGUAGES[0]) not in SCRIPT_LANGUAGES:
-                problems.append(f"{where}: la caja Script solo admite Python ('py').")
-            for ref in refs(file):
-                msg = _check_ref(ref, inputs, earlier, where + " file")
-                if msg:
-                    problems.append(msg)
-        if control == "workspace":
-            if not isinstance(step.get("workspace"), str) or not step["workspace"].strip():
-                problems.append(f"{where}: selecciona el workspace de destino.")
-            if not isinstance(step.get("artifact"), str) or not refs(step.get("artifact")):
-                problems.append(f"{where}: selecciona una salida de proceso como artefacto.")
-            for ref in refs(step.get("artifact")):
-                msg = _check_ref(ref, inputs, earlier, where + " artifact")
-                if msg:
-                    problems.append(msg)
-            filename = step.get("filename", "")
-            if not isinstance(filename, str) or (filename and (Path(filename).name != filename or filename in {".", ".."})):
-                problems.append(f"{where}: filename debe ser solo un nombre de archivo.")
-        if control == "timer" or "timer" in step:
-            problems += _timer_problems(step.get("timer"), where)
-            if isinstance(step.get("timer"), dict):
-                for ref in refs(step["timer"].get("path")):
-                    msg = _check_ref(ref, inputs, earlier, where + " timer.path")
-                    if msg:
-                        problems.append(msg)
-        if "message" in step and not isinstance(step["message"], str):
-            problems.append(f"{where}: 'message' debe ser texto.")
-        if control in {"notify", "stop"}:
-            if not str(step.get("message") or "").strip():
-                problems.append(f"{where}: escribe el mensaje del bloque {'Notify' if control == 'notify' else 'Stop'}.")
-            for ref in refs(step.get("message")):
-                msg = _check_ref(ref, inputs, earlier, where + " message")
-                if msg:
-                    problems.append(msg)
-        if "crs" in step:
-            problems += crs_problems(step["crs"], where)
-        if isinstance(sid, str):
-            earlier.append(sid)
-    layout = recipe.get("layout")
-    control_steps = [s for s in steps if isinstance(s, dict) and s.get("control")]
-    if control_steps and layout is None:
-        problems.append("La receta usa bloques de control, pero no tiene layout.links para definir sus ramas.")
-    if layout is not None:
-        if not isinstance(layout, dict):
-            problems.append("'layout' debe ser un objeto (posiciones del editor visual).")
-        else:
-            problems += _unknown("layout", layout, LAYOUT_KEYS)
-            step_ids = [s.get("id") for s in steps if isinstance(s, dict) and isinstance(s.get("id"), str)]
-            step_by_id = {s.get("id"): s for s in steps if isinstance(s, dict) and isinstance(s.get("id"), str)}
-            nodes = layout.get("nodes", {})
-            if not isinstance(nodes, dict):
-                problems.append("layout.nodes debe ser un objeto de posiciones por id de paso.")
-            else:
-                for node_id in nodes:
-                    if node_id not in step_by_id:
-                        problems.append(f"layout.nodes: no existe el paso '{node_id}'.")
-            links = layout.get("links", [])
-            if not isinstance(links, list):
-                problems.append("layout.links debe ser una lista de conexiones.")
-            else:
-                valid_links: list[tuple[str, str, str]] = []
-                seen_links: set[tuple[str, str, str]] = set()
-                connected: set[tuple[str, str]] = set()
-                step_order = {sid: index for index, sid in enumerate(step_ids)}
-                for index, edge in enumerate(links, 1):
-                    where = f"layout.links[{index}]"
-                    if not isinstance(edge, (list, tuple)) or len(edge) not in {2, 3}:
-                        problems.append(f"{where} debe ser [origen, destino] o [origen, destino, puerto].")
-                        continue
-                    source, target = edge[0], edge[1]
-                    port = edge[2] if len(edge) == 3 else "output_1"
-                    if not isinstance(source, str) or source not in step_by_id:
-                        problems.append(f"{where}: paso de origen desconocido '{source}'.")
-                        continue
-                    if not isinstance(target, str) or target not in step_by_id:
-                        problems.append(f"{where}: paso de destino desconocido '{target}'.")
-                        continue
-                    if source == target:
-                        problems.append(f"{where}: un paso no puede conectarse consigo mismo.")
-                        continue
-                    source_control = step_by_id[source].get("control")
-                    allowed_ports = ({"output_1", "output_2"} if source_control in TWO_WAY
-                                     else set() if source_control == "stop" else {"output_1"})
-                    if port not in allowed_ports:
-                        problems.append(f"{where}: el paso '{source}' no tiene una salida '{port}'.")
-                        continue
-                    normalized = (source, target, port)
-                    if normalized in seen_links:
-                        problems.append(f"{where}: conexión duplicada '{source}' → '{target}'.")
-                        continue
-                    seen_links.add(normalized)
-                    connected.add((source, port))
-                    valid_links.append(normalized)
-                    if step_order[source] >= step_order[target]:
-                        problems.append(f"{where}: '{source}' debe aparecer antes de '{target}' en steps.")
-
-                graph, roots = layout_graph({"layout": {"links": valid_links}})
-                indegree = {sid: 0 for sid in step_ids}
-                for source, targets in graph.items():
-                    for target in targets:
-                        if target in indegree:
-                            indegree[target] += 1
-                queue = [sid for sid, degree in indegree.items() if degree == 0]
-                visited = 0
-                while queue:
-                    source = queue.pop()
-                    visited += 1
-                    for target in graph.get(source, set()):
-                        if target in indegree:
-                            indegree[target] -= 1
-                            if indegree[target] == 0:
-                                queue.append(target)
-                if visited != len(indegree):
-                    problems.append("layout.links contiene un ciclo; usa los puertos de salida de FOR para modelar repeticiones.")
-
-                for step in control_steps:
-                    sid, kind = step.get("id"), step.get("control")
-                    if kind in TWO_WAY:
-                        # Decision sin salida "no": si no se cumple, la receta se detiene y avisa.
-                        needed = ("output_1",) if kind in DECISIONS else ("output_1", "output_2")
-                        for port in needed:
-                            if (sid, port) not in connected:
-                                problems.append(f"Bloque {sid} necesita conectar la salida {port}.")
-                    if kind in {"elif", "else"}:
-                        parents = [(source, port) for source, target, port in valid_links
-                                   if target == sid and step_by_id[source].get("control") in {"if", "elif"}]
-                        if len(parents) != 1 or parents[0][1] != "output_2":
-                            problems.append(f"Bloque {sid} requiere una entrada No desde un IF o ELIF.")
-                    if kind == "for":
-                        body = reachable(graph, roots.get(sid, {}).get("output_1", set()))
-                        exits = reachable(graph, roots.get(sid, {}).get("output_2", set()))
-                        body -= exits
-                        if not body:
-                            problems.append(f"FOR {sid} requiere al menos un paso en el cuerpo antes de su salida.")
-                        nested = [body_id for body_id in body
-                                  if step_by_id.get(body_id, {}).get("control") == "for"]
-                        if nested:
-                            problems.append(f"FOR anidados no están soportados: {sid} contiene {nested}.")
-    outputs = recipe.get("outputs", {})
-    if outputs is None:
-        outputs = {}
-    if not isinstance(outputs, dict):
-        problems.append("'outputs' debe ser un objeto {nombre: '${steps.<id>.<campo>}'}.")
-        outputs = {}
-    for name, value in outputs.items():
-        for ref in refs(value):
-            msg = _check_ref(ref, inputs, earlier, f"outputs.{name}")
-            if msg:
-                problems.append(msg)
-    return problems
+        problems += _step_problems(n, step, inputs, earlier)
+        if isinstance(step, dict) and isinstance(step.get("id"), str):
+            earlier.append(step["id"])
+    problems += _layout_problems(recipe.get("layout"), steps)
+    return problems + _outputs_problems(recipe, inputs, earlier)
 
 
 def evaluate_when(expr: Any, context: dict[str, Any]) -> bool:
@@ -992,12 +1036,11 @@ def template() -> dict[str, Any]:
         "inputs": {
             "dem": {"type": "path", "description": "DEM de entrada"},
             "aoi": {"type": "path", "description": "Poligono del area de interes"},
-            "epsg": {"type": "integer", "default": 32718, "description": "CRS UTM de salida"},
         },
         "steps": [
             {"id": "reproject", "tool": "run_processing", "server": "qgis",
              "arguments": {"algorithm": "gdal:warpreproject",
-                           "parameter": {"INPUT": "${inputs.dem}", "TARGET_CRS": "EPSG:${inputs.epsg}",
+                           "parameter": {"INPUT": "${inputs.dem}", "TARGET_CRS": "EPSG:${workspace.epsg}",
                                          "OUTPUT": "TEMPORARY_OUTPUT"}}},
             {"id": "clip", "tool": "run_processing", "server": "qgis",
              "arguments": {"algorithm": "gdal:cliprasterbymasklayer",

@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: arcgis_addin_build
-# DESCRIPTION: Compila el add-in de ArcGIS Pro (AtlasBridge) con `dotnet build` y lo empaqueta como
-#   .esriAddinX (zip: Config.daml + Images/ + Install/<dll>), una variante por .NET de Pro. La matriz
-#   (net6 = Pro 3.1-3.2, net8 = Pro 3.3+) vive en variants.json. Solo lo necesita quien compila; los
-#   usuarios reciben los .esriAddinX ya hechos en dist/ (puede traer solo net8 si net6 no se compilo).
-# INPUTS: {"argv": "[--only net6|net8]"}
-# OUTPUTS: {"files": "dist/AtlasBridge_net6.esriAddinX, dist/AtlasBridge_net8.esriAddinX"}
-# DEPENDENCIES: [dotnet SDK 8+, ArcGIS Pro instalado (referencias)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Compila el add-in de ArcGIS Pro (AtlasBridge) con `dotnet build` y lo empaqueta como .esriAddinX (zip:
+Config.daml + Images/ + Install/<dll>), una variante por .NET de Pro. La matriz (net6 = Pro 3.1-3.2, net8 =
+Pro 3.3+) vive en variants.json. Solo lo necesita quien compila; los usuarios reciben los .esriAddinX ya
+hechos en dist/ (puede traer solo net8 si net6 no se compilo)."""
 
 from __future__ import annotations
 

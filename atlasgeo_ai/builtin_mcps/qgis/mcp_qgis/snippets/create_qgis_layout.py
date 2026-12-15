@@ -1,0 +1,56 @@
+"""Crea (o reutiliza) un layout de impresion EDITABLE en el proyecto abierto, con su marco de mapa y un titulo
+opcional, y lo abre en el disenador de QGIS. Parametros (P): {"layout_name": "str", "layer_ids": "list[str]",
+"paper": "str", "landscape": "bool", "scale": "float|None", "title": "str"}. Resultado: {"_result": "dict
+status/layout/reused/map_item/page_mm/scale o error"}."""
+
+# Fragmento FIJO: el servidor antepone `P = {...}` y las funciones de _layout_common, y lo ejecuta en QGIS.
+from qgis.core import QgsLayoutItemMap, QgsLayoutItemPage, QgsPrintLayout
+
+P: dict  # inyectado por el servidor
+MAP_ITEM_ID = "Mapa principal"
+
+name, ttl = P["layout_name"], P["title"]
+prj = QgsProject.instance()
+layers, missing = resolve_layers(P["layer_ids"])
+existing = find_layout(name)
+if iface is None:
+    _result = {"error": "un layout editable necesita QGIS abierto (sin ventana no hay proyecto donde guardarlo); "
+                        "para un PDF/PNG directo usa export_qgis_layout"}
+elif missing:
+    _result = {"error": f"capas no encontradas: {missing} (usa los ids de get_project_context)"}
+elif existing is not None:
+    mp = layout_map(existing)
+    iface.openLayoutDesigner(existing)
+    _result = {"status": "ok", "layout": name, "reused": True, "map_item": mp.id() if mp else None,
+               "page_mm": [round(v, 1) for v in page_size_mm(existing)]}
+elif not layers:
+    _result = {"error": "no hay capas que dibujar (indica layer_ids o activa alguna capa)"}
+else:
+    lay = QgsPrintLayout(prj)
+    lay.initializeDefaults()
+    lay.setName(name)
+    orientation = QgsLayoutItemPage.Orientation.Landscape if P["landscape"] else QgsLayoutItemPage.Orientation.Portrait
+    if not lay.pageCollection().page(0).setPageSize(P["paper"], orientation):
+        _result = {"error": f"tamano de papel desconocido: {P['paper']} (A4, A3, A2, A1, A0, Letter, Legal...)"}
+    else:
+        pw, ph = page_size_mm(lay)
+        m, top = layout_margin(lay), map_top(lay, bool(ttl))
+        mp = QgsLayoutItemMap(lay)
+        mp.setId(MAP_ITEM_ID)
+        mp.setFrameEnabled(True)
+        scale_frame_stroke(mp, page_factor(lay))
+        lay.addLayoutItem(mp)
+        place(mp, m, top, pw - 2 * m, ph - top - m)
+        if P["layer_ids"]:
+            mp.setLayers(layers)
+            mp.setKeepLayerSet(True)
+        mp.setCrs(prj.crs())
+        mp.zoomToExtent(layers_extent(layers) if P["layer_ids"] else canvas.extent())
+        if P["scale"]:
+            mp.setScale(float(P["scale"]))
+        if ttl:
+            add_title(lay, ttl)
+        prj.layoutManager().addLayout(lay)
+        iface.openLayoutDesigner(lay)
+        _result = {"status": "ok", "layout": name, "reused": False, "map_item": mp.id(),
+                   "page_mm": [round(pw, 1), round(ph, 1)], "scale": round(mp.scale())}

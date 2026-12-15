@@ -5,6 +5,7 @@ import os
 from qgis.core import QgsFeatureRequest, QgsProject, QgsRasterLayer, QgsVectorLayer
 
 from ..serialize import feature_attributes
+from .processing import ATLASGEO_TEMP_PROPERTY
 
 MAX_FEATURES_PER_CALL = 500
 MAX_WKT_CHARS = 20000
@@ -157,9 +158,10 @@ class LayerCommands:
         return {"status": "success", "message": f"Layer '{name}' removed from project (file on disk intact)"}
 
     def remove_temporary_layers(self, **kwargs) -> dict:
-        """Quita del proyecto las capas de memoria (resultados temporales de run_processing). No toca archivos."""
+        """Quita del proyecto las capas temporales que AtlasGeo agrego (resultados de run_processing). Las capas de
+        memoria que el usuario creo a mano se quedan. No toca archivos."""
         project = QgsProject.instance()
-        temp = [lyr for lyr in project.mapLayers().values() if lyr.providerType() == "memory"]
+        temp = [lyr for lyr in project.mapLayers().values() if lyr.customProperty(ATLASGEO_TEMP_PROPERTY)]
         names = [lyr.name() for lyr in temp]
         for lyr in temp:
             project.removeMapLayer(lyr.id())

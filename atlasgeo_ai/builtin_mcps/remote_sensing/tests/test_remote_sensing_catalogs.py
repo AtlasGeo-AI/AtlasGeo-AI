@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_catalogs_tests
-# DESCRIPTION: Catalogos STAC (Earth Search y Planetary Computer): alias de URL, firma
-#   SAS de URLs de Azure por contenedor, filtro de nubes solo en colecciones opticas y
-#   listado de colecciones. Todo contra un cliente STAC y un servicio de firma simulados.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "alias, firma, query de nubes, assets firmados"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Catalogos STAC (Earth Search y Planetary Computer): alias de URL, firma SAS de URLs de Azure por contenedor,
+filtro de nubes solo en colecciones opticas y listado de colecciones. Todo contra un cliente STAC y un
+servicio de firma simulados."""
 
 from __future__ import annotations
 
@@ -18,8 +11,8 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.remote_sensing import server as rs  # noqa: E402
-from atlasgeo_ai.builtin_mcps.remote_sensing import catalog, raster  # noqa: E402
+from atlasgeo_ai.builtin_mcps.remote_sensing import server as rs
+from atlasgeo_ai.builtin_mcps.remote_sensing import catalog, raster
 
 AZ = "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD13Q1/a.tif"
 

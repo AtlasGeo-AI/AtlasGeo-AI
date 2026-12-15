@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_daemon_reload_tests
-# DESCRIPTION: Recarga en caliente por el puerto de control (`{"cmd": "reload"}`): exige token, devuelve el
-#   informe de Gateway.reload() y un fallo de la recarga NO tumba el daemon. Tambien el comando CLI
-#   `atlasgeo gateway reload` y la recarga automatica.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "control reload, CLI, auto-recarga"}
-# DEPENDENCIES: [pytest, asyncio]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Recarga en caliente por el puerto de control (`{"cmd": "reload"}`): exige token, devuelve el informe de
+Gateway.reload() y un fallo de la recarga NO tumba el daemon. Tambien el comando CLI `atlasgeo gateway reload`
+y la recarga automatica."""
 
 from __future__ import annotations
 
@@ -19,10 +12,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import daemon  # noqa: E402
-from atlasgeo_ai.gateway.tests.test_daemon_auth import _FakeGateway, _start_daemon, _stop_daemon  # noqa: E402,F401
-from atlasgeo_ai.views.cli import handlers  # noqa: E402
-from atlasgeo_ai.views.cli.parser import build_parser  # noqa: E402
+from atlasgeo_ai.commands import gateway_reload
+from atlasgeo_ai.gateway import daemon
+from atlasgeo_ai.gateway.tests.test_daemon_auth import _FakeGateway, _start_daemon, _stop_daemon
+from atlasgeo_ai.views.cli import handlers
+from atlasgeo_ai.views.cli.parser import build_parser
 
 REPORT = {"estado": "ok", "iniciados": ["supabase_mcp"], "reiniciados": [], "detenidos": [],
           "mantenidos": ["qgis", "gee"], "errores": []}
@@ -50,8 +44,12 @@ def test_reload_exige_token_y_devuelve_el_informe() -> None:
         gw = _ReloadGateway()
         port, token, task = await _start_daemon(gw)
         try:
-            bad = await daemon.send_control_command(port, {"cmd": "reload"}, token="")
-            assert bad and bad["ok"] is False and gw.reloads == 0
+            assert await daemon.send_control_command(port, {"cmd": "reload"}, token="") is None   # ni lo intenta
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)          # directo, sin token
+            writer.write(b'{"cmd": "reload", "token": ""}\n')
+            await writer.drain()
+            assert b'"ok": false' in (await reader.readline()).lower() and gw.reloads == 0
+            writer.close()
             ok = await daemon.send_control_command(port, {"cmd": "reload"}, token=token)
             assert ok and ok["ok"] and ok["reload"]["iniciados"] == ["supabase_mcp"]
             assert gw.reloads == 1 and not task.done()
@@ -79,18 +77,18 @@ def test_reload_fallido_no_tumba_el_daemon() -> None:
 
 def test_parser_y_comando_cli_reload(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
     assert build_parser().parse_args(["gateway", "reload"]).gateway_cmd == "reload"
-    monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: {"ok": True, "reload": REPORT})
+    monkeypatch.setattr(gateway_reload, "request_reload", lambda timeout=180.0: {"ok": True, "reload": REPORT})
     handlers._cmd_gateway_reload(None)
     out = capsys.readouterr().out
     assert "Gateway recargado" in out and "supabase_mcp" in out and "2 sin tocar" in out
 
 
 def test_reload_sin_daemon_avisa_sin_fallar(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
-    monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: None)
+    monkeypatch.setattr(gateway_reload, "request_reload", lambda timeout=180.0: None)
     handlers._cmd_gateway_reload(None)
     assert "No hay daemon compartido vivo" in capsys.readouterr().out
     # tras una recarga automatica el aviso de "sin daemon" no debe ensuciar la salida
-    assert handlers._print_reload(None, announce_missing=False) is False
+    assert gateway_reload.print_reload(None, announce_missing=False) is False
     assert capsys.readouterr().out == ""
 
 
@@ -98,7 +96,7 @@ def test_mcp_list_es_de_solo_lectura_y_no_recarga(monkeypatch: pytest.MonkeyPatc
     from atlasgeo_ai.commands import mcp_cmd
 
     llamadas = []
-    monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: llamadas.append("reload") or {"ok": True})
+    monkeypatch.setattr(gateway_reload, "request_reload", lambda timeout=180.0: llamadas.append("reload") or {"ok": True})
     monkeypatch.setattr(mcp_cmd, "cmd_list", lambda a: llamadas.append("list"))
     handlers._cmd_mcp(build_parser().parse_args(["mcp", "list"]))
     assert llamadas == ["list"]

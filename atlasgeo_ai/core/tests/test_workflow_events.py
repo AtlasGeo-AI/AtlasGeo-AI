@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: core_workflow_events_tests
-# DESCRIPTION: Tests del workflow en tiempo real (F1): ActivityStore (JSONL +
-#   rotacion), Router (tool_started/tool_called con call_id), JobOrchestrator
-#   (track/step/estado) y gateway_activity (running, jobs, backends). Sin LLM.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura del puente de eventos entre procesos"}
-# DEPENDENCIES: [pytest, core.activity_store, core.event_bus, gateway.router]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Tests del workflow en tiempo real (F1): ActivityStore (JSONL + rotacion), Router (tool_started/tool_called con
+call_id), JobOrchestrator (track/step/estado) y gateway_activity (running, jobs, backends). Sin LLM."""
 
 from __future__ import annotations
 
@@ -21,13 +13,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from mcp.types import Tool  # noqa: E402
+from mcp.types import Tool
 
-from atlasgeo_ai.core.activity_store import ActivityStore, read_events  # noqa: E402
-from atlasgeo_ai.core.event_bus import EventBus  # noqa: E402
-from atlasgeo_ai.core.job_orchestrator import JobOrchestrator  # noqa: E402
-from atlasgeo_ai.gateway.router import Router  # noqa: E402
-from atlasgeo_ai.tools.gateway_activity import _from_events  # noqa: E402
+from atlasgeo_ai.core.activity_store import ActivityStore, read_events
+from atlasgeo_ai.core.event_bus import EventBus
+from atlasgeo_ai.core.job_orchestrator import JobOrchestrator
+from atlasgeo_ai.gateway.router import Router
+from atlasgeo_ai.tools.gateway_activity import _from_events
 
 LOG = logging.getLogger("test_workflow_events")
 
@@ -148,7 +140,7 @@ def _evt(name, payload, ts):
 
 def test_from_events_running_jobs_y_backends():
     now = datetime(2026, 9, 18, 12, 0, 30)
-    t = lambda s: (datetime(2026, 9, 18, 12, 0, 0) + timedelta(seconds=s)).isoformat(timespec="seconds")  # noqa: E731
+    t = lambda s: (datetime(2026, 9, 18, 12, 0, 0) + timedelta(seconds=s)).isoformat(timespec="seconds")
     events = [
         _evt("backend_up", {"server": "qgis", "tools": 10}, t(0)),
         _evt("tool_started", {"call_id": "a1", "server": "qgis", "tool": "run_processing", "arg_keys": ["alg"]}, t(5)),
@@ -227,3 +219,28 @@ def test_nombre_legible_del_cliente_llm():
     assert client_label("gemini-cli-mcp-client") == "Gemini"
     assert client_label("algo-raro") == "algo-raro"
     assert client_label("") == "cliente"
+
+
+def test_backend_retirado_no_aparece_aunque_tenga_eventos_viejos(monkeypatch):
+    """Un servidor que ya no existe (p. ej. uno retirado) y solo queda en el historial de eventos no se dibuja."""
+    from atlasgeo_ai.tools import gateway_activity as ga
+
+    monkeypatch.setattr(ga, "_catalog_cache", None)
+    data = ga._with_catalog({"backends": {"servidor_retirado": {"status": "up", "tools": 6, "last_seen": "x"},
+                                          "qgis": {"status": "up", "tools": 3, "last_seen": "x"}}})
+    assert "servidor_retirado" not in data["backends"]
+    assert data["backends"]["qgis"]["tools"] == 3
+
+
+def test_sin_registro_legible_no_se_quita_ningun_backend(monkeypatch):
+    from atlasgeo_ai.gateway import config
+    from atlasgeo_ai.tools import gateway_activity as ga
+
+    def registro_roto():
+        raise ValueError("config ilegible")
+
+    monkeypatch.setattr(ga, "_catalog_cache", None)
+    monkeypatch.setattr(config, "get_server_registry", registro_roto)
+    assert ga.known_backends() is None
+    data = ga._with_catalog({"backends": {"otro": {"status": "up", "tools": 1, "last_seen": "x"}}})
+    assert "otro" in data["backends"]

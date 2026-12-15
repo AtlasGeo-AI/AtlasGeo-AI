@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_process_manager
-# DESCRIPTION: Lanza, monitorea y reinicia los subprocesos MCP backend mediante
-#   asyncio.create_subprocess_exec. Aplica Pilar 1 (reintentos acotados con
-#   backoff exponencial; el contador se resetea tras un periodo estable) y cierre
-#   ordenado (EOF stdin -> terminate/taskkill /T -> kill) del ARBOL de procesos
-#   (Job Object KILL_ON_JOB_CLOSE en Windows).
-# INPUTS: {"specs": "list[ServerSpec]"}
-# OUTPUTS: {"dict[str, ManagedProcess]": "Procesos vivos por nombre"}
-# DEPENDENCIES: [mcp]
-# ==============================================================================
+"""Lanza, monitorea y reinicia los subprocesos MCP backend mediante asyncio.create_subprocess_exec. Aplica Pilar
+1 (reintentos acotados con backoff exponencial; el contador se resetea tras un periodo estable) y cierre
+ordenado (EOF stdin -> terminate/taskkill /T -> kill) del ARBOL de procesos (Job Object KILL_ON_JOB_CLOSE en
+Windows)."""
 
 from __future__ import annotations
 
@@ -33,9 +26,6 @@ _DEFAULT_TERMINATION_TIMEOUT = float(settings.DEFAULTS["ATLASGEO_BACKEND_TERMINA
 # siempre (incluso health_check) hasta reiniciar el gateway.
 _DEFAULT_STDOUT_LIMIT = int(settings.DEFAULTS["ATLASGEO_BACKEND_STDOUT_LIMIT"])
 
-# Backends que abren/controlan software de escritorio: su PID se anota en
-# launched_pids.json para que la WebUI pueda "Matar programa" (solo PIDs de AtlasGeo).
-_SOFTWARE_BACKENDS = ("qgis", "envi", "metashape", "arcgispro")
 
 
 class _JobObject:
@@ -52,33 +42,7 @@ class _JobObject:
             import ctypes
             from ctypes import wintypes
 
-            class _BASIC(ctypes.Structure):
-                _fields_ = [
-                    ("PerProcessUserTimeLimit", ctypes.c_int64),
-                    ("PerJobUserTimeLimit", ctypes.c_int64),
-                    ("LimitFlags", wintypes.DWORD),
-                    ("MinimumWorkingSetSize", ctypes.c_size_t),
-                    ("MaximumWorkingSetSize", ctypes.c_size_t),
-                    ("ActiveProcessLimit", wintypes.DWORD),
-                    ("Affinity", ctypes.c_size_t),
-                    ("PriorityClass", wintypes.DWORD),
-                    ("SchedulingClass", wintypes.DWORD),
-                ]
-
-            class _IO(ctypes.Structure):
-                _fields_ = [(n, ctypes.c_uint64) for n in (
-                    "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-                    "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
-
-            class _EXT(ctypes.Structure):
-                _fields_ = [
-                    ("BasicLimitInformation", _BASIC),
-                    ("IoInfo", _IO),
-                    ("ProcessMemoryLimit", ctypes.c_size_t),
-                    ("JobMemoryLimit", ctypes.c_size_t),
-                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                    ("PeakJobMemoryUsed", ctypes.c_size_t),
-                ]
+            from atlasgeo_ai.core import win_job
 
             k32 = ctypes.WinDLL("kernel32", use_last_error=True)
             k32.CreateJobObjectW.restype = wintypes.HANDLE
@@ -91,9 +55,10 @@ class _JobObject:
             handle = k32.CreateJobObjectW(None, None)
             if not handle:
                 return
-            info = _EXT()
-            info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            ok = k32.SetInformationJobObject(handle, 9, ctypes.byref(info), ctypes.sizeof(info))
+            info = win_job.JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+            info.BasicLimitInformation.LimitFlags = win_job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            ok = k32.SetInformationJobObject(
+                handle, win_job.JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS, ctypes.byref(info), ctypes.sizeof(info))
             if not ok:
                 k32.CloseHandle(handle)
                 return
@@ -202,7 +167,6 @@ class ManagedProcess:
         )
         self._started_at = time.monotonic()
         self._attach_job()
-        self._register_software_pid()
         self.logger.info("[gateway] '%s' up (pid=%s)", self.spec.name, self.pid)
 
     def _attach_job(self) -> None:
@@ -217,18 +181,6 @@ class ManagedProcess:
         else:
             job.close()
             self._job = None
-
-    def _register_software_pid(self) -> None:
-        """Anota el PID para 'Matar programa' (API de tools.process_control)."""
-        name = self.spec.name.lower()
-        if name not in _SOFTWARE_BACKENDS or self.pid is None:
-            return
-        try:
-            from atlasgeo_ai.tools.process_control import register_pid
-
-            register_pid(name, int(self.pid), self.spec.command)
-        except Exception as exc:  # noqa: BLE001 - el registro es una ayuda, nunca debe romper el arranque
-            self.logger.debug("[gateway] register_pid('%s') omitido: %s", name, exc)
 
     async def wait(self) -> int:
         """Espera a que el proceso termine; devuelve el código de salida."""

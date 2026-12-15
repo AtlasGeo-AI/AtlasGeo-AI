@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_main_reload_tests
-# DESCRIPTION: Gateway.start_backends / reload (atlasgeo_ai/main.py): un backend que
-#   falla al arrancar NO queda "mantenido" (reload lo reintenta), reload
-#   compara el ServerSpec completo, arranque en paralelo y shutdown limpio.
-#   ManagedProcess/BackendClient se sustituyen por dobles (sin procesos reales).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "start_backends/reload/shutdown de Gateway"}
-# DEPENDENCIES: [pytest, asyncio]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Gateway.start_backends / reload (atlasgeo_ai/main.py): un backend que falla al arrancar NO queda "mantenido"
+(reload lo reintenta), reload compara el ServerSpec completo, arranque en paralelo y shutdown limpio.
+ManagedProcess/BackendClient se sustituyen por dobles (sin procesos reales)."""
 
 from __future__ import annotations
 
@@ -20,9 +12,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai import main as gw_main  # noqa: E402
-from atlasgeo_ai.gateway import config as gw_config  # noqa: E402
-from atlasgeo_ai.gateway.config import ServerSpec  # noqa: E402
+from atlasgeo_ai import main as gw_main
+from atlasgeo_ai.gateway import config as gw_config
+from atlasgeo_ai.gateway.config import ServerSpec
 
 FAILING: set[str] = set()
 STARTED: list[str] = []

@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_ml_classifier
-# DESCRIPTION: Clasificador ML (pseudo-etiquetas + gradiente) y clasificación de una nube completa.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Clasificador ML (pseudo-etiquetas + gradiente) y clasificación de una nube completa."""
 
 from __future__ import annotations
@@ -124,7 +116,7 @@ class RasgoModel:
     def _xgb_predict(self, Xc):
         try:
             return self.clf.predict_proba(Xc)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if self.clf.get_params().get("device") == "cpu":
                 raise
             self.clf.set_params(device="cpu")                                 # se acabó la VRAM: sigue en la CPU

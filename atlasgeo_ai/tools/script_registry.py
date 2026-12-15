@@ -1,24 +1,16 @@
-# ==============================================================================
-# SCRIPT_ID: tools_script_registry
-# DESCRIPTION: Registro unificado de scripts reutilizables (F5). Une los scripts
-#   guardados por el usuario (carpeta de scripts de su Biblioteca, <carpeta>/<servidor>/) y del cerebro BASE
-#   (el que el desarrollador entrena y se distribuye), con su contrato
-#   (descripcion/entradas/salidas). Permite buscarlos, detectar duplicados al
-#   guardar, versionar al reemplazar y medir el uso (scripts creados vs
-#   reutilizados): la metrica del ciclo de aprendizaje. En el cerebro de
-#   APRENDIZAJE cada script es una referencia (nodo sin codigo) que apunta a su
-#   archivo en la carpeta de scripts de la Biblioteca.
-# INPUTS: {"runtime_root": "Path carpeta de scripts de la Biblioteca", "script_id": "str"}
-# OUTPUTS: {"list[dict]": "scripts con path/origen/contrato", "stats": "dict de uso"}
-# DEPENDENCIES: [executor.sandbox.parse_contract_header, tools.knowledge, brain.references, paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Registro unificado de scripts reutilizables (F5). Une los scripts guardados por el usuario (carpeta de scripts
+de su Biblioteca, <carpeta>/<servidor>/) y del cerebro BASE (el que el desarrollador entrena y se distribuye),
+con su contrato (descripcion/entradas/salidas). Permite buscarlos, detectar duplicados al guardar, versionar
+al reemplazar y medir el uso (scripts creados vs reutilizados): la metrica del ciclo de aprendizaje. En el
+cerebro de APRENDIZAJE cada script es una referencia (nodo sin codigo) que apunta a su archivo en la carpeta
+de scripts de la Biblioteca."""
 
 from __future__ import annotations
 
 import ast
 import contextlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -29,9 +21,11 @@ from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Reference
+from atlasgeo_ai.core.fsutil import atomic_write_text, file_lock
 from atlasgeo_ai.executor.sandbox import parse_contract_header
 
-_ORIGIN_PRIORITY = {"runtime": 0, "base": 1}
+log = logging.getLogger(__name__)
+
 _lock = threading.Lock()
 MAX_VERSIONS = 10      # copias en _versions/ que se conservan por script
 
@@ -61,17 +55,6 @@ def style_only_reason(code: str, script_id: str = "", description: str = "") -> 
     return None
 
 
-def brain_script_dirs() -> list[tuple[str, Path]]:
-    """Carpeta de scripts distribuidos con el cerebro BASE: [(origen, ruta)]. El de APRENDIZAJE no guarda copias:
-    sus scripts son referencias a la carpeta de scripts de la Biblioteca."""
-    from atlasgeo_ai.tools import knowledge
-
-    try:
-        return [("base", Path(knowledge._brain_scripts_dir("base")))]  # noqa: SLF001
-    except Exception:  # noqa: BLE001 - un cerebro sin inicializar no debe romper el catálogo
-        return []
-
-
 def _read_contract(path: Path) -> dict[str, str]:
     try:
         return parse_contract_header(path.read_text(encoding="utf-8", errors="replace"))
@@ -80,18 +63,14 @@ def _read_contract(path: Path) -> dict[str, str]:
 
 
 def iter_scripts(runtime_root: Path | None, *, server: str | None = None) -> list[dict[str, Any]]:
-    """Todos los scripts conocidos, sin duplicados (gana runtime > learning > base)."""
+    """Los scripts de la carpeta de scripts de la Biblioteca (`<servidor>/<script_id>.py|.js`), uno por id."""
     found: dict[str, dict[str, Any]] = {}
 
     def _add(origin: str, srv: str, path: Path) -> None:
-        sid = path.stem
-        entry = {
-            "script_id": sid, "server": srv, "origin": origin, "path": str(path),
+        found.setdefault(path.stem, {
+            "script_id": path.stem, "server": srv, "origin": origin, "path": str(path),
             "contract": _read_contract(path),
-        }
-        prev = found.get(sid)
-        if prev is None or _ORIGIN_PRIORITY[origin] < _ORIGIN_PRIORITY[prev["origin"]]:
-            found[sid] = entry
+        })
 
     if runtime_root is not None and Path(runtime_root).is_dir():
         root = Path(runtime_root)
@@ -100,11 +79,6 @@ def iter_scripts(runtime_root: Path | None, *, server: str | None = None) -> lis
                 continue
             for path in sorted([*sub.glob("*.py"), *sub.glob("*.js")]):
                 _add("runtime", sub.name, path)
-    if server is None:
-        for origin, folder in brain_script_dirs():
-            if folder.is_dir():
-                for path in sorted([*folder.glob("*.py"), *folder.glob("*.js")]):
-                    _add(origin, "brain", path)
     return list(found.values())
 
 
@@ -297,12 +271,12 @@ def persist_reusable(
     if previous is not None:
         out["replaced_version"] = str(previous)
     try:
-        record_created(sid, server, replaced=previous is not None)
-    except Exception:  # noqa: BLE001 - la metrica no debe impedir guardar
-        pass
+        record_created(sid, srv_dir, replaced=previous is not None)
+    except Exception:
+        log.debug("la metrica no debe impedir guardar", exc_info=True)
     if register:
         with contextlib.suppress(Exception):     # el cerebro es un indice: el script ya quedo guardado
-            out["brain"] = remember(dest, server)
+            out["brain"] = remember(dest, srv_dir)   # el mismo servidor que la carpeta (lo que relee sync_brain)
     return out
 
 
@@ -346,10 +320,7 @@ def _usage_key(scripts: dict[str, Any], script_id: str, server: str) -> str:
 def _update(script_id: str, server: str, mutate) -> None:
     path = usage_path()
     with _lock:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        from atlasgeo_ai.brain.store import _file_lock  # lock entre procesos (gateway, WebUI, CLI)
-
-        with _file_lock(path.with_name(path.name + ".lock")):
+        with file_lock(path):                           # lock entre procesos (gateway, WebUI, CLI)
             data = _load(path, quarantine=True)
             scripts = data.setdefault("scripts", {})
             key = _usage_key(scripts, script_id, server)
@@ -358,9 +329,7 @@ def _update(script_id: str, server: str, mutate) -> None:
                       "failures": 0, "last_run": None, "versions": 0},
             )
             mutate(rec)
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            os.replace(tmp, path)
+            atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def record_created(script_id: str, server: str, *, replaced: bool = False) -> None:
@@ -446,12 +415,16 @@ def _is_script_node(node: dict[str, Any]) -> bool:
 
 
 def sync_brain(runtime_root: Path | None) -> dict[str, Any]:
-    """Pone el cerebro al dia con la carpeta de scripts de la Biblioteca: registra los scripts y marca `missing` los borrados por fuera."""
+    """Pone el cerebro al dia con la carpeta de scripts de la Biblioteca: registra los scripts y quita los borrados
+    por fuera."""
     entries = [e for e in iter_scripts(runtime_root) if e["origin"] == "runtime"]
     for entry in entries:
         remember(Path(entry["path"]), entry["server"])
     servers = {e["server"] for e in entries} | {n["meta"]["server"] for n in references.nodes(
         kind="script", include_missing=True)}
+    removed = 0
     for server in sorted(servers):
-        references.reconcile(server, [e["script_id"] for e in entries if e["server"] == server], where=_is_script_node)
-    return {"scripts": len(entries)}
+        _new, gone = references.reconcile(server, [e["script_id"] for e in entries if e["server"] == server],
+                                          where=_is_script_node)
+        removed += len(gone)
+    return {"scripts": len(entries), "removed": removed}

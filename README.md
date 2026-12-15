@@ -185,7 +185,6 @@ Los límites se ajustan en el `.env`: `ATLASGEO_SANDBOX_TIMEOUT`, `ATLASGEO_SAND
 | [**ArcGIS Pro**](#arcgis-pro) | Cualquier herramienta de `arcpy`, simbología y layouts | En vivo (add-in) o sin ventana |
 | [**ENVI / IDL**](#envi) | ~240 tareas nativas de teledetección | En vivo (extensión) o sin ventana |
 | [**Metashape**](#agisoft-metashape) | Fotogrametría completa y toda la API | En vivo (puente) o sin ventana |
-| [**ODM**](#odm-webodm) | Fotogrametría con NodeODM/WebODM | Servidor |
 | [**Earth Engine**](#google-earth-engine) | Todo el catálogo de GEE, cálculo en la nube de Google | Nube |
 | [**Colab**](#google-colab) | Python pesado en tu máquina gratuita de Colab | Nube |
 | [**Catálogos STAC**](#catálogos-stac) | Buscar y descargar Sentinel, Landsat, HLS, MODIS, DEM | Sin cuenta |
@@ -330,17 +329,6 @@ con 2.2.1.
 - **Deriva de la focal:** si supera 25 % respecto del EXIF en un workflow, el paso falla sin guardar y pide calibración fija.
 - Para importar rasters el proyecto debe estar guardado (`.psx`).
 - Al terminar un workflow quedan junto al `.psx` el reporte PDF de Metashape y el resumen de AtlasGeo.
-
-### ODM (WebODM)
-
-Fotogrametría con un servidor NodeODM o WebODM: ortomosaico, MDS/MDT y nube de puntos.
-
-| Herramienta | Qué hace |
-|---|---|
-| `start_reconstruction` | Sube las fotos de una carpeta y lanza la reconstrucción |
-| `get_task_status` · `list_tasks` · `get_task_output` | Progreso, tareas y log de consola (para ver por qué falló) |
-| `download_outputs` | Descarga y descomprime los productos |
-| `cancel_task` · `remove_task` | Cancela o borra una tarea |
 
 ### Google Earth Engine
 
@@ -738,7 +726,7 @@ Se guarda desde las celdas que funcionaron y se ejecuta con `colab_run_script(sc
 cambiando solo los valores indicados de `PARAMS`.
 </details>
 
-## Workflows
+## Workflows - Fase experimental
 
 > Lo que ya te salió bien, repetido siempre igual y **sin gastar tokens**: AtlasGeo ejecuta la receta paso a paso.
 
@@ -763,13 +751,13 @@ Guía completa (editor, referencias `${...}`, cajas, formato y ejemplos): [WORKF
                    atlasgeo-gateway   ← un daemon compartido: varias ventanas, un solo árbol de backends
                           │
    ┌──────────┬───────────┼──────────┬───────────┬────────────┐
-  QGIS   ArcGIS Pro    ENVI      LiDAR      PostGIS     Metashape · ODM · Earth Engine · Colab · STAC · RustGIS
+  QGIS   ArcGIS Pro    ENVI      LiDAR      PostGIS     Metashape · Earth Engine · Colab · STAC · RustGIS
 ```
 
 ```text
 atlasgeo_ai/
   gateway/        servidor MCP, daemon compartido, router y herramientas locales
-  builtin_mcps/   qgis · arcgispro · envi · metashape · odm · gee · colab · remote_sensing · lidar · postgis · rustgis
+  builtin_mcps/   qgis · arcgispro · envi · metashape · gee · colab · remote_sensing · lidar · postgis · rustgis
   brain/          cerebro (grafo JSONL), búsqueda e ingesta
   executor/       sandbox, inspector AST y guard SQL
   tools/          instalador, clientes LLM, configuración, workspaces, workflows

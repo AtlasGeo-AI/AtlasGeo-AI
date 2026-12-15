@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_workspace_gate_tests
-# DESCRIPTION: Sin workspace elegido la sesion del daemon solo puede elegir/crear uno;
-#   despues el resto de herramientas funcionan. Fuera de una sesion no hay compuerta.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "bloqueo, seleccion, ATLASGEO_WORKSPACE del handshake, desactivacion"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Sin workspace elegido la sesion del daemon solo puede elegir/crear uno; despues el resto de herramientas
+funcionan. Fuera de una sesion no hay compuerta."""
 
 from __future__ import annotations
 
@@ -16,8 +9,10 @@ import logging
 import pytest
 from mcp.types import Tool
 
-from atlasgeo_ai.gateway import session, workspace, workspace_gate
+from atlasgeo_ai.core import session
+from atlasgeo_ai.gateway import workspace_gate
 from atlasgeo_ai.gateway.router import Router
+from atlasgeo_ai.workspaces import workspace
 
 
 @pytest.fixture(autouse=True)

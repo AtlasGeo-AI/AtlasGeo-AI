@@ -29,8 +29,8 @@ def _tif(path, bands, nodata=None):
 
 @pytest.fixture()
 def ws(tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import workspace
     from atlasgeo_ai.views.webui.routes import map_layers
+    from atlasgeo_ai.workspaces import workspace
 
     root = tmp_path / "ws"
     (root / "outputs").mkdir(parents=True)

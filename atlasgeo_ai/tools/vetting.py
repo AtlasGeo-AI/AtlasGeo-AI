@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_vetting
-# DESCRIPTION: Revision de seguridad de los documentos que entran al cerebro
-#   (Documentos de la WebUI, `atlasgeo ingest`, tool ingest_document): busca
-#   frases de prompt-injection que el LLM leeria como ordenes. Sin LLM.
-# INPUTS: {"text": "str markdown ya convertido", "name": "str nombre del archivo"}
-# OUTPUTS: {"dict": "reporte con verdict ok|review y hallazgos"}
-# DEPENDENCIES: [re]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Revision de seguridad de los documentos que entran al cerebro (Documentos de la WebUI, `atlasgeo ingest`, tool
+ingest_document): busca frases de prompt-injection que el LLM leeria como ordenes. Sin LLM."""
 
 from __future__ import annotations
 

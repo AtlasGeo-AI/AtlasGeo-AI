@@ -1,30 +1,24 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_running
-# DESCRIPTION: Codigo GEE en curso. Mientras gee_run_code ejecuta codigo nuevo, lo deja en un archivo temporal
-#   (~/.atlasgeo/gateway/gee/en_curso/) para que el editor de la WebUI lo muestre; al terminar queda solo el de la
-#   ultima corrida (se borra cuando empieza la siguiente). Si era JavaScript
-#   con `ee` explicito (sin los helpers gee.* de AtlasGeo), corrio bien y se indico donde (<repo>/<carpeta>/<nombre>,
-#   nunca el repositorio de tools), lo sube en segundo plano con AOI y PARAMS de esa corrida para que se abra y corra
-#   en el Code Editor (si importa tools de AtlasGeo, antes se actualizan en su repositorio; la subida queda en el
-#   registro de Exportaciones). AtlasGeo no conserva codigo GEE en local.
-# INPUTS: {"code": "str", "lang": "py|js", "ref": "str <repo>/<carpeta>/<nombre>"}
-# OUTPUTS: {"Path": "archivo temporal", "dict": "subida en curso o motivo por el que no se sube"}
-# DEPENDENCIES: [tools.gee_scripts_repo, tools.gee_lib, tools.gee_recipes]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Codigo GEE en curso. Mientras gee_run_code ejecuta codigo nuevo, lo deja en un archivo temporal
+(~/.atlasgeo/gateway/gee/en_curso/) para que el editor de la WebUI lo muestre; al terminar queda solo el de la
+ultima corrida (se borra cuando empieza la siguiente). Si era JavaScript con `ee` explicito (sin los helpers
+gee.* de AtlasGeo), corrio bien y se indico donde (<repo>/<carpeta>/<nombre>, nunca el repositorio de tools),
+lo sube en segundo plano con AOI y PARAMS de esa corrida para que se abra y corra en el Code Editor (si
+importa tools de AtlasGeo, antes se actualizan en su repositorio; la subida queda en el registro de
+Exportaciones). AtlasGeo no conserva codigo GEE en local."""
 
 from __future__ import annotations
 
 import json
 import re
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import gee_runtime_dir
-from atlasgeo_ai.tools import gee_lib, gee_scripts_repo
-from atlasgeo_ai.tools.gee_recipes import slug
+from atlasgeo_ai.tools import gee_lib, gee_runner, gee_scripts_repo
+from atlasgeo_ai.tools.gee_inputs import slug
 
 RUNNING_FOLDER = "en_curso"
 DONE_MARK = ".terminado"      # sufijo del temporal de una corrida que ya termino
@@ -52,6 +46,15 @@ def start(code: str, lang: str, name: str) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob(f"*{DONE_MARK}.*"):
         old.unlink(missing_ok=True)
+    # Una corrida "en curso" mas vieja que el tiempo maximo de ejecucion es de un gateway que murio a medias: sin esto
+    # el editor la mostraria como en ejecucion para siempre.
+    stale = time.time() - gee_runner.MAX_TIMEOUT_S
+    for orphan in folder.iterdir():
+        try:
+            if orphan.suffix in (".js", ".py") and orphan.stat().st_mtime < stale:
+                orphan.unlink()
+        except OSError:
+            continue
     path = folder / f"{name}.{'js' if lang == 'js' else 'py'}"
     path.write_text(code, encoding="utf-8")
     return path

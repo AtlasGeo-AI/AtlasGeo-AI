@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gee_mcp_tests
-# DESCRIPTION: Tests offline del MCP de Google Earth Engine y de su autenticacion: validaciones,
-#   estimacion de descarga, mensajes accionables y el flujo de composite con `ee` simulado.
-#   El comportamiento contra los servidores reales de Google requiere sesion del usuario y se
-#   prueba en vivo aparte.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "estado, login, proyecto, verificacion, composite, serie, descarga"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline del MCP de Google Earth Engine y de su autenticacion: validaciones, estimacion de descarga,
+mensajes accionables y el flujo de composite con `ee` simulado. El comportamiento contra los servidores reales
+de Google requiere sesion del usuario y se prueba en vivo aparte."""
 
 from __future__ import annotations
 
@@ -23,11 +15,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, inputs, op_search, regions, transfer  # noqa: E402
-import time  # noqa: E402
-import urllib.request  # noqa: E402
-from atlasgeo_ai.tools import gee_auth  # noqa: E402
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
+import time
+import urllib.request
+
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, inputs, op_search, regions, transfer
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
+from atlasgeo_ai.tools import gee_auth
 
 BBOX = [-76.30, -10.80, -76.20, -10.70]
 
@@ -38,7 +31,7 @@ def _perfil(tmp_path, monkeypatch):
     monkeypatch.delenv("ATLASGEO_GEE_PROJECT", raising=False)
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
-    from atlasgeo_ai.gateway import workspace as gw
+    from atlasgeo_ai.workspaces import workspace as gw
 
     gw.add_workspace("tws", str(tmp_path))              # los resultados solo se guardan dentro de un workspace
     monkeypatch.setattr(regions, "_workspace_target", lambda *a, **k: ("tws", tmp_path))

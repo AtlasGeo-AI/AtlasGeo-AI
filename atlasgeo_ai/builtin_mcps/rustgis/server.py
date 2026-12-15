@@ -1,16 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: rustgis_mcp_bridge
-# DESCRIPTION: Puente MCP (stdio) entre el gateway de AtlasGeo y `rustgis-cli mcp` (RustGIS). Si la app de
-#   escritorio esta abierta con el MCP Relay activo, trabaja sobre ella (`--attach`) y el usuario ve los
-#   resultados en su ventana; si no, usa un proyecto propio en memoria. Siempre con `--yes` (el LLM lee y escribe
-#   archivos). Renombra las tools con el prefijo `rustgis_` para no chocar con las de otros backends. Anade las
-#   tools del plugin AtlasGeo-AI: plantilla, guardado (solo via el gateway) y run_rustgis_tool.
-# INPUTS: {"env": "RUSTGIS_CLI_PATH, RUSTGIS_RELAY_PORT, RUSTGIS_MCP_MODE (auto|attach|standalone)"}
-# OUTPUTS: {"tools": "rustgis_* (ver rustgis_status)"}
-# DEPENDENCIES: [mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""MCP puente: RustGIS (rustgis-cli mcp) a traves de AtlasGeo."""
+"""MCP puente: RustGIS (rustgis-cli mcp) a traves de AtlasGeo.
+
+Puente MCP (stdio) entre el gateway de AtlasGeo y `rustgis-cli mcp` (RustGIS). Si la app de escritorio esta
+abierta con el MCP Relay activo, trabaja sobre ella (`--attach`) y el usuario ve los resultados en su ventana;
+si no, usa un proyecto propio en memoria. Siempre con `--yes` (el LLM lee y escribe archivos). Renombra las
+tools con el prefijo `rustgis_` para no chocar con las de otros backends. Anade las tools del plugin
+AtlasGeo-AI: plantilla, guardado (solo via el gateway) y run_rustgis_tool.
+"""
 
 from __future__ import annotations
 
@@ -18,10 +13,6 @@ import asyncio
 import json
 import logging
 import os
-import shutil
-import socket
-import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -33,9 +24,11 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
+from atlasgeo_ai.builtin_mcps.rustgis.cli import cli_path, relay_open, relay_port
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import ops as toolbox_ops
 from atlasgeo_ai.builtin_mcps.server_kit import traced_tools
 from atlasgeo_ai.core.logs import setup_process_logging
+from atlasgeo_ai.core.procs import list_processes
 
 log = logging.getLogger(__name__)
 
@@ -44,50 +37,15 @@ server: Server = Server(SERVER_ID)
 
 PREFIX = "rustgis_"
 STATUS_TOOL = "rustgis_status"
-DEFAULT_RELAY_PORT = 8767
 START_TIMEOUT_S = 30.0
 # Errores de un hijo `rustgis-cli` muerto o con la conexion al relay rota. Su str() suele ser VACIO, por eso se
 # reportan siempre con el nombre del tipo.
 _DEAD_CHILD = (anyio.ClosedResourceError, anyio.BrokenResourceError, anyio.EndOfStream, ConnectionError, OSError)
 
 
-def cli_path() -> str | None:
-    """Ruta de rustgis-cli: RUSTGIS_CLI_PATH (la fija el instalador) o el PATH."""
-    explicit = os.getenv("RUSTGIS_CLI_PATH", "").strip()
-    if explicit and Path(explicit).is_file():
-        return explicit
-    return shutil.which("rustgis-cli")
-
-
-def relay_port() -> int:
-    try:
-        return int(os.getenv("RUSTGIS_RELAY_PORT", "") or DEFAULT_RELAY_PORT)
-    except ValueError:
-        return DEFAULT_RELAY_PORT
-
-
-def relay_open(port: int | None = None) -> bool:
-    """¿Hay una app de RustGIS con el MCP Relay encendido? (solo loopback, puerto 8767 por defecto)."""
-    try:
-        with socket.create_connection(("127.0.0.1", port or relay_port()), timeout=0.4):
-            return True
-    except OSError:
-        return False
-
-
 def app_running() -> bool:
     """¿Hay una ventana/proceso de RustGIS (no el CLI)? Solo Windows; en otros sistemas devuelve False."""
-    if sys.platform != "win32":
-        return False
-    try:
-        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=5).stdout
-    except Exception:  # noqa: BLE001
-        return False
-    for line in out.splitlines():
-        name = line.split(",", 1)[0].strip('" ').lower()
-        if "rustgis" in name and "cli" not in name:
-            return True
-    return False
+    return any("rustgis" in name.lower() and "cli" not in name.lower() for name, _ in list_processes())
 
 
 def wanted_mode() -> str:
@@ -423,7 +381,7 @@ async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[Any]:
                     "Ayuda > MCP Relay activo y repite la orden."
                 ) from exc
             session = await _child.ensure()
-        except Exception as exc:  # noqa: BLE001 - nunca devolver un error sin texto
+        except Exception as exc:  # nunca devolver un error sin texto
             raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
     mode = _child.mode or "standalone"
     # El aviso completo sale una vez por tramo sin ventana (list_tools ya pudo haber arrancado el hijo).

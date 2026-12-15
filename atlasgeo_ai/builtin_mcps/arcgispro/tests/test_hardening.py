@@ -11,10 +11,9 @@ import sys
 import time
 
 import pytest
-
 from arcgis_mcp import bridge, live_bridge, server, worker
-from arcgis_mcp.pathguard import PathAccessError, PathGuard
 
+from atlasgeo_ai.builtin_mcps.path_guard import PathAccessError, PathGuard
 from atlasgeo_ai.paths import ENV_ATLASGEO_HOME, bridge_dir
 
 
@@ -208,17 +207,17 @@ def test_code_block_exige_confirmacion(tmp_path, monkeypatch):
     assert out["status"] == "ok" and len(llamadas) == 1
 
 
-# ---- atlasgeo_ai.commands.arcgis_cmd -----------------------------------------------------------------------------
+# ---- atlasgeo_ai.builtin_mcps.arcgispro.bridge_setup -----------------------------------------------------------------
 
 
 @pytest.fixture()
 def cmd(monkeypatch, tmp_path):
-    from atlasgeo_ai.commands import arcgis_cmd
+    from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
 
-    monkeypatch.setattr(arcgis_cmd, "addins_folder", lambda: tmp_path / "AddIns")
-    monkeypatch.setattr(arcgis_cmd, "ADDIN_DIR", tmp_path / "dist")
+    monkeypatch.setattr(arcgis_bridge, "addins_folder", lambda: tmp_path / "AddIns")
+    monkeypatch.setattr(arcgis_bridge, "ADDIN_DIR", tmp_path / "dist")
     (tmp_path / "dist").mkdir()
-    return arcgis_cmd
+    return arcgis_bridge
 
 
 def test_matriz_de_variantes_que_no_es_objeto_usa_el_respaldo(cmd, tmp_path, monkeypatch):
@@ -260,3 +259,17 @@ def test_install_ok_y_uninstall_con_fallo(cmd, tmp_path, monkeypatch):
         monkeypatch.setattr(type(destino), "unlink", real)
     assert out["ok"] is False and destino.exists()
     assert cmd.uninstall()["removed"] is True
+
+
+def test_workspace_creado_con_el_servidor_ya_arrancado_se_acepta(monkeypatch, tmp_path):
+    """MA-06: antes las raices se fijaban al lanzar el backend y un workspace nuevo exigia reiniciar."""
+    from atlasgeo_ai.tools import resources
+
+    monkeypatch.delenv(server.ENV_ALLOWED_ROOTS, raising=False)
+    guard = server._path_guard()
+    ws = tmp_path / "nuevo"
+    ws.mkdir()
+    with pytest.raises(PathAccessError):
+        guard.resolve(str(ws / "capa.shp"))
+    resources.add_workspace("nuevo", str(ws))
+    assert guard.resolve(str(ws / "capa.shp")) == (ws / "capa.shp").resolve()

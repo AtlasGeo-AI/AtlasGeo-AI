@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_documents
-# DESCRIPTION: Vista Documentos de la WebUI: subir archivos sueltos o una carpeta
-#   entera (PDF/Word/Excel/PowerPoint/HTML/Markdown...) y convertirlos a Markdown en
-#   local con MarkItDown (sin gastar tokens del LLM), guardarlos o llevarlos al
-#   cerebro. Es la unica entrada de documentos, skills del usuario y notas
-#   (p. ej. una boveda de Obsidian). Sin workspace y sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.registry]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Vista Documentos de la WebUI: subir archivos sueltos o una carpeta entera
+(PDF/Word/Excel/PowerPoint/HTML/Markdown...) y convertirlos a Markdown en local con MarkItDown (sin gastar
+tokens del LLM), guardarlos o llevarlos al cerebro. Es la unica entrada de documentos, skills del usuario y
+notas (p. ej. una boveda de Obsidian). Sin workspace y sin LLM."""
 
 from __future__ import annotations
 

@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_brain
-# DESCRIPTION: Vista "Cerebro": el cerebro de aprendizaje de AtlasGeo dibujado en 2D
-#   (canvas propio, estilo Obsidian) y creciendo en tiempo real. La logica vive en
-#   static/js/brain2d.js y los datos en /api/brain/* (brain_api.py). El cerebro
-#   BASE solo se muestra en modo desarrollo. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.registry, atlasgeo_ai.brain]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Vista "Cerebro": el cerebro de aprendizaje de AtlasGeo dibujado en 2D (canvas propio, estilo Obsidian) y
+creciendo en tiempo real. La logica vive en static/js/brain2d.js y los datos en /api/brain/* (brain_api.py).
+El cerebro BASE solo se muestra en modo desarrollo. Sin LLM."""
 
 from __future__ import annotations
 

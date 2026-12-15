@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: envi_bridge_build
-# DESCRIPTION: Compila la extension AtlasGeo Bridge (atlasgeo_bridge.pro) a dist/atlasgeo_bridge.sav. El ENVI normal
-#   corre en modo runtime (idlrt -novm envi_rt.sav) y solo carga extensiones .sav, asi que se compila aqui con el
-#   IDL de desarrollo (envi_idl.exe; idl.exe no inicializa en ENVI 5.6). Solo lo necesita quien cambia el .pro;
-#   los usuarios reciben el .sav ya hecho. Un .sav de IDL 8.8 no se restaura en IDL mas antiguos: para ENVI < 5.6
-#   compila en una maquina con esa version.
-# INPUTS: {"argv": "[--exe ruta a envi_idl.exe] [--timeout s]"}
-# OUTPUTS: {"files": "dist/atlasgeo_bridge.sav"}
-# DEPENDENCIES: [ENVI 5.6+ con licencia de desarrollo IDL]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Compila la extension AtlasGeo Bridge (atlasgeo_bridge.pro) a dist/atlasgeo_bridge.sav. El ENVI normal corre en
+modo runtime (idlrt -novm envi_rt.sav) y solo carga extensiones .sav, asi que se compila aqui con el IDL de
+desarrollo (envi_idl.exe; idl.exe no inicializa en ENVI 5.6). Solo lo necesita quien cambia el .pro; los
+usuarios reciben el .sav ya hecho. Un .sav de IDL 8.8 no se restaura en IDL mas antiguos: para ENVI < 5.6
+compila en una maquina con esa version."""
 
 from __future__ import annotations
 
@@ -23,8 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))   # se ejecuta como script: raiz del repo
 
-from atlasgeo_ai.builtin_mcps.envi.core import install  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.session.procs import kill_tree  # noqa: E402
+from atlasgeo_ai.builtin_mcps.envi.core import install
+from atlasgeo_ai.core.procs import kill_popen
 
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "atlasgeo_bridge.pro"
@@ -71,7 +64,7 @@ def build(exe: Path, timeout: float = DEFAULT_TIMEOUT_S) -> Path:
             raise SystemExit(f"IDL no genero el .sav en {timeout:.0f}s.")
     finally:
         if proc.poll() is None:
-            kill_tree(proc)
+            kill_popen(proc)
     os.replace(tmp, DIST)
     return DIST
 

@@ -6,7 +6,8 @@ import pytest
 
 from atlasgeo_ai.brain import brain as brain_mod
 from atlasgeo_ai.brain import references
-from atlasgeo_ai.tools import gee_brain, gee_keywords, gee_scripts_repo as sr, gee_tracker
+from atlasgeo_ai.tools import gee_brain, gee_keywords, gee_refs, gee_tracker
+from atlasgeo_ai.tools import gee_scripts_repo as sr
 
 TOOLS, MIOS, COLEGA = "users/u/AtlasGeo-AI", "users/u/Mios", "users/colega/Compartido"
 CLASIFICACION = """// Clasificacion supervisada de cobertura
@@ -38,7 +39,7 @@ def repos(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
     brain_mod.clear_brain_cache()
     files = {TOOLS: {}, MIOS: {"Analisis/clasificacion": CLASIFICACION}, COLEGA: {"indices/nbr": TOOL_COLEGA}}
-    monkeypatch.setattr(sr, "code_editor_user", lambda: "users/u")             # tools: users/u/AtlasGeo-AI por su nombre
+    monkeypatch.setattr(gee_refs, "code_editor_user", lambda: "users/u")             # tools: users/u/AtlasGeo-AI por su nombre
     monkeypatch.setattr(sr, "_remote_repos", lambda ee, user: [TOOLS, MIOS])
     monkeypatch.setattr(sr, "_remote_blobs", lambda ee, repo: (
         {rel: str(hash(code)) for rel, code in files[repo].items()} if repo in files else None))

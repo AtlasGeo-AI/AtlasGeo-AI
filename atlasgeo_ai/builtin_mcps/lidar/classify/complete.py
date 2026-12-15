@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_complete
-# DESCRIPTION: Completa la clasificación ASPRS de una nube que ya tiene el suelo (clase 2): ruido (7, puntos bajo el
-#   suelo), edificios (6, techos: superficies lisas, planas y de un solo retorno a más de 2.5 m sobre el suelo), vegetación
-#   baja/media/alta (3/4/5 por altura sobre el suelo, desde 0.3 m) y el resto sin clasificar (1, nunca 0). Solo toca puntos 0/1:
-#   lo que la nube ya traía clasificado (agua, puentes...) se respeta. Edificios es una aproximación geométrica: revísala.
-# INPUTS: {"input_path": "str LAS/LAZ con suelo (2)", "output_path": "str LAS"}
-# OUTPUTS: {"dict": "conteo por clase y parámetros usados"}
-# DEPENDENCIES: [numpy, scipy, laspy]
-# EPSG_TARGET: dynamic (el de la nube; requiere CRS proyectado en metros)
-# ==============================================================================
+"""Completa la clasificación ASPRS de una nube que ya tiene el suelo (clase 2): ruido (7, puntos bajo el suelo),
+edificios (6, techos: superficies lisas, planas y de un solo retorno a más de 2.5 m sobre el suelo),
+vegetación baja/media/alta (3/4/5 por altura sobre el suelo, desde 0.3 m) y el resto sin clasificar (1, nunca
+0). Solo toca puntos 0/1: lo que la nube ya traía clasificado (agua, puentes...) se respeta. Edificios es una
+aproximación geométrica: revísala."""
 
 from __future__ import annotations
 
@@ -16,6 +10,8 @@ import os
 from typing import Any
 
 import numpy as np
+
+from atlasgeo_ai.builtin_mcps.lidar.core.io import _rm_quiet
 
 CLASS_NAMES = {1: "sin clasificar", 2: "suelo", 3: "vegetación baja", 4: "vegetación media", 5: "vegetación alta",
                6: "edificio", 7: "ruido (punto bajo)", 9: "agua", 17: "puente", 18: "ruido alto"}
@@ -174,8 +170,7 @@ def complete_classes(input_path: str, output_path: str, *, veg_min: float = 0.3,
         las.write(tmp)
         os.replace(tmp, output_path)
     finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+        _rm_quiet(tmp)   # sin lanzar: un .part bloqueado no debe tapar el error original
     counts = {int(k): int(v) for k, v in zip(*np.unique(cls, return_counts=True))}
     return {"input_path": input_path, "output_path": output_path, "total_points": int(len(cls)), "class_counts": counts,
             "class_names": {k: CLASS_NAMES.get(k, f"clase {k}") for k in counts},

@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gee_workflow_fields_tests
-# DESCRIPTION: Campos de GEE en el editor de workflows: listas fijas (cloud_scope, orbit_pass, index, destination,
-#   format) y campos con buscador sobre el catalogo (collection, source, band, y el collection de las recetas).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "esquema del catalogo del editor y opciones del buscador"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Campos de GEE en el editor de workflows: listas fijas (cloud_scope, orbit_pass, index, destination, format) y
+campos con buscador sobre el catalogo (collection, source, band, y el collection de las recetas)."""
 
 from __future__ import annotations
 
@@ -16,8 +9,8 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
-from atlasgeo_ai.gateway import workflow_catalog as wc  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
+from atlasgeo_ai.gateway import workflow_catalog as wc
 
 
 def _schema(name, props):

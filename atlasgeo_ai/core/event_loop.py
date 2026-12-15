@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: core_event_loop
-# DESCRIPTION: Bucle de eventos de los procesos de AtlasGeo (gateway y WebUI). En Windows, cuando el otro lado corta
-#   una conexion (el navegador cancela una peticion, un backend se reinicia), asyncio intenta cerrarla de nuevo y
-#   Windows responde WinError 10054: Python lo imprime como "Exception in callback
-#   _ProactorBasePipeTransport._call_connection_lost" aunque no pasa nada. Este bucle ignora SOLO ese caso; cualquier
-#   otro error sigue al manejador por defecto.
-# INPUTS: {}
-# OUTPUTS: {"AbstractEventLoop": "bucle nuevo con el filtro instalado"}
-# DEPENDENCIES: [asyncio]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Bucle de eventos de los procesos de AtlasGeo (gateway y WebUI). En Windows, cuando el otro lado corta una
+conexion (el navegador cancela una peticion, un backend se reinicia), asyncio intenta cerrarla de nuevo y
+Windows responde WinError 10054: Python lo imprime como "Exception in callback
+_ProactorBasePipeTransport._call_connection_lost" aunque no pasa nada. Este bucle ignora SOLO ese caso;
+cualquier otro error sigue al manejador por defecto."""
 
 from __future__ import annotations
 

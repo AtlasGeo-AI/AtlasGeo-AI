@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_calibration_profile
-# DESCRIPTION: Perfil del terreno (llano/ondulado/escarpado) y configuraciones candidatas del filtro de suelo.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Perfil del terreno (llano/ondulado/escarpado) y configuraciones candidatas del filtro de suelo."""
 
 from __future__ import annotations

@@ -1,15 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: test_log_execution_rescan
-# DESCRIPTION: log_execution reescanea el workspace en foco al terminar cada tarea (best-effort, nunca rompe el registro).
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""log_execution reescanea el workspace en foco al terminar cada tarea (best-effort, nunca rompe el registro)."""
+
 import asyncio
 
-from atlasgeo_ai.gateway import local_tools, workspace
+from atlasgeo_ai.gateway import local_tools
 from atlasgeo_ai.tools import resources
+from atlasgeo_ai.workspaces import workspace
 
 
 class _Vault:

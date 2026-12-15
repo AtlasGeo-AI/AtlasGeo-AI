@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: core_running_stuck_tests
-# DESCRIPTION: Llamadas "pegadas" en la vista Workflow: se cierran solas si el backend
-#   se reinicia/cae, se pueden descartar y se puede matar el programa asociado.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "estado running, cancelacion, lista cerrada de procesos"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Llamadas "pegadas" en la vista Workflow: se cierran solas si el backend se reinicia/cae, se pueden descartar y
+se puede matar el programa asociado."""
 
 from __future__ import annotations
 

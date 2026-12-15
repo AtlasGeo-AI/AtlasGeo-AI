@@ -1,17 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: tools_native_registry
-# DESCRIPTION: Algoritmos nativos de cada programa (QGIS native:dissolve, ArcGIS Pro analysis.PairwiseDissolve, tareas
-#   de ENVI, metodos de Metashape) que el usuario usa de verdad. El gateway ve cada corrida: cuenta las que funcionan en
-#   un archivo del perfil (no en el grafo) y, al llegar a PROMOTE_AFTER, sube el algoritmo al cerebro como nodo
-#   `nativo` (programa > Nativos), con su nombre, descripcion y parametros en ingles (los pide el gateway a la tool
-#   de detalles de su programa al subirlo, si nadie los habia pedido) y como ejecutarlo. Asi
-#   el LLM lo encuentra con find_tool_for_task(nativo=...) sin volver a buscarlo, y sus errores y lecciones quedan
-#   conectados a el. Nunca compite con las tools del usuario.
-# INPUTS: {"call": "str tool MCP nativa", "arguments": "dict", "payload": "respuesta de la tool de detalles"}
-# OUTPUTS: {"json": "~/.atlasgeo/brain_learning/native_usage.json", "cerebro": "nodo nativo al llegar a PROMOTE_AFTER"}
-# DEPENDENCIES: [brain.references, tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Algoritmos nativos de cada programa (QGIS native:dissolve, ArcGIS Pro analysis.PairwiseDissolve, tareas de
+ENVI, metodos de Metashape) que el usuario usa de verdad. El gateway ve cada corrida: cuenta las que funcionan
+en un archivo del perfil (no en el grafo) y, al llegar a PROMOTE_AFTER, sube el algoritmo al cerebro como nodo
+`nativo` (programa > Nativos), con su nombre, descripcion y parametros en ingles (los pide el gateway a la
+tool de detalles de su programa al subirlo, si nadie los habia pedido) y como ejecutarlo. Asi el LLM lo
+encuentra con find_tool_for_task(nativo=...) sin volver a buscarlo, y sus errores y lecciones quedan
+conectados a el. Nunca compite con las tools del usuario."""
 
 from __future__ import annotations
 
@@ -25,9 +18,13 @@ from typing import Any
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
 from atlasgeo_ai.paths import native_usage_path
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.core.config_store import (
+    ConfigCorruptError,
+    atomic_write_text,
+    file_lock,
+    read_json_or_quarantine,
+)
 
-USAGE_FILE = "native_usage.json"
 PROMOTE_AFTER = 3            # corridas que funcionaron para que un algoritmo nativo suba al cerebro
 SUGGEST_TOOL_AFTER = 5       # desde aqui se sugiere guardarlo como tool propia (si siempre se usa igual)
 FOLDER = "Nativos"
@@ -64,6 +61,9 @@ CALLS = {
 DETAILS = {"get_algorithm_details": ("alg_id",), "get_envi_task_details": ("task_name",),
            "get_metashape_api_details": ("name",), "get_arcpy_tool_details": ("toolbox", "tool_name")}
 _OBJECT = re.compile(r"[a-z_]+")   # objeto simple de Metashape (chunk, point_cloud): su clase es Chunk, PointCloud
+# Programas cuyo detalle se pide por clase (Chunk.buildModel) y la corrida se anota por objeto (chunk.buildModel): ahi
+# se comparan por el metodo. En los demas el sufijo no basta (analysis.Buffer y otra.Buffer son algoritmos distintos).
+_METHOD_MATCH_SERVERS = frozenset({"metashape"})
 _OWN_TOOLBOX = "atlasgeoai"   # las tools de la caja AtlasGeo-AI son del usuario: las registra tool_registry
 
 
@@ -72,9 +72,11 @@ def usage_path() -> Path:
 
 
 def _read() -> dict[str, Any]:
+    """Contadores y detalles. Un archivo corrupto se aparta (.corrupt-<fecha>) antes de empezar de cero: asi la
+    siguiente escritura no borra en silencio todo lo acumulado."""
     try:
-        data = json.loads(usage_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = read_json_or_quarantine(usage_path())
+    except (OSError, ConfigCorruptError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -137,9 +139,10 @@ def record_details(server: str, call: str, arguments: dict[str, Any] | None, pay
 
 def _promoted(data: dict[str, Any], server: str, ref: str) -> dict[str, Any] | None:
     """La corrida anotada del algoritmo si ya subio al cerebro (por su id o, en Metashape, por su metodo)."""
+    by_method = server in _METHOD_MATCH_SERVERS
     for entry in data.get("runs", {}).values():
-        same = entry["ref"].lower() == ref.lower() or entry["ref"].rsplit(".", 1)[-1].lower() == \
-            ref.rsplit(".", 1)[-1].lower()
+        same = entry["ref"].lower() == ref.lower() or (
+            by_method and entry["ref"].rsplit(".", 1)[-1].lower() == ref.rsplit(".", 1)[-1].lower())
         if entry.get("server") == server and same and int(entry.get("ok", 0)) >= PROMOTE_AFTER:
             return entry
     return None

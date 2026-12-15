@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_ml_tests
-# DESCRIPTION: Tests de la clasificación LiDAR por ML (auto-entrenada, modelo guardado
-#   y supervisado) y del área de vista previa (staging: guardar sin sobrescribir,
-#   descartar) con una nube sintética (suelo en pendiente + edificio + árboles + ruido).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de classify.ml, classify.zones y tools.lidar_stage"}
-# DEPENDENCIES: [pytest, laspy, numpy, scipy, scikit-learn]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de la clasificación LiDAR por ML (auto-entrenada, modelo guardado y supervisado) y del área de vista
+previa (staging: guardar sin sobrescribir, descartar) con una nube sintética (suelo en pendiente + edificio +
+árboles + ruido)."""
 
 from __future__ import annotations
 
@@ -32,10 +25,10 @@ from atlasgeo_ai.builtin_mcps.lidar.classify.ml.train import train_model  # noqa
 from atlasgeo_ai.builtin_mcps.lidar.classify.zones import classify_zones  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.core.deps import _PDAL_EXE  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.core.progress import Cancelled  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.points.info import _has_class_sample, _las_preview_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.points.info import has_class_sample, las_preview_impl  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.raster.clean import clean_object_traces  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.raster.dem import _generate_dem_impl  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import _generate_dem_tiled_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.raster.dem import generate_dem_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import generate_dem_tiled_impl  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.tests.support import patch_lidar  # noqa: E402
 from atlasgeo_ai.tools import lidar_stage  # noqa: E402
 
@@ -144,17 +137,24 @@ def test_supervised_training_from_classified_cloud(tmp_path):
 
 
 def test_staging_commit_never_overwrites_and_discard_returns_source(tmp_path):
+    from atlasgeo_ai.core.config_store import AtlasConfig
+
     src = tmp_path / "ws" / "nube.las"
     src.parent.mkdir()
     _make_las(src)
+    AtlasConfig().register_workspace("ws_ml", path=str(src.parent), slug="ws_ml", counts={})
+    (src.parent / "nube_ml.las").write_bytes(b"guardado antes")                   # lo que ya estaba no se pisa
     out = lidar_stage.stage_path(str(src), "_ml")
     assert lidar_stage.is_staged(out) and not lidar_stage.is_staged(src)
     assert "error" not in classify_ml(str(src), out)
-    first = lidar_stage.commit(out)
-    second = lidar_stage.commit(out)
-    assert Path(first).parent == src.parent and first != second and Path(second).is_file()
-    assert lidar_stage.source_of(out) == str(src)
-    assert lidar_stage.discard(out) == str(src) and not Path(out).exists()
+    saved = lidar_stage.commit(out)                                             # se mueve junto al original
+    assert Path(saved).parent == src.parent and Path(saved).name == "nube_ml_2.las" and not Path(out).exists()
+    assert (src.parent / "nube_ml.las").read_bytes() == b"guardado antes"
+    assert not (src.parent / lidar_stage.PREVIEW_DIRNAME).exists()              # sin vistas previas: carpeta fuera
+    otra = lidar_stage.stage_path(str(src), "_ml")
+    assert "error" not in classify_ml(str(src), otra)
+    assert lidar_stage.source_of(otra) == str(src)
+    assert lidar_stage.discard(otra) == str(src) and not Path(otra).exists()
     with pytest.raises(ValueError):
         lidar_stage.discard(str(src))                    # nunca borra una nube del workspace
 
@@ -165,7 +165,7 @@ def test_web_flow_classify_preview_then_save_download_discard(tmp_path):
 
     from fastapi.testclient import TestClient
 
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.views.webui import server
 
     ws = tmp_path / "ws"
@@ -176,7 +176,8 @@ def test_web_flow_classify_preview_then_save_download_discard(tmp_path):
     with TestClient(server.app) as client:      # `with`: un solo event loop, si no el Job muere al cerrar cada request
 
         staged = client.post("/api/lidar/stage-path", json={"path": str(src), "suffix": "_ml"}).json()["path"]
-        job = client.post("/api/action", json={"kind": "lidar-classify-ml", "path": str(src), "stage": "1"}).json()["job_id"]
+        job = client.post("/api/action", json={"kind": "lidar-classify-ml", "path": str(src), "stage": "1",
+                                               "output_path": staged}).json()["job_id"]
         for _ in range(240):
             snap = client.get(f"/api/jobs/{job}").json()
             if snap["status"] != "running":
@@ -190,7 +191,10 @@ def test_web_flow_classify_preview_then_save_download_discard(tmp_path):
         assert client.get("/api/lidar/download", params={"path": str(tmp_path / "x.las")}).status_code == 404
         saved = client.post("/api/lidar/commit", json={"path": staged}).json()
         assert Path(saved["path"]).parent == ws and Path(saved["path"]).name == "nube_ml.las"
-        assert client.post("/api/lidar/discard", json={"path": staged}).json()["source"] == str(src)
+        assert not Path(staged).exists()                            # Guardar lo movio (no duplica los GB)
+        otra = client.post("/api/lidar/stage-path", json={"path": str(src), "suffix": "_ml"}).json()["path"]
+        Path(otra).write_bytes(Path(saved["path"]).read_bytes())
+        assert client.post("/api/lidar/discard", json={"path": otra}).json()["source"] == str(src)
         assert client.post("/api/lidar/discard", json={"path": str(src)}).status_code == 403   # el original no se descarta
 
 
@@ -235,7 +239,7 @@ def test_zone_stop_keeps_finished_zones(tmp_path):
 
 def test_preview_streams_and_counts_all_points(tmp_path):
     truth = _make_las(tmp_path / "a.las")
-    rep = _las_preview_impl(str(tmp_path / "a.las"), 3000)
+    rep = las_preview_impl(str(tmp_path / "a.las"), 3000)
     assert rep["sampled"] and 2500 < rep["sample_size"] <= 3000 and rep["total_points"] == len(truth)
     assert sum(rep["classification_counts"].values()) == len(truth)
     assert 0 <= min(p[0] for p in rep["points"]) and max(p[0] for p in rep["points"]) <= 1
@@ -247,7 +251,7 @@ def test_web_zones_job_can_be_stopped(tmp_path):
 
     from fastapi.testclient import TestClient
 
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.views.webui import server
 
     ws = tmp_path / "ws"
@@ -361,7 +365,7 @@ def test_cancelar_pdal_con_un_archivo_aun_retenido_da_la_cancelacion(tmp_path, m
 
     def matar_y_retener(proc):
         matar(proc)
-        retenidos.append(open(Path(proc.args[2]).parent / "err.txt", encoding="utf-8"))  # noqa: SIM115
+        retenidos.append(open(Path(proc.args[2]).parent / "err.txt", encoding="utf-8"))
 
     monkeypatch.setattr(pdal_cli, "_kill_tree", matar_y_retener)
     t0 = time.time()
@@ -392,8 +396,8 @@ def test_tiled_dsm_equals_whole_cloud_and_tiled_dtm_is_close(tmp_path):
 
     src = tmp_path / "g.las"
     _ground_cloud(src)
-    whole = _generate_dem_impl(str(src), str(tmp_path / "w_dsm.tif"), 1.0, "dsm", None)
-    tiled = _generate_dem_tiled_impl(str(src), str(tmp_path / "t_dsm.tif"), 1.0, "dsm", None, 60.0)
+    whole = generate_dem_impl(str(src), str(tmp_path / "w_dsm.tif"), 1.0, "dsm", None)
+    tiled = generate_dem_tiled_impl(str(src), str(tmp_path / "t_dsm.tif"), 1.0, "dsm", None, 60.0)
     assert "error" not in whole and "error" not in tiled, (whole, tiled)
     assert tiled["tiles"] > 1 and tiled["tiles_with_data"] > 1
     with rasterio.open(whole["output_path"]) as a, rasterio.open(tiled["output_path"]) as b:
@@ -401,8 +405,8 @@ def test_tiled_dsm_equals_whole_cloud_and_tiled_dtm_is_close(tmp_path):
         assert np.array_equal(a.read(1), b.read(1))
     if _PDAL_EXE is None:
         return
-    w2 = _generate_dem_impl(str(src), str(tmp_path / "w_dtm.tif"), 1.0, "dtm", [2], method="tin")
-    t2 = _generate_dem_tiled_impl(str(src), str(tmp_path / "t_dtm.tif"), 1.0, "dtm", [2], 60.0)
+    w2 = generate_dem_impl(str(src), str(tmp_path / "w_dtm.tif"), 1.0, "dtm", [2], method="tin")
+    t2 = generate_dem_tiled_impl(str(src), str(tmp_path / "t_dtm.tif"), 1.0, "dtm", [2], 60.0)
     assert "error" not in w2 and "error" not in t2, (w2, t2)
     with rasterio.open(w2["output_path"]) as a, rasterio.open(t2["output_path"]) as b:
         A, B = a.read(1, masked=True), b.read(1, masked=True)
@@ -542,12 +546,12 @@ def test_class_probe_fails_fast_on_unclassified_cloud(tmp_path):
     L = laspy.read(str(raw))
     L.classification = np.zeros(len(L.points), dtype=np.uint8)
     L.write(str(raw))
-    assert _has_class_sample(str(raw), [2]) is False
+    assert has_class_sample(str(raw), [2]) is False
     # suelo solo en una parte pequeña del archivo: el muestreo repartido igual lo encuentra
     L.classification = np.where(np.arange(len(L.points)) % 40 == 0, 2, 0).astype(np.uint8)
     L.write(str(tmp_path / "parcial.las"))
-    assert _has_class_sample(str(tmp_path / "parcial.las"), [2]) is True
-    assert _has_class_sample(str(tmp_path / "no_existe.las"), [2]) is None
+    assert has_class_sample(str(tmp_path / "parcial.las"), [2]) is True
+    assert has_class_sample(str(tmp_path / "no_existe.las"), [2]) is None
 
 
 def test_tools_ml_del_servidor_llaman_al_clasificador(monkeypatch):

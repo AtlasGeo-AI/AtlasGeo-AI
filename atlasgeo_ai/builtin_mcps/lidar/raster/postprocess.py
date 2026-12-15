@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_raster_postprocess
-# DESCRIPTION: Retoques del MDT por malla: conteo de puntos por celda, huellas de objetos y relleno de huecos.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Retoques del MDT por malla: conteo de puntos por celda, huellas de objetos y relleno de huecos."""
 
 from __future__ import annotations

@@ -1,16 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: colab_mcp_server
-# DESCRIPTION: Servidor MCP de Google Colab. El LLM ejecuta Python en la maquina de Colab del usuario (cuenta
-#   gratuita, API publica oficial): analisis espacial, estadistica, entrenamiento de modelos y Earth Engine en
-#   Python, sin gastar la maquina del usuario. Comparte la maquina y el kernel con la pestaña Colab de la WebUI: lo
-#   que ejecuta el LLM aparece ahi con sus graficos, tablas y mapas. Al LLM solo vuelve texto y rutas.
-#   Apaga la maquina tras `idle_minutes` sin actividad.
-# INPUTS: {"code": "Python", "accelerator": "CPU (el LLM) | T4 | V5E1 si el usuario lo permite", "path": "archivo del workspace"}
-# OUTPUTS: {"dict": "estado, salida de la ejecucion o archivo transferido"}
-# DEPENDENCIES: [google-colab-cli]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""MCP de Colab: solo registra las tools; la logica vive en `engine/`."""
+"""MCP de Colab: solo registra las tools; la logica vive en `engine/`.
+
+Servidor MCP de Google Colab. El LLM ejecuta Python en la maquina de Colab del usuario (cuenta gratuita, API
+publica oficial): analisis espacial, estadistica, entrenamiento de modelos y Earth Engine en Python, sin
+gastar la maquina del usuario. Comparte la maquina y el kernel con la pestaña Colab de la WebUI: lo que
+ejecuta el LLM aparece ahi con sus graficos, tablas y mapas. Al LLM solo vuelve texto y rutas. Apaga la
+maquina tras `idle_minutes` sin actividad.
+"""
 
 from __future__ import annotations
 
@@ -24,8 +19,8 @@ from typing import Any, Callable
 from atlasgeo_ai.builtin_mcps.colab.engine import auth, drive, geo, outputs, report, runtimes, scripts, session, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
 from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
-from atlasgeo_ai.gateway.pathguard import within_workspace, workspace_roots
 from atlasgeo_ai.paths import biblioteca_dir
+from atlasgeo_ai.workspaces.pathguard import within_workspace, workspace_roots
 
 log = logging.getLogger(__name__)
 
@@ -118,17 +113,12 @@ async def colab_upload(path: str, remote: str = "") -> dict[str, Any]:
     return await _call(_upload, path, remote)
 
 
-def _download(remote: str, workspace: str) -> dict[str, Any]:
-    root = settings.workspace_root(workspace_roots(), workspace)
-    return session.shared().contents().download(remote, settings.download_dest(root, remote))
-
-
 @mcp.tool()
 async def colab_download(remote: str, workspace: str = "") -> dict[str, Any]:
     """Baja un producto de la carpeta de trabajo de Colab a `<workspace>/outputs/colab/` (nunca sobrescribe: si el
     nombre existe agrega _2, _3...). Para carpetas, comprimelas antes en Colab (shutil.make_archive); un archivo
     demasiado grande se guarda en Drive desde Colab (el error lo indica)."""
-    return await _call(_download, remote, workspace)
+    return await _call(session.shared().download_to_workspace, remote, workspace_roots(), workspace)
 
 
 @mcp.tool()

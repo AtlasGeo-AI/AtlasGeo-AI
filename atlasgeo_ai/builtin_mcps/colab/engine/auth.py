@@ -1,15 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: colab_auth
-# DESCRIPTION: Sesion de Google para Colab. Inicia sesion con el cliente OAuth del paquete oficial google-colab-cli
-#   (el cliente de Earth Engine no admite el scope `colaboratory`), guarda el token en el almacen de credenciales
-#   del sistema (keyring) y arma la sesion HTTP con el proyecto de cuota (por defecto, el de Earth Engine).
-#   Tambien habilita la API de Colab en ese proyecto cuando el usuario lo pide.
-# INPUTS: {"force": "bool (cambiar de cuenta)", "services": "APIs a habilitar"}
-# OUTPUTS: {"status": "dict logged_in/account/project/next_step", "session": "AuthorizedSession"}
-# DEPENDENCIES: [google-colab-cli, google-auth, google-auth-oauthlib, keyring]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Inicio de sesion, credenciales y proyecto de cuota de Colab."""
+"""Inicio de sesion, credenciales y proyecto de cuota de Colab.
+
+Sesion de Google para Colab. Inicia sesion con el cliente OAuth del paquete oficial google-colab-cli (el
+cliente de Earth Engine no admite el scope `colaboratory`), guarda el token en el almacen de credenciales del
+sistema (keyring) y arma la sesion HTTP con el proyecto de cuota (por defecto, el de Earth Engine). Tambien
+habilita la API de Colab en ese proyecto cuando el usuario lo pide.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +19,7 @@ from typing import Any, Callable
 
 from atlasgeo_ai.builtin_mcps.colab.engine import settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import LOGIN_HINT, ColabError, raise_for_google
-from atlasgeo_ai.paths import logs_dir
+from atlasgeo_ai.paths import colab_login_log_path
 from atlasgeo_ai.tools import gee_auth
 
 log = logging.getLogger(__name__)
@@ -67,7 +62,7 @@ def load_credentials() -> Any | None:
 
     try:
         raw = _keyring().get_password(KEYRING_SERVICE, KEYRING_USER)
-    except Exception as exc:  # noqa: BLE001 - almacen del sistema no disponible: se explica
+    except Exception as exc:  # almacen del sistema no disponible: se explica
         raise ColabError(f"No se pudo leer el almacen de credenciales del sistema: {exc}") from exc
     if not raw:
         return None
@@ -81,7 +76,7 @@ def load_credentials() -> Any | None:
 def save_credentials(creds: Any) -> None:
     try:
         _keyring().set_password(KEYRING_SERVICE, KEYRING_USER, creds.to_json())
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise ColabError(f"No se pudo guardar el token en el almacen de credenciales del sistema: {exc}") from exc
 
 
@@ -150,7 +145,7 @@ def login(*, force: bool = False, popen: Callable[..., Any] | None = None) -> di
     popen = popen or subprocess.Popen
     if not force and _has_token():
         return {"status": "ok", "already_logged_in": True, **status()}
-    log_file = logs_dir() / "colab_login.log"
+    log_file = colab_login_log_path()
     log_file.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(log_file, "w", encoding="utf-8") as out:

@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: layer_extract
-# DESCRIPTION: Extrae un SUBCONJUNTO de una tabla de una base espacial registrada (SpatiaLite/GeoPackage local o
-#   PostGIS/Supabase remota) a un GeoPackage del workspace: filtro por atributo (WHERE) y/o espacial (las entidades
-#   que intersectan otra capa, p. ej. un AOI), reproyectado al UTM del workspace. La base es de solo lectura.
-#   Lo usan la tool del gateway `db_extract_layer`, la CLI (`spatialite extract` / `postgis extract`) y las entradas
-#   de receta de tipo capa.
-# INPUTS: {"source": "spatial_db|postgis", "name": "str base registrada", "table": "str", "where": "str",
-#          "intersects": "str ruta de una capa", "workspace": "dict {name, path, epsg}"}
-# OUTPUTS: {"path": "str GeoPackage en el workspace", "features": "int", "epsg": "int"}
-# DEPENDENCIES: [pyogrio, geopandas, shapely, gateway.spatial, gateway.postgis]
-# EPSG_TARGET: UTM del workspace (si lo tiene)
-# ==============================================================================
+"""Extrae un SUBCONJUNTO de una tabla de una base espacial registrada (SpatiaLite/GeoPackage local o
+PostGIS/Supabase remota) a un GeoPackage del workspace: filtro por atributo (WHERE) y/o espacial (las
+entidades que intersectan otra capa, p. ej. un AOI), reproyectado al UTM del workspace. La base es de solo
+lectura. Lo usan la tool del gateway `db_extract_layer`, la CLI (`spatialite extract` / `postgis extract`) y
+las entradas de receta de tipo capa."""
 
 from __future__ import annotations
 
@@ -86,12 +78,12 @@ def _read_path(path: str, table: str | None, where: str | None, mask: Any, limit
                 info = pyogrio.read_info(path, layer=table)
                 bbox = tuple(mask.to_crs(info["crs"]).total_bounds) if info.get("crs") else None
             return pyogrio.read_dataframe(path, layer=table, where=where, bbox=bbox, max_features=limit)
-    except Exception as exc:  # noqa: BLE001 - tabla o filtro invalido
+    except Exception as exc:  # tabla o filtro invalido
         raise ExtractError(f"no se pudo leer '{table or Path(path).name}' de '{label}': {exc}") from exc
 
 
 def _read_spatial_db(name: str, table: str, where: str | None, mask: Any, limit: int | None = None) -> Any:
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
 
     try:
         db_path = spatial.resolve_db_path(name)
@@ -107,7 +99,7 @@ async def _read_postgis(conn: str, schema: str, table: str, where: str | None, m
     from shapely import wkb
 
     from atlasgeo_ai.executor.sql_guard import validate_read
-    from atlasgeo_ai.gateway import postgis
+    from atlasgeo_ai.databases import postgis
 
     layers = await postgis.list_layers(conn, schema)
     layer = next((r for r in layers if r["table"] == table), None)
@@ -134,9 +126,12 @@ async def _read_postgis(conn: str, schema: str, table: str, where: str | None, m
     return gpd.GeoDataFrame(pd.DataFrame(attrs), geometry=geoms, crs=f"EPSG:{srid}" if srid else None)
 
 
-def _write(gdf: Any, dst: Path, epsg: int | None, origin: str, where: str | None) -> dict[str, Any]:
+def _write(gdf: Any, dst: Path, epsg: int | None, origin: str, where: str | None, replace: bool) -> dict[str, Any]:
     if gdf.empty:
         raise ExtractError(f"El filtro no devolvio ninguna entidad en {origin}" + (f" ({where})." if where else "."))
+    if dst.exists() and not replace:
+        raise ExtractError(f"{dst.name} ya existe en {dst.parent}: confirma con el usuario y repite con replace=true "
+                           "para reemplazarlo, o elige otro nombre de salida.")
     if epsg and gdf.crs is not None and gdf.crs.to_epsg() != epsg:
         gdf = gdf.to_crs(epsg=epsg)
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -185,8 +180,12 @@ async def preview(source: str, name: str, table: str, *, schema: str = "public",
 
 
 async def extract(source: str, name: str, table: str, workspace: dict[str, Any], *, schema: str = "public",
-                  where: str = "", intersects: str = "", output: str | Path = "") -> dict[str, Any]:
-    """Subconjunto de `table` -> GeoPackage. `output` vacio = `<workspace>/outputs/<tabla>.gpkg`."""
+                  where: str = "", intersects: str = "", output: str | Path = "",
+                  replace: bool = False) -> dict[str, Any]:
+    """Subconjunto de `table` -> GeoPackage. `output` vacio = `<workspace>/outputs/<tabla>.gpkg`.
+
+    Un GeoPackage que ya existe solo se reemplaza con `replace=True` (el usuario lo confirma): una segunda extraccion
+    con otro filtro no debe borrar en silencio la anterior."""
     if source not in SOURCES:
         raise ExtractError(f"origen desconocido '{source}' (usa {' o '.join(SOURCES)}).")
     if not str(name or "").strip() or not str(table or "").strip():
@@ -204,7 +203,7 @@ async def extract(source: str, name: str, table: str, workspace: dict[str, Any],
         gdf = await _read_postgis(name, schema or "public", table, clause, mask)
         origin = f"{name}:{schema or 'public'}.{table}"
     gdf = await asyncio.to_thread(_apply_mask, gdf, mask)
-    res = await asyncio.to_thread(_write, gdf, dst, epsg, origin, clause)
+    res = await asyncio.to_thread(_write, gdf, dst, epsg, origin, clause, replace)
     if intersects:
         res["intersects"] = str(intersects)
     return {**res, "table": table, "workspace": workspace.get("name")}

@@ -1,30 +1,23 @@
-# ==============================================================================
-# SCRIPT_ID: cli_projects
-# DESCRIPTION: Proyectos de AtlasGeo AI = workspaces registrados. Cuando el usuario
-#   registra un workspace, AtlasGeo guarda DENTRO de la carpeta del proyecto:
-#     - .atlasgeo/catalog.json : catálogo (rastreo portable, viaja con el proyecto).
-#     - .atlasgeo/ATLASGEO.md     : mapa legible de los archivos (por categoría).
-#   El registro maestro es ÚNICO: ~/.atlasgeo/workspace/workspaces.json
-#   (config_store). NO se genera projects.json (duplicado) ni atlasgeo.json:
-#   no se duplica estado. Disponible en la vista CLI (atlasgeo project
-#   list/resume) y en la WebUI (pestaña Proyectos). Sin LLM.
-# INPUTS: {"name": "str nombre del proyecto", "path": "str ruta absoluta"}
-# OUTPUTS: {"dict": "ficha del proyecto registrado/consultado"}
-# DEPENDENCIES: [pathlib, json, tools.config_store]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Proyectos de AtlasGeo AI = workspaces registrados. Cuando el usuario registra un workspace, AtlasGeo guarda
+DENTRO de la carpeta del proyecto: - .atlasgeo/catalog.json : catálogo (rastreo portable, viaja con el
+proyecto). - .atlasgeo/ATLASGEO.md : mapa legible de los archivos (por categoría). El registro maestro es
+ÚNICO: ~/.atlasgeo/workspace/workspaces.json (config_store). NO se genera projects.json (duplicado) ni
+atlasgeo.json: no se duplica estado. Disponible en la vista CLI (atlasgeo project list/resume) y en la WebUI
+(pestaña Proyectos). Sin LLM."""
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import WORKSPACE_META_DIR_NAME, human_size, workspace_meta_dir
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
+from atlasgeo_ai.paths import human_size, workspace_meta_dir
 
-ATLASGEO_DIR = WORKSPACE_META_DIR_NAME
+log = logging.getLogger(__name__)
+
 ATLASGEO_MD = "ATLASGEO.md"
 # Legacy: atlasgeo.json se generaba antes como metadatos duplicados. Ya no se
 # crea; si quedó de una versión anterior se elimina al registrar/rescanear.
@@ -68,13 +61,13 @@ def render_atlasgeo_md(name: str, path: str, catalog: dict[str, list[dict[str, A
         f"- **AtlasGeo:** `{atlasgeo_directory(path)}`",
     ]
     try:
-        from atlasgeo_ai.gateway.workspace import read_workspace_meta
+        from atlasgeo_ai.workspaces.workspace import read_workspace_meta
 
         wm = read_workspace_meta(path)
         if wm.get("utm_zone"):
             lines.append(f"- **Zona UTM de trabajo:** `{wm['utm_zone']}` (EPSG:{wm.get('epsg')}) — usa este CRS para áreas y distancias")
-    except Exception:  # noqa: BLE001 - dato opcional
-        pass
+    except Exception:
+        log.debug("dato opcional", exc_info=True)
     lines.append("")
     total = 0
     for cat, files in catalog.items():

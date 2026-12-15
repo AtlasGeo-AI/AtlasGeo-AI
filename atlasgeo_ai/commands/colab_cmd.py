@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: commands_colab_cmd
-# DESCRIPTION: Comandos `atlasgeo colab ...`: sesion de Google, proyecto de cuota y ajustes, maquina (conectar,
-#   detener, interrumpir, reiniciar), ejecutar un archivo .py o .ipynb, historial, archivos de la maquina y cuadernos.
-#   Usan la misma sesion que la pestaña Colab y el LLM: lo que se ejecuta aqui tambien se ve en la WebUI.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "estado, salida de la ejecucion o archivo transferido"}
-# DEPENDENCIES: [atlasgeo_ai.builtin_mcps.colab.engine]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos `atlasgeo colab ...`: sesion de Google, proyecto de cuota y ajustes, maquina (conectar, detener,
+interrumpir, reiniciar), ejecutar un archivo .py o .ipynb, historial, archivos de la maquina y cuadernos. Usan
+la misma sesion que la pestaña Colab y el LLM: lo que se ejecuta aqui tambien se ve en la WebUI."""
 
 from __future__ import annotations
 
@@ -20,7 +13,7 @@ from typing import Any, Callable
 from atlasgeo_ai.builtin_mcps.colab.engine import auth, drive, geo, notebook, report, runtimes, scripts, session, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
 from atlasgeo_ai.gateway import gis_open
-from atlasgeo_ai.gateway.pathguard import workspace_roots
+from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
 NOTEBOOK_CELL_SEPARATOR = "\n\n"
 
@@ -182,8 +175,7 @@ def cmd_upload(args) -> None:
 
 @_guard
 def cmd_download(args) -> None:
-    root = settings.workspace_root(workspace_roots(), args.workspace)
-    res = session.shared().contents().download(args.remoto, settings.download_dest(root, args.remoto))
+    res = session.shared().download_to_workspace(args.remoto, workspace_roots(), args.workspace)
     print(f"Guardado en {res['path']}")
 
 

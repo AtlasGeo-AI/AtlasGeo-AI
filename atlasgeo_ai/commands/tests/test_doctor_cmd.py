@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: commands_doctor_tests
-# DESCRIPTION: Tests de las comprobaciones de `atlasgeo doctor` (sin producto GIS real).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "forma de los checks y tolerancia a fallos"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de las comprobaciones de `atlasgeo doctor` (sin producto GIS real)."""
 
 from __future__ import annotations
 
@@ -33,7 +26,7 @@ def test_una_comprobacion_rota_no_tumba_el_diagnostico(monkeypatch):
 
 def test_qgis_ausente_es_aviso_no_error(monkeypatch):
     monkeypatch.setattr(doctor_cmd.shutil, "which", lambda *_: None)
-    monkeypatch.setattr(doctor_cmd.glob, "glob", lambda *_: [])
+    monkeypatch.setattr(doctor_cmd.osgeo_install, "find_executable", lambda *_: None)
     (level, label, _), = doctor_cmd.check_qgis()
     assert (level, label) == ("warn", "QGIS")
 

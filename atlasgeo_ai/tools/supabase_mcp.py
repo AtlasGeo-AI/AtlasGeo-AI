@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: tools_supabase_mcp
-# DESCRIPTION: Logica del puente "MCP de Supabase a traves de AtlasGeo": construye la URL del servidor alojado de
-#   Supabase (https://mcp.supabase.com/mcp) con el alcance que decide ATLASGEO (project_ref obligatorio,
-#   read_only salvo que el usuario habilite escritura, grupos de tools acotados), filtra y renombra las tools
-#   (prefijo `supabase_` para no chocar con las del MCP PostGIS), y reenvia las llamadas con el token en una
-#   cabecera. Solo configuracion (URL + token): sin Node ni npx. El token nunca sale en un resultado.
-# INPUTS: {"settings": "Settings", "tool": "str", "arguments": "dict"}
-# OUTPUTS: {"tools": "list[Tool]", "content": "list[TextContent]"}
-# DEPENDENCIES: [mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Logica del puente "MCP de Supabase a traves de AtlasGeo": construye la URL del servidor alojado de Supabase
+(https://mcp.supabase.com/mcp) con el alcance que decide ATLASGEO (project_ref obligatorio, read_only salvo
+que el usuario habilite escritura, grupos de tools acotados), filtra y renombra las tools (prefijo `supabase_`
+para no chocar con las del MCP PostGIS), y reenvia las llamadas con el token en una cabecera. Solo
+configuracion (URL + token): sin Node ni npx. El token nunca sale en un resultado."""
 
 from __future__ import annotations
 

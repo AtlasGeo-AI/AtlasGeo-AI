@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_check_first_tests
-# DESCRIPTION: El protocolo Check-First se APLICA por codigo: programar (run_qgis_code,
-#   run_idl_code, validate_script) se rechaza hasta consultar lo existente.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "bloqueo, ventana, descripcion, desactivacion"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""El protocolo Check-First se APLICA por codigo: programar (run_qgis_code, run_idl_code, validate_script) se
+rechaza hasta consultar lo existente."""
 
 from __future__ import annotations
 

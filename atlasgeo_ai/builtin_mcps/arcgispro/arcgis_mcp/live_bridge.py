@@ -14,10 +14,12 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.builtin_mcps.arcgispro.bridge_setup import BRIDGE_VERSION, version_tuple
 from atlasgeo_ai.paths import bridge_dir as profile_bridge_dir
 
 HEARTBEAT_MAX_AGE_S = 8.0
 RESULT_MAX_AGE_S = 3600.0      # results/ de peticiones que nadie recogio (timeout) se purgan pasado este tiempo
+CODE_MAX_AGE_S = 24 * 3600.0   # code/: scripts de run_arcpy_code y resultados que Pro escribio despues del timeout
 EXPIRY_MARGIN_S = 5.0          # holgura sobre la espera de Python antes de que el add-in descarte la peticion
 ADDIN_WATCHDOG_MARGIN_S = 30.0  # el watchdog del add-in es SIEMPRE mayor que la espera de Python
 
@@ -26,23 +28,15 @@ def bridge_dir() -> Path:
     return profile_bridge_dir("arcgis")
 
 
-def _version_tuple(raw: Any) -> tuple[int, ...]:
-    return tuple(int(p) for p in str(raw or "").split(".") if p.isdigit())
-
-
 def expected_bridge_version() -> str:
-    """Version minima esperada del add-in: ``bridge_version`` de addin/variants.json (fuente unica con build.py y arcgis_cmd)."""
-    try:
-        data = json.loads((Path(__file__).resolve().parents[1] / "addin" / "variants.json").read_text(encoding="utf-8"))
-        return str(data.get("bridge_version") or "")
-    except (OSError, ValueError):
-        return ""
+    """Version minima esperada del add-in: ``bridge_version`` de addin/variants.json, leida por bridge_setup."""
+    return BRIDGE_VERSION
 
 
 def is_outdated(reported: Any, expected: str | None = None) -> bool:
     """True si el add-in reporta una version menor que la esperada (o ninguna: era anterior al campo)."""
-    want = _version_tuple(expected if expected is not None else expected_bridge_version())
-    return bool(want) and _version_tuple(reported) < want
+    want = version_tuple(expected if expected is not None else expected_bridge_version())
+    return bool(want) and version_tuple(reported) < want
 
 
 def sessions() -> list[dict[str, Any]]:
@@ -96,13 +90,16 @@ def heartbeat(pid: int | None = None) -> dict[str, Any] | None:
 
 
 def purge_results(max_age: float = RESULT_MAX_AGE_S) -> int:
-    """Borra results/ (y .tmp huerfanos de queue/) mas antiguos que `max_age`. Devuelve cuantos borro."""
+    """Borra results/ (y .tmp huerfanos de queue/) mas antiguos que `max_age`, y lo de code/ con mas de un dia (el
+    add-in no lo limpia). Devuelve cuantos borro."""
     removed = 0
-    cutoff = time.time() - max_age
-    for folder, pattern in ((bridge_dir() / "results", "*.json"), (bridge_dir() / "queue", "*.tmp")):
+    now = time.time()
+    for folder, pattern, age in ((bridge_dir() / "results", "*.json", max_age), (bridge_dir() / "queue", "*.tmp", max_age),
+                                 (bridge_dir() / "code", "*", max(max_age, CODE_MAX_AGE_S))):
+        cutoff = now - age
         for f in folder.glob(pattern):
             try:
-                if f.stat().st_mtime < cutoff:
+                if f.is_file() and f.stat().st_mtime < cutoff:
                     f.unlink()
                     removed += 1
             except OSError:

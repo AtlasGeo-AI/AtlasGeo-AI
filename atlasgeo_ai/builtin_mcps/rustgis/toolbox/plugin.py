@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: rustgis_toolbox_plugin
-# DESCRIPTION: El plugin "AtlasGeo-AI" de RustGIS: genera su main.py (lanzador con el Python de AtlasGeo) y su
-#   plugin.json a partir de las tools de ~/.atlasgeo/tools/rustgis/, lo instala una vez en RustGIS
-#   (`rustgis-cli plugins install <carpeta>`, que lo deja cargado desde esa carpeta) e informa su estado.
-#   rustgis-cli relee el plugin.json en cada ejecucion; la app lo carga al arrancar (una tool NUEVA aparece en su
-#   caja tras reiniciar RustGIS).
-# INPUTS: {"folder": "Path carpeta del plugin (por defecto tools_dir('rustgis'))"}
-# OUTPUTS: {"manifest": "dict plugin.json", "install": "dict resultado de rustgis-cli"}
-# DEPENDENCIES: [rustgis-cli]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""El plugin "AtlasGeo-AI" de RustGIS: genera su main.py (lanzador con el Python de AtlasGeo) y su plugin.json a
+partir de las tools de ~/.atlasgeo/tools/rustgis/, lo instala una vez en RustGIS (`rustgis-cli plugins install
+<carpeta>`, que lo deja cargado desde esa carpeta) e informa su estado. rustgis-cli relee el plugin.json en
+cada ejecucion; la app lo carga al arrancar (una tool NUEVA aparece en su caja tras reiniciar RustGIS)."""
 
 from __future__ import annotations
 
@@ -20,9 +12,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.builtin_mcps.rustgis.cli import cli_path
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import tools as toolbox
 from atlasgeo_ai.paths import tools_dir
-from atlasgeo_ai.tools.config_store import atomic_write_text
+from atlasgeo_ai.core.config_store import atomic_write_text
 
 SERVER = "rustgis"
 PLUGIN_ID = "atlasgeoai"
@@ -114,8 +107,6 @@ def write_plugin_isolated(folder: Path, timeout: float = CLI_TIMEOUT_S) -> dict[
 def cli_process(args: list[str], timeout: float = CLI_TIMEOUT_S, cwd: Path | None = None,
                 env: dict[str, str] | None = None) -> subprocess.CompletedProcess | str:
     """Ejecuta rustgis-cli; devuelve el proceso terminado o el motivo por el que no se pudo ejecutar."""
-    from atlasgeo_ai.builtin_mcps.rustgis.server import cli_path
-
     exe = cli_path()
     if not exe:
         return "No se encontro rustgis-cli: instala RustGIS o ejecuta `atlasgeo install rustgis`."

@@ -1,20 +1,14 @@
-# ==============================================================================
-# SCRIPT_ID: vigilante
-# DESCRIPTION: Modo vigilante: script ligero (sin LLM, cero tokens) que sigue un job largo leyendo su
-#   progress.json. Las fases terminadas solo se anotan; ante un ERROR, un job ATASCADO (sin avance), una
-#   cancelacion o el FIN, deja el evento, avisa con una notificacion de Windows y TERMINA: al terminar, el cliente
-#   LLM que lo lanzo en segundo plano (p. ej. Claude Code) se reactiva para resolver o verificar. Eventos en
-#   `<workspace>/.atlasgeo/eventos.jsonl` (cola para sesiones cerradas u otros clientes).
-# INPUTS: {"job": "str job_id o carpeta del job", "intervalo": "int s", "atascado_min": "int min"}
-# OUTPUTS: {"stdout": "JSON del evento que lo desperto", "eventos.jsonl": "historial de eventos"}
-# DEPENDENCIES: [psutil, tools.automatizacion]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Modo vigilante: script ligero (sin LLM, cero tokens) que sigue un job largo leyendo su progress.json. Las
+fases terminadas solo se anotan; ante un ERROR, un job ATASCADO (sin avance), una cancelacion o el FIN, deja
+el evento, avisa con una notificacion de Windows y TERMINA: al terminar, el cliente LLM que lo lanzo en
+segundo plano (p. ej. Claude Code) se reactiva para resolver o verificar. Eventos en
+`<workspace>/.atlasgeo/eventos.jsonl` (cola para sesiones cerradas u otros clientes)."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -24,6 +18,8 @@ from typing import Any
 
 from atlasgeo_ai.paths import workspace_meta_dir
 from atlasgeo_ai.tools import workflow_args
+
+log = logging.getLogger(__name__)
 
 WAKE = {"done": "fin", "error": "error", "cancelled": "cancelado", "stopped": "detenido", "stalled": "atascado"}
 DEFAULT_INTERVAL_S = 15
@@ -44,8 +40,8 @@ def resolve_job(job: str) -> tuple[str, Path] | None:
 
 
 def events_path(job_dir: Path) -> Path:
-    from atlasgeo_ai.gateway.pathguard import workspace_containing, workspace_roots
     from atlasgeo_ai.paths import metashape_runtime_dir
+    from atlasgeo_ai.workspaces.pathguard import workspace_containing, workspace_roots
 
     ws = workspace_containing(job_dir)
     root = workspace_roots().get(ws) if ws else None
@@ -99,21 +95,29 @@ def _record_end(job_id: str) -> None:
         from atlasgeo_ai.builtin_mcps.metashape.session import jobs
 
         jobs.status(job_id)
-    except Exception:  # noqa: BLE001 - registrar es una ayuda: el evento se entrega igual
-        pass
+    except Exception:
+        log.debug("registrar es una ayuda: el evento se entrega igual", exc_info=True)
+
+
+# Script constante: el titulo y el texto llegan por variables de entorno y nunca se interpolan en el comando
+# (un error con `$(...)` o un backtick no debe ejecutarse en PowerShell).
+_NOTIFY_SCRIPT = (
+    "Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; "
+    "$n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; "
+    "$n.ShowBalloonTip(10000, $env:ATLASGEO_NOTIFY_TITLE, $env:ATLASGEO_NOTIFY_TEXT, 'Info'); "
+    "Start-Sleep -Seconds 8; $n.Dispose()"
+)
+NOTIFY_TEXT_MAX = 200
 
 
 def notify(title: str, text: str) -> None:
     """Notificacion de Windows (globo de la bandeja), sin modulos extra. Nunca falla."""
     if os.name != "nt":
         return
-    script = ("Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; "
-              "$n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; "
-              f"$n.ShowBalloonTip(10000, {json.dumps(title)}, {json.dumps(text[:200])}, 'Info'); "
-              "Start-Sleep -Seconds 8; $n.Dispose()")
+    env = {**os.environ, "ATLASGEO_NOTIFY_TITLE": title, "ATLASGEO_NOTIFY_TEXT": text[:NOTIFY_TEXT_MAX]}
     try:
-        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script],
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", _NOTIFY_SCRIPT],
+                         env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError:
         pass
 
@@ -163,7 +167,7 @@ def watch(job: str, interval: float = DEFAULT_INTERVAL_S, stall_min: float = DEF
 
 def pending(workspace: str, mark_seen: bool = True) -> list[dict[str, Any]]:
     """Eventos que requieren al LLM y aun no se atendieron (cola para sesiones cerradas u otros clientes)."""
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     root = workspace_roots().get(workspace)
     if root is None:
@@ -184,7 +188,7 @@ def pending(workspace: str, mark_seen: bool = True) -> list[dict[str, Any]]:
             ev["visto"] = mark_seen
         events.append(ev)
     if mark_seen and out:
-        from atlasgeo_ai.tools.config_store import atomic_write_text
+        from atlasgeo_ai.core.config_store import atomic_write_text
 
         atomic_write_text(path, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events))
     return out

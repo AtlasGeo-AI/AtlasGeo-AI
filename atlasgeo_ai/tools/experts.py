@@ -1,16 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_experts
-# DESCRIPTION: Subagentes EXPERTOS por software y area. Cada experto = perfil
-#   {MCPs que ve, skills de dominio, etiquetas del cerebro, recursos de sesion
-#   unica, rol}. AtlasGeo GENERA los agentes para el cliente LLM (Claude Code:
-#   .claude/agents/atlasgeo-*.md con herramientas restringidas; otros clientes:
-#   prompt markdown) y expone estado (libre/ocupado por licencia) y uso por
-#   experto. El gateway no ejecuta LLM: el experto corre en el cliente.
-# INPUTS: {"client": "claude|generic", "scope": "project|user", "only": "list[str]"}
-# OUTPUTS: {"files": "list[Path]", "status": "list[dict]", "usage": "list[dict]"}
-# DEPENDENCIES: [stdlib, atlasgeo_ai.tools.skill_kb]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Subagentes EXPERTOS por software y area. Cada experto = perfil {MCPs que ve, skills de dominio, etiquetas del
+cerebro, recursos de sesion unica, rol}. AtlasGeo GENERA los agentes para el cliente LLM (Claude Code:
+.claude/agents/atlasgeo-*.md con herramientas restringidas; otros clientes: prompt markdown) y expone estado
+(libre/ocupado por licencia) y uso por experto. El gateway no ejecuta LLM: el experto corre en el cliente."""
 
 from __future__ import annotations
 
@@ -52,12 +43,11 @@ MCP_SERVERS: dict[str, str] = {
     "lidar": "lidar/server.py",
     "envi": "envi/server.py",
     "remote_sensing": "remote_sensing/server.py",
-    "odm": "odm/server.py",
     "gee": "gee/server.py",
     "colab": "colab/server.py",
     "metashape": "metashape/server.py",
-    "qgis": "qgis/src/mcp_qgis/server.py",
-    "postgis": "postgis/src/postgis/server.py",
+    "qgis": "qgis/mcp_qgis/server.py",
+    "postgis": "postgis/server.py",
     "arcgispro": "arcgispro/arcgis_mcp/server.py",
 }
 
@@ -158,9 +148,9 @@ EXPERTS: tuple[Expert, ...] = (
     ),
     Expert(
         id="atlasgeo-fotogrametria", titulo="Experto en fotogrametría y drones",
-        cuando=("Usar para planificar y procesar vuelos con dron: ODM/WebODM y Metashape, puntos de control, ortomosaico, MDS/MDT y "
+        cuando=("Usar para planificar y procesar vuelos con dron: Metashape, puntos de control, ortomosaico, MDS/MDT y "
                 "lectura del reporte de calidad."),
-        mcps=("odm", "metashape"),
+        mcps=("metashape",),
         extra_tools=("workflow_list", "workflow_info", "workflow_validate", "workflow_run", "job_watch", "job_events",
                      "job_confirmation", "workspace_settings", "biblioteca_find", "biblioteca_list"),
         skills=("fotogrametria-drones-planificacion-calidad", "fotogrametria-procesamiento",

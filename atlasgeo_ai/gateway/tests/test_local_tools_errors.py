@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_local_tools_errors_tests
-# DESCRIPTION: validate_script/run_generated_script no dan exito falso cuando el
-#   router devuelve un dict de error; script_id se sanea; el router siempre
-#   publica tool_called (aunque el backend lance una excepcion o se cancele).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "isError dict/objeto, persistencia, saneado, eventos"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""validate_script/run_generated_script no dan exito falso cuando el router devuelve un dict de error; script_id
+se sanea; el router siempre publica tool_called (aunque el backend lance una excepcion o se cancele)."""
 
 from __future__ import annotations
 
@@ -42,7 +34,7 @@ def _sandbox():
 
 @pytest.fixture()
 def scripts_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(lt, "_scripts_root", lambda: Path(tmp_path))
+    monkeypatch.setattr(lt.scripts, "_scripts_root", lambda: Path(tmp_path))
     from atlasgeo_ai.tools import script_registry, tool_registry
 
     monkeypatch.setattr(script_registry, "remember", lambda path, server: f"script:{server}_{Path(path).stem}")
@@ -148,7 +140,7 @@ def test_script_id_vacio_tras_sanear_se_rechaza(scripts_dir):
 
 
 def test_schema_script_id_tiene_pattern():
-    from atlasgeo_ai.gateway.local_tool_schemas import RUN_SCRIPT_SCHEMA, VALIDATE_SCRIPT_SCHEMA
+    from atlasgeo_ai.gateway.local_tools.schemas import RUN_SCRIPT_SCHEMA, VALIDATE_SCRIPT_SCHEMA
 
     assert VALIDATE_SCRIPT_SCHEMA["properties"]["script_id"]["pattern"]
     assert RUN_SCRIPT_SCHEMA["properties"]["timeout"]["maximum"] == 300
@@ -196,6 +188,18 @@ def test_router_excepcion_generica_publica_tool_called_y_falla_circuito():
     assert kinds == ["tool_started", "tool_called"]
     assert bus.events[1][1]["success"] is False
     assert r.circuit._failures.get("fake") == 1
+
+
+def test_router_mcperror_de_validacion_no_abre_el_circuito():
+    """Parametros invalidos del LLM: el backend respondio (esta vivo), no debe quedar marcado caido."""
+    from mcp.shared.exceptions import McpError
+    from mcp.types import ErrorData
+
+    r, _bus = _router_con_cliente(McpError(ErrorData(code=-32602, message="Invalid params")))
+    for _ in range(10):
+        res = asyncio.run(r.call_tool("boom", {}))
+        assert res["isError"] is True and "Invalid params" in res["content"][0]["text"]
+    assert r.circuit._failures.get("fake") is None
 
 
 class _ClientRespuesta(_Client):

@@ -187,7 +187,8 @@ atlasgeo spatialite create resultados --formato gdb --workspace prueba5     # ba
 atlasgeo spatialite save resultados --capa outputs/ndvi.gpkg=ndvi_clases --capa outputs/nbr.gpkg --workspace prueba5
   # guarda capas como tablas de una base del workspace (--reemplazar para tablas que ya existen)
 atlasgeo spatialite extract vectores --tabla distritos --where "NOMBDIST = 'OXAPAMPA'" --workspace prueba5 --nombre oxapampa
-  # subconjunto filtrado -> outputs/oxapampa.gpkg del workspace, en su UTM (--intersects aoi.geojson = filtro espacial)
+  # subconjunto filtrado -> outputs/oxapampa.gpkg del workspace, en su UTM (--intersects aoi.geojson = filtro espacial;
+  # si el .gpkg ya existe, --reemplazar para pisarlo)
 atlasgeo spatialite remove catastro
 ```
 
@@ -281,7 +282,8 @@ atlasgeo postgis remove prod
 atlasgeo postgis schemas supabase             # esquemas con tablas espaciales (origen de `migrate --origen-esquema`)
 atlasgeo postgis tables supabase --esquema atlasgeo_vectores   # tablas con geometría de ese esquema
 atlasgeo postgis extract supabase --esquema public --tabla predios --where "zona = 'A'" --intersects C:/ws/aoi.geojson --workspace prueba5
-  # igual que spatialite extract, desde PostGIS/Supabase (solo lectura en la base)
+  # igual que spatialite extract, desde PostGIS/Supabase (solo lectura en la base; --nombre del .gpkg, por defecto el
+  # de la tabla; --reemplazar si el .gpkg ya existe)
 atlasgeo postgis enable supabase --check    # ¿tiene PostGIS el servidor? (no instala nada)
 atlasgeo postgis enable supabase            # instala la extensión PostGIS en el servidor (escritura, a pedido)
 atlasgeo postgis extensions mi_conexion     # extensiones espaciales: lista el estado y deja MARCAR cuáles instalar (pide confirmación)
@@ -331,14 +333,13 @@ Existen alias cortos globales para comodidad (`add-workspace`, `list-workspaces`
 
 ```bash
 # Crear o mapear
-atlasgeo workspace create mi_proyecto                                  # crea carpeta en ~/.atlasgeo/workspace/<nombre>
-atlasgeo workspace create mi_proyecto --path "D:\\"                     # crea carpeta D:\mi_proyecto
+atlasgeo workspace create mi_proyecto --path "D:\\"                     # crea carpeta D:\mi_proyecto (--path obligatorio; nunca en ~/.atlasgeo)
 atlasgeo workspace add "C:\proyectos\gis"                              # mapea carpeta externa (alias = nombre carpeta)
 atlasgeo workspace add "C:\proyectos\gis" --alias mi_area              # mapea con alias propio
-atlasgeo workspace create mi_proyecto --utm 18S                        # fija la zona UTM de trabajo (18S, 17N o EPSG:32718)
+atlasgeo workspace create mi_proyecto --path "D:\\" --utm 18S         # fija la zona UTM de trabajo (18S, 17N o EPSG:32718)
 atlasgeo workspace add "C:\proyectos\gis" --utm EPSG:32718             # idem al mapear una carpeta
 atlasgeo add-workspace mi_area "C:\proyectos\gis" --utm 18S            # alias corto de 'workspace add'
-atlasgeo add-workspace mi_area "C:\proyectos\nuevo" --create --utm 18S # --create: crea la carpeta (+ .atlasgeo/) si no existe
+atlasgeo add-workspace mi_area "C:\proyectos\nuevo" --create --utm 18S # con --create es alias de 'workspace create' (crea la carpeta)
 
 # Re-escanear y listar
 atlasgeo workspace rescan mi_proyecto                                  # re-escanea el indicado
@@ -506,6 +507,7 @@ atlasgeo workflow validate "Dron RGB estandar"  # orden y dependencias (p. ej. t
 atlasgeo workflow validate cuencas --param DEM="D:\dem.tif"          # QGIS/ENVI: entradas obligatorias que faltan
 atlasgeo workflow validate MiCaja --herramienta Inundacion           # ArcGIS: herramienta de la caja
 atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx"            # job fase por fase (headless)
+atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx" --target live   # en tu ventana de Metashape (auto|live|headless)
 atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx" --desde-paso 3   # retomar tras un error
 atlasgeo workflow run clasificar --param INPUT_RASTER="D:\s2.dat" --output-dir "D:\salidas"   # modelo de ENVI
 atlasgeo workflow template "D:\Recetas\dem_pendiente.atlas.json"   # receta de AtlasGeo de ejemplo para editar
@@ -531,7 +533,7 @@ ficha del workflow. El LLM usa `workflow_validate` y `workflow_run`.
 #### Recetas de AtlasGeo (`.atlas.json`)
 
 Una automatización propia de AtlasGeo: encadena tools del gateway de **uno o varios programas** (Metashape, QGIS,
-ArcGIS Pro, bases espaciales, ODM...) y se repite siempre igual. La ejecuta el gateway paso a paso **sin el LLM**
+ArcGIS Pro, bases espaciales, Metashape...) y se repite siempre igual. La ejecuta el gateway paso a paso **sin el LLM**
 (cero tokens por paso), como un job en segundo plano. Hay dos formas de crearla:
 
 - **Que la arme el LLM**: con el editor de workflows abierto, la crea o edita **en vivo** (`workflow_canvas`): ves
@@ -571,7 +573,7 @@ de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):
   `array`; con `default` la entrada es opcional (o `"required": false`). Se pasan en `workflow_run(parameters=...)`.
 - **`steps`**: `id` (minúsculas y `_`), `tool` (nombre de la tool del gateway), `server` (opcional: comprueba que la
   tool sea de ese programa), `arguments`, `wait` (por defecto `true`: si la tool lanza un job largo de Metashape o una
-  tarea de ODM, espera a que termine) y `timeout_min` (tope del paso). Un paso puede llamar a un workflow ya
+  exportación de Earth Engine, espera a que termine) y `timeout_min` (tope del paso). Un paso puede llamar a un workflow ya
   registrado de un programa con `"tool": "workflow_run"` y `"arguments": {"name": "<alias>"}`.
 - **Referencias**: `${inputs.<nombre>}`, `${steps.<id>.<campo>}` (campo de la respuesta JSON de esa tool, ver
   [HERRAMIENTAS.md](HERRAMIENTAS.md); una respuesta en lista queda en `items`; si el paso
@@ -656,8 +658,9 @@ atlasgeo brains status
 atlasgeo brains list                            # tools, scripts, analisis y workflows que conoce el cerebro
 atlasgeo brains stats                           # scripts creados vs reutilizados
 atlasgeo brains sync                            # registra tools, scripts y workflows; marca lo borrado por fuera
+atlasgeo brains compact                         # reescribe el cerebro de APRENDIZAJE sin versiones viejas ni borrados
+atlasgeo brains compact --base                  # idem con el BASE (desarrollador, desde el repo, antes de commitearlo)
 atlasgeo brains reindex                         # muestra que quitaria la migracion a referencias (--aplicar la hace)
-atlasgeo brains import-obsidian "C:\notas"      # migra notas .md (Obsidian) al cerebro (--capa learning|base)
 atlasgeo brains export brain_base.zip           # empaqueta el cerebro BASE
 atlasgeo brains import brain_base.zip           # importa un cerebro BASE entrenado
 ```
@@ -665,11 +668,13 @@ atlasgeo brains import brain_base.zip           # importa un cerebro BASE entren
 - **`status`**: estado de ambos cerebros (BASE y APRENDIZAJE).
 - **`list`**: las tools, scripts, análisis y workflows que conoce el cerebro (son referencias: qué hacen y cómo se ejecutan, sin el código).
 - **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
-- **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de la carpeta de scripts de la Biblioteca y los workflows registrados; lo borrado por fuera queda marcado como que ya no existe. El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
+- **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de la carpeta de scripts de la Biblioteca y los workflows registrados; lo borrado por fuera sale del cerebro (sus lecciones y errores quedan conectados a su programa). El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
+- **`compact [--base]`**: el grafo guarda cada cambio como una línea nueva (versiones de un nodo, borrados), así que crece con el uso. `compact` lo reescribe con solo lo vigente: mismos nodos y conexiones, menos espacio. Sin `--base` compacta el cerebro de APRENDIZAJE; con `--base`, el BASE (solo desde un checkout del código; conviene hacerlo antes de commitearlo).
 - **`reindex [--aplicar]`**: migra un cerebro viejo a referencias. Sin `--aplicar` solo informa; con `--aplicar` sincroniza, quita los nodos de scripts y workflows sin referencia (los que guardaban código o tenían el id sin servidor) y borra las copias de código de `~/.atlasgeo/brain_learning/scripts/`.
-- **`import-obsidian <ruta> [--capa learning|base]`**: migra una carpeta de notas `.md` al cerebro (default `learning`; `base` solo desde un checkout del código).
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
-- **`import <origen.zip>`**: importa un cerebro BASE entrenado.
+- **`import <origen.zip>`**: reemplaza el grafo BASE por el del `.zip` (de `brains export`); del zip solo se leen los archivos `graph/*.jsonl`. Si el grafo trae algo que no sea skill o documento, no importa nada.
+
+Para traer notas `.md` (por ejemplo de Obsidian) usa `atlasgeo ingest <carpeta>`: sus `[[enlaces]]` quedan como conexiones del cerebro.
 
 ---
 
@@ -683,6 +688,10 @@ atlasgeo ui --port 9000
 ```
 
 - **`--port`**: puerto del servidor web (default `8787`).
+- **Sesion**: `atlasgeo ui` no abre el navegador: muestra en la consola el enlace de sesion
+  (`http://127.0.0.1:8787/?t=...`) para abrirlo a mano. El navegador guarda la sesion en una cookie y despues basta con `http://127.0.0.1:8787/`. Sin sesion, la
+  pagina pide abrirla con `atlasgeo ui`: otra cuenta del mismo equipo no puede usar tu WebUI. El token vive en
+  `~/.atlasgeo/gateway/webui_token` (solo tu usuario puede leerlo).
 
 ---
 
@@ -702,6 +711,10 @@ atlasgeo gateway reload        # recarga EN CALIENTE: MCPs nuevos/quitados/cambi
 atlasgeo gateway restart       # stop + start: recarga código, config y backends
 atlasgeo gateway stop          # apaga el daemon compartido y todos sus backends
 atlasgeo gateway stop --all    # además cierra relays, daemon y backends huérfanos: todo proceso que corre desde la instalación
+atlasgeo gateway logs --lines 200 --server qgis -f   # registro centralizado (como la consola de la WebUI); -f sigue en vivo
+atlasgeo gateway running       # llamadas a tools en ejecución, con su id
+atlasgeo gateway cancel        # descarta las llamadas que quedaron «en ejecución» (un id, --server <srv> o todas)
+atlasgeo gateway kill envi     # cierra el programa trabado que abrió AtlasGeo y descarta sus llamadas (--todas, --yes)
 ```
 
 - **`gateway status`**: sonda en vivo al daemon + lectura del registro de actividad. Si no hay daemon: «Sin daemon compartido vivo» (se arranca solo con la próxima ventana que conecte).
@@ -710,6 +723,9 @@ atlasgeo gateway stop --all    # además cierra relays, daemon y backends huérf
 - **`gateway restart`**: apaga el daemon (misma lógica que `stop`), espera a que libere el puerto y lo vuelve a lanzar. Útil tras `git pull`, tras editar `atlasgeo_config.json` o al actualizar un MCP. Las ventanas conectadas reconectan solas en su siguiente llamada.
 - **`gateway stop`**: envía la orden de apagado al puerto de control; si no responde, cierra el PID del lock file. Afecta a **todas** las ventanas conectadas: sus relays relanzan el daemon en la siguiente llamada a una tool.
 - **Por qué «el proceso sigue vivo» tras `stop`**: `stop` solo controla el **daemon compartido**. Los procesos `atlasgeo-gateway.exe` que ves en el administrador de tareas los lanza **cada ventana de tu cliente LLM** (relays, o gateways autónomos con sus propios backends) y le pertenecen al cliente, no al daemon. Si no hay daemon (lock obsoleto o puerto libre), `stop` dice «No hay ningún daemon» y lista los `atlasgeo-gateway` que quedan. Para cerrarlos usa `stop --all`, o cierra/reinicia el MCP en tu cliente; el cliente los relanza al abrir una ventana nueva.
+- **`gateway logs [--lines N] [--server <srv>] [-f|--follow]`**: las últimas líneas de todos los logs del perfil (`system`, `gateway` y el de cada servidor) en una sola cola ordenada por hora, igual que la consola de la WebUI. `--server` muestra solo uno (el nombre del archivo en `~/.atlasgeo/logs/`); `--follow` sigue mostrando lo nuevo hasta Ctrl+C.
+- **`gateway running` / `gateway cancel [id] [--server <srv>]`**: lo mismo que destrabar la vista **Workflow** de la WebUI. `cancel` solo quita de la vista las llamadas que quedaron «en ejecución» (sin id, todas; con `--server`, las de ese servidor); no toca el proceso real.
+- **`gateway kill <envi|qgis|metashape|arcgispro> [--todas] [--yes]`**: cierra el programa con sus procesos hijos y descarta sus llamadas. Por defecto solo cierra lo que abrió AtlasGeo; si el programa abierto es tuyo lo dice y no lo toca, y `--todas` lo cierra igual. Pide confirmación (se pierde lo que no esté guardado).
 - **`stop --all`**: cierra cada árbol `atlasgeo-gateway` con sus backends (`taskkill /T` en Windows, `SIGTERM` en POSIX). El cliente LLM los verá desconectados hasta que reinicie su MCP. No toca `atlasgeo ui`.
 - Para ver las herramientas disponibles desde un cliente LLM: `list_tools` / `list_generated_scripts`.
 
@@ -718,12 +734,15 @@ atlasgeo gateway stop --all    # además cierra relays, daemon y backends huérf
 ## 9. Diagnóstico y utilidades
 
 ```bash
-atlasgeo doctor                                   # salud del sistema (servidores, deps, binarios, vault)
+atlasgeo doctor                                   # salud del sistema (servidores, deps, binarios, cerebro)
+atlasgeo limpiar                                  # borra temporales y papelera con mas de 24 h (--horas N)
 atlasgeo memory search "reproyeccion UTM" --limit 5 --sources scripts,learning
 atlasgeo memory save "nota" --topic titulo --tags gis,crs
 atlasgeo memory save "la banda es swir, no swir1" --sobre gee
 atlasgeo ingest informe.pdf norma.docx            # a Markdown con MarkItDown (sin LLM); --destino auto|docs|skill, --nombre
 atlasgeo ingest "C:\notas\espectral"            # una carpeta entera (recursivo); sus [[enlaces]] quedan conectados en el cerebro
+atlasgeo ingest informe.pdf --modo convertir      # solo el Markdown, en la Biblioteca (documentos); no toca el cerebro
+atlasgeo ingest norma.pdf --modo destilar --foco "retiros, pendientes"   # solo lo relevante, al cerebro de APRENDIZAJE
 atlasgeo capabilities "calcular ndvi"             # qué tool cubre la tarea; sin texto = resumen; --gaps = lo que falta
 atlasgeo experts list                             # plantel de agentes expertos
 atlasgeo experts show atlasgeo-lidar
@@ -732,9 +751,11 @@ atlasgeo workspace put mi_proyecto nube.laz capa.shp       # copia archivos al w
 atlasgeo workspace files mi_proyecto --categoria rasters
 ```
 
+- **`limpiar [--horas N]`**: borra lo que AtlasGeo dejo en la carpeta temporal del sistema (`atlasgeo*`: sandbox, salidas de QGIS sin ventana, vistas previas de LiDAR, ENVI...) y lo que lleva mas de N horas en la papelera (`~/.atlasgeo/cache/trash`, archivos borrados desde la WebUI). Por defecto 24 h. El gateway y la WebUI hacen el mismo barrido al arrancar; lo que esta en uso se conserva.
 - **`memory search <consulta>`**: consulta el cerebro. `--limit N` limita los resultados (default 10) y `--sources` filtra las fuentes: `scripts,logs,memoria,docs,skills,learning` (default: todas).
 - **`memory save <nota>`**: guarda una lección en el cerebro de APRENDIZAJE. `--topic` pone el título y `--tags a,b` las etiquetas. `--sobre` la conecta a la tool, script, análisis, workflow o programa (`gee`, `qgis`...) del que trata.
 - **`ingest <archivos o carpetas...>`**: convierte Word/PDF/Excel/PPT/HTML/Markdown a Markdown. Una carpeta se recorre entera (sin carpetas ocultas como `.obsidian` ni formatos que MarkItDown no lee); los `[[enlaces]]` entre sus notas quedan como conexiones del cerebro y dos archivos con el mismo nombre en subcarpetas distintas no se pisan. `--destino auto|docs|skill` elige dónde queda y `--nombre` el nombre (solo con un archivo). **Revisión de seguridad**: cada documento se revisa antes de guardarse; si trae frases que el LLM leería como órdenes (prompt-injection) no se guarda y se muestra el hallazgo; `--allow-risky` lo guarda igual (solo si confías en el origen). **Misma función en la WebUI**: pestaña **Documentos**. **Sin `--base` (lo normal), el documento va a tu cerebro de APRENDIZAJE** (`~/.atlasgeo/brain_learning/`), que sobrevive a las actualizaciones de AtlasGeo.
+- **`ingest --modo convertir|destilar`**: los otros dos modos de la pestaña **Documentos**. `convertir` solo deja el Markdown en la carpeta `documentos` de la Biblioteca (no toca el cerebro; `--nombre` con un archivo). `destilar` conserva solo lo relevante (cifras, requisitos, definiciones, procedimientos; `--foco` = temas de interés) y lo guarda en el cerebro de APRENDIZAJE. Los dos pasan por la misma revisión de seguridad (`--allow-risky`). `--destino` y `--base` son solo del modo `cerebro`.
 - **`ingest --base`** (solo mantenedores): guarda el documento en el cerebro BASE, que se distribuye dentro del paquete. Solo funciona desde un checkout del código; en una instalación con `uv tool install` el BASE es de solo lectura y el comando se rechaza. Los usuarios no deben usarlo.
 - **`capabilities [consulta]`**: sin texto muestra el resumen de lo que cubren las herramientas; `--gaps` lista lo que falta.
 - **`experts`**: `list` muestra el plantel (`atlasgeo-lidar`, `atlasgeo-teledeteccion`, `atlasgeo-sig`, `atlasgeo-datos`, `atlasgeo-fotogrametria`, `atlasgeo-documentalista`, `atlasgeo-conocimiento` y el coordinador `atlasgeo-coordinador`); `show <id>` detalla uno; `install` los instala como agentes del cliente con `--client claude|generic`, `--scope project|user` y `--only id1,id2`.
@@ -796,6 +817,12 @@ Dependencia incluida en AtlasGeo (`earthengine-api`); si falta, reinstala AtlasG
 | `atlasgeo gee sync [--force]` | Rastrea tus repositorios (y los que sigues) y registra en el cerebro los scripts y tools nuevos o cambiados; corre solo cada 10 min mientras el servidor de GEE está activo |
 | `atlasgeo gee follow [repo] [--write]` | Registra un repositorio que un colega te compartió (`users/<u>/<repo>` o el enlace `accept_repo`) con su modo: lectura, o escritura con `--write` (AtlasGeo puede guardar ahí); sin argumento, lista los registrados. También en *Sistema › Configuración › Earth Engine* |
 | `atlasgeo gee unfollow <repo>` | Lo quita y borra sus referencias del cerebro |
+| `atlasgeo gee assets list [--parent <id>]` | Tus assets de Earth Engine (2 niveles de carpetas desde tus raíces; `--parent` lista solo esa carpeta) |
+| `atlasgeo gee assets upload <archivo> [--nombre] [--bucket]` | Sube un vector (`.geojson`, `.shp` con sus `.dbf/.shx/.prj`, `.gpkg`, `.kml`, `.csv`) o un GeoTIFF como asset (GeoTIFF: `--bucket` de Cloud Storage). Nunca sobrescribe; la ingestión corre en Google |
+| `atlasgeo gee assets delete <id> [--yes]` | Borra un asset tuyo (imagen, tabla o colección; las carpetas no). Pide confirmación |
+| `atlasgeo gee aoi show --workspace <ws>` | Área activa del workspace: la región que usa el LLM |
+| `atlasgeo gee aoi set <archivo> --workspace <ws> [--filtro <texto>]` | Usa un archivo de polígonos del workspace como área activa; `--filtro` se queda con los polígonos cuyo atributo contiene ese texto |
+| `atlasgeo gee aoi clear --workspace <ws>` | Quita el área activa (el archivo no se borra) |
 
 En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, área de interés, assets, editor de scripts y
 exportaciones). La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con
@@ -1041,7 +1068,9 @@ Requiere el extra `lidar` (laspy + xgboost; scikit-learn y scipy vienen de serie
 
 ```
 atlasgeo lidar classify nube.laz                      # ML "auto": aprende de la propia nube, sin calibrar nada -> nube_ml.laz
-atlasgeo lidar classify nube.laz --preview            # no toca el workspace: queda en la vista previa (abrir en WebUI > LiDAR)
+atlasgeo lidar classify nube.laz --preview            # queda en vista_previa_lidar/ junto a la nube (WebUI > LiDAR: guardar o descartar)
+atlasgeo lidar commit vista_previa_lidar/nube_ml.las --nombre final   # lo guarda junto a la nube original (nunca sobrescribe)
+atlasgeo lidar discard vista_previa_lidar/nube_ml.las # lo borra de la vista previa (el original no se toca)
 atlasgeo lidar classify nube.laz --save-model zona    # guarda el modelo para reutilizarlo en otras hojas
 atlasgeo lidar classify hoja2.laz --model zona        # aplica el modelo guardado (misma clasificación entre hojas)
 atlasgeo lidar train oficial1.laz oficial2.laz --name zona   # supervisado: aprende de nubes YA clasificadas

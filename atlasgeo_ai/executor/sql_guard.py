@@ -1,20 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: executor_sql_guard
-# DESCRIPTION: Guarda de SQL para el SQL que escribe el LLM contra SpatiaLite/
-#   GeoPackage (sqlite) y PostGIS (postgres). Tokeniza la sentencia ignorando
-#   literales ('..'), identificadores (".."), comentarios (-- y /* */) y
-#   cadenas con $tag$ de PostgreSQL, y valida SOBRE LOS TOKENS (no con regex
-#   sobre el texto crudo): una sola sentencia, solo SELECT/WITH (o PRAGMA de
-#   introspeccion en sqlite) para lectura, y una lista de operaciones/funciones
-#   de efecto o de acceso a archivos/red/sistema bloqueadas. Devuelve la
-#   sentencia NORMALIZADA (sin comentarios ni ';' final) que es la UNICA que
-#   debe llegar al motor. Es defensa en profundidad: la barrera dura sigue
-#   siendo la conexion de solo lectura / transaccion readonly del llamador.
-# INPUTS: {"sql": "str", "dialect": "sqlite|postgres", "confirm_destructive": "bool"}
-# OUTPUTS: {"normalized_sql": "str", "raises": "SQLGuardError (SQLConfirmationRequired)"}
-# DEPENDENCIES: [re, unicodedata (stdlib)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Guarda de SQL para el SQL que escribe el LLM contra SpatiaLite/ GeoPackage (sqlite) y PostGIS (postgres).
+Tokeniza la sentencia ignorando literales ('..'), identificadores (".."), comentarios (-- y /* */) y cadenas
+con $tag$ de PostgreSQL, y valida SOBRE LOS TOKENS (no con regex sobre el texto crudo): una sola sentencia,
+solo SELECT/WITH (o PRAGMA de introspeccion en sqlite) para lectura, y una lista de operaciones/funciones de
+efecto o de acceso a archivos/red/sistema bloqueadas. Devuelve la sentencia NORMALIZADA (sin comentarios ni
+';' final) que es la UNICA que debe llegar al motor. Es defensa en profundidad: la barrera dura sigue siendo
+la conexion de solo lectura / transaccion readonly del llamador."""
 
 from __future__ import annotations
 
@@ -32,13 +22,8 @@ class SQLGuardError(ValueError):
 
     def __init__(self, reason: str, sql: str = "") -> None:
         self.reason = reason
-        self.pattern = reason          # compat con el antiguo SQLInjectionError
         snippet = " ".join((sql or "").split())[:200]
         super().__init__(f"Consulta SQL rechazada por sql_guard: {reason}" + (f" | SQL: {snippet!r}" if snippet else ""))
-
-
-# Compat: nombre antiguo.
-SQLInjectionError = SQLGuardError
 
 
 class SQLConfirmationRequired(SQLGuardError):
@@ -219,6 +204,19 @@ def _tokenize(sql: str, dialect: str) -> tuple[list[_Tok], str]:
     return toks, "".join(clean)
 
 
+def _reject_unicode_escapes(toks: list[_Tok], sql: str) -> None:
+    """Rechaza U&"..." / U&'...' de PostgreSQL: sus escapes (\\XXXX, UESCAPE) esconden nombres de funciones y
+    catalogos que las listas de bloqueo no verian (p. ej. U&"pg\\005Fread\\005Ffile")."""
+    for a, b, c in zip(toks, toks[1:], toks[2:]):
+        if (a.kind == "word" and a.value == "U" and b.kind == "punct" and b.value == "&"
+                and a.end == b.start and b.end == c.start and c.kind in ("ident", "str")):
+            raise SQLGuardError(
+                "la sintaxis U&\"...\" / U&'...' (escapes Unicode) no esta permitida: escribe el nombre tal cual.", sql
+            )
+    if any(t.kind == "word" and t.value == "UESCAPE" for t in toks):
+        raise SQLGuardError("UESCAPE no esta permitido.", sql)
+
+
 def _split_single(sql: str, dialect: str) -> tuple[list[_Tok], str]:
     """Tokeniza y exige UNA sentencia; devuelve tokens (sin ';' final) y el SQL normalizado."""
     if not isinstance(sql, str) or not sql.strip():
@@ -226,6 +224,8 @@ def _split_single(sql: str, dialect: str) -> tuple[list[_Tok], str]:
     if len(sql) > MAX_SQL_CHARS:
         raise SQLGuardError(f"consulta demasiado larga (> {MAX_SQL_CHARS} caracteres).")
     toks, clean = _tokenize(sql, dialect)
+    if dialect == "postgres":
+        _reject_unicode_escapes(toks, sql)
     while toks and toks[-1].kind == "punct" and toks[-1].value == ";":
         toks.pop()
     if not toks:
@@ -256,6 +256,8 @@ _SQLITE_FUNC_PREFIXES = (
     # XB_LoadXML/XB_StoreXML): bloqueadas en lectura Y escritura (la libreria las restringe por defecto,
     # pero no se depende de eso).
     "blobfromfile", "blobtofile", "dump", "xb_load", "xb_store",
+    # ExportSHP/ImportSHP/ImportGeoJSON...: leen o escriben archivos (SPATIALITE_SECURITY=relaxed las habilita).
+    "export", "import",
 )
 # SpatiaLite/GeoPackage con efectos (DDL, escritura de archivos, ejecucion de SQL guardado).
 _SPATIALITE_EFFECT_PREFIXES = (
@@ -274,6 +276,8 @@ _PG_SYSTEM_EXACT = {
     "st_fromgdalraster", "postgis_enable_outdb_rasters", "postgis_disable_outdb_rasters",
     "postgis_gdal_enabled_drivers", "pg_log_backend_memory_contexts", "pg_wal_replay_pause",
     "pg_wal_replay_resume", "pg_backup_start", "pg_backup_stop", "pg_start_backup", "pg_stop_backup",
+    # ejecutan SQL recibido como texto (que la revision no inspecciona)
+    "ts_stat", "ts_rewrite",
 }
 _PG_SYSTEM_PREFIXES = (
     "pg_read_", "pg_ls_", "lo_", "dblink", "pg_advisory_", "pg_replication_", "pg_logical_", "pg_create_",
@@ -305,7 +309,39 @@ def _is_call(toks: list[_Tok], i: int) -> bool:
     return i + 1 < len(toks) and toks[i + 1].kind == "punct" and toks[i + 1].value == "("
 
 
+_SQL_TEXT_FUNC_PREFIXES = ("pgr_",)            # pgRouting: reciben el SQL de las aristas/puntos como texto
+_SQL_TEXT_START = re.compile(r"^\s*\(?\s*(SELECT|WITH|VALUES)\b", re.IGNORECASE)
+
+
+def _call_args(toks: list[_Tok], i: int) -> list[_Tok]:
+    """Tokens entre los parentesis de la llamada que empieza en `i` (nombre seguido de '(')."""
+    depth, out = 0, []
+    for t in toks[i + 1:]:
+        if t.kind == "punct" and t.value == "(":
+            depth += 1
+            if depth == 1:
+                continue
+        elif t.kind == "punct" and t.value == ")":
+            depth -= 1
+            if depth == 0:
+                break
+        out.append(t)
+    return out
+
+
+def _check_sql_text_args(toks: list[_Tok], i: int, name: str, sql: str) -> None:
+    """El SQL que pgRouting recibe como texto tambien pasa la revision de lectura (si no, `pg_read_file` o `dblink`
+    entraban escondidos en un literal)."""
+    for arg in _call_args(toks, i):
+        if arg.kind == "str" and _SQL_TEXT_START.match(arg.value):
+            try:
+                validate_read(arg.value, "postgres")
+            except SQLGuardError as exc:
+                raise SQLGuardError(f"el SQL que recibe {name}() no pasa la revision: {exc.reason}", sql) from None
+
+
 def _check_functions(toks: list[_Tok], dialect: str, *, read: bool, sql: str) -> None:
+    slept = 0.0
     for t in toks:
         # Catalogos con hashes de contrasenas / secretos: no son datos geograficos (PostgreSQL).
         if dialect != "sqlite" and t.kind in ("word", "ident") and t.value.casefold() in _PG_SECRET_RELATIONS:
@@ -326,15 +362,18 @@ def _check_functions(toks: list[_Tok], dialect: str, *, read: bool, sql: str) ->
                 ok = False
                 if len(arg) == 2 and arg[0].kind == "word" and arg[1].value == ")":
                     try:
-                        ok = float(arg[0].value) <= MAX_SLEEP_SECONDS
+                        slept += float(arg[0].value)
+                        ok = slept <= MAX_SLEEP_SECONDS
                     except ValueError:
                         ok = False
                 if not ok:
-                    bad = f"pg_sleep solo admite un literal numerico <= {MAX_SLEEP_SECONDS:g} s"
+                    bad = f"pg_sleep solo admite literales numericos que sumen <= {MAX_SLEEP_SECONDS:g} s por consulta"
             elif name in _PG_SYSTEM_EXACT or name.startswith(_PG_SYSTEM_PREFIXES):
                 bad = f"funcion '{name}' (acceso a archivos/red/sistema o cambio de sesion)"
             elif read and name in _PG_EFFECT_EXACT:
                 bad = f"funcion '{name}' (tiene efectos; usa execute_write_query)"
+            elif name.startswith(_SQL_TEXT_FUNC_PREFIXES):
+                _check_sql_text_args(toks, i, name, sql)
         if bad:
             raise SQLGuardError(f"{bad} no esta permitido.", sql)
 
@@ -418,6 +457,14 @@ def validate_read(sql: str, dialect: str = "postgres") -> str:
     return normalized
 
 
+_UNTRUSTED_LANGUAGES = {"C", "INTERNAL", "PLPYTHONU", "PLPYTHON3U", "PLPERLU", "PLTCLU", "PLSH", "PLJAVAU"}
+# Objetivos de SET/RESET que cambian el rol o sacan la sesion del modo de solo lectura.
+_BLOCKED_SET_TARGETS = {
+    "ROLE", "SESSION", "LOCAL", "AUTHORIZATION", "SESSION_AUTHORIZATION",
+    "DEFAULT_TRANSACTION_READ_ONLY", "TRANSACTION_READ_ONLY",
+}
+
+
 # Operaciones que se RECHAZAN siempre (no hay flag que las habilite).
 def _hard_reject(toks: list[_Tok], dialect: str, sql: str) -> None:
     n = len(toks)
@@ -425,6 +472,12 @@ def _hard_reject(toks: list[_Tok], dialect: str, sql: str) -> None:
 
     def at(i: int) -> str:
         return words[i] or "" if 0 <= i < n else ""
+
+    def name_at(i: int) -> str:
+        """Palabra o nombre entre comillas ('c', "role"), en MAYUSCULAS: las comillas no deben esquivar un bloqueo."""
+        if not 0 <= i < n or toks[i].kind not in ("word", "ident", "str"):
+            return ""
+        return toks[i].value if toks[i].kind == "word" else _norm(toks[i].value).upper()
 
     first = at(0)
     if first == "COPY":
@@ -445,12 +498,12 @@ def _hard_reject(toks: list[_Tok], dialect: str, sql: str) -> None:
         raise SQLGuardError("PRAGMA no esta permitido en escritura.", sql)
     if first == "VACUUM" and any(w == "INTO" for w in words):
         raise SQLGuardError("VACUUM INTO escribe un archivo arbitrario: bloqueado.", sql)
-    if first in ("SET", "RESET") and at(1) in ("ROLE", "SESSION", "LOCAL", "AUTHORIZATION"):
-        raise SQLGuardError("SET/RESET ROLE|SESSION AUTHORIZATION estan bloqueados.", sql)
+    if first in ("SET", "RESET") and name_at(1) in _BLOCKED_SET_TARGETS:
+        raise SQLGuardError(f"{first} {name_at(1)} esta bloqueado (cambia el rol o el modo de solo lectura).", sql)
     for i in range(n):
         w = at(i)
         nxt = at(i + 1)
-        if w == "ALTER" and nxt in ("SYSTEM", "ROLE", "USER", "GROUP", "EXTENSION", "DEFAULT", "LANGUAGE"):
+        if w == "ALTER" and nxt in ("SYSTEM", "ROLE", "USER", "GROUP", "EXTENSION", "DEFAULT", "LANGUAGE", "DATABASE"):
             raise SQLGuardError(f"ALTER {nxt} esta bloqueado.", sql)
         if w == "CREATE":
             k = i + 1
@@ -469,8 +522,8 @@ def _hard_reject(toks: list[_Tok], dialect: str, sql: str) -> None:
                 f"DROP {nxt} esta bloqueado (destruye objetos fuera de una tabla). Hazlo manualmente con un administrador.",
                 sql,
             )
-        if w == "LANGUAGE" and (nxt in ("C", "INTERNAL", "PLPYTHONU", "PLPYTHON3U", "PLPERLU", "PLTCLU", "PLSH", "PLJAVAU")):
-            raise SQLGuardError(f"funciones en lenguaje no confiable ({nxt}) estan bloqueadas.", sql)
+        if w == "LANGUAGE" and name_at(i + 1) in _UNTRUSTED_LANGUAGES:
+            raise SQLGuardError(f"funciones en lenguaje no confiable ({name_at(i + 1)}) estan bloqueadas.", sql)
     # TRUNCATE ... CASCADE (cualquier posicion posterior)
     # (indice del ultimo CASCADE calculado una vez: antes era O(n^2) con miles de "(TRUNCATE")
     last_cascade = max((j for j in range(n) if at(j) == "CASCADE"), default=-1)
@@ -481,6 +534,23 @@ def _hard_reject(toks: list[_Tok], dialect: str, sql: str) -> None:
                                                                    "sqlite_temp_master", "sqlite_temp_schema")
            for t in toks) and first != "SELECT":
         raise SQLGuardError("no se puede escribir en las tablas internas de SQLite (sqlite_master).", sql)
+
+
+def _trivial_where(rest: list[_Tok]) -> bool:
+    """WHERE que no filtra nada: 1=1, (1=1), 'a'='a', TRUE, (1)..."""
+    cond: list[_Tok] = []
+    for t in rest:
+        if t.kind == "word" and t.value == "RETURNING":
+            break
+        if not (t.kind == "punct" and t.value in "()"):
+            cond.append(t)
+    literal = ("word", "str")
+    if len(cond) == 3 and cond[1].value == "=" and cond[0].kind in literal and cond[2].kind in literal:
+        a, b = cond[0], cond[2]
+        return a.kind == b.kind and a.value == b.value and (a.kind == "str" or a.value[:1].isdigit()
+                                                           or a.value in ("TRUE", "FALSE"))
+    return len(cond) == 1 and (cond[0].value == "TRUE" or (cond[0].kind == "word" and cond[0].value.isdigit()
+                                                         and cond[0].value != "0"))
 
 
 def _dml_without_where(toks: list[_Tok]) -> str | None:
@@ -512,11 +582,7 @@ def _dml_without_where(toks: list[_Tok]) -> str | None:
             if depth_at[j] != d0 or toks[j].kind != "word":
                 continue
             if toks[j].value == "WHERE":
-                rest = [x.value for x in toks[j + 1 :]]
-                trivial = rest[:3] == ["1", "=", "1"] or (
-                    rest[:1] in (["1"], ["TRUE"]) and (len(rest) == 1 or rest[1] in ("RETURNING", ")"))
-                )
-                has_where = not trivial
+                has_where = not _trivial_where(toks[j + 1 :])
                 break
             if toks[j].value == "RETURNING":
                 break
@@ -555,6 +621,14 @@ def validate_write(sql: str, dialect: str = "postgres", *, confirm_destructive: 
     return normalized
 
 
+# Objetos con codigo que se ejecuta dentro de la base (su cuerpo puede leer archivos o escalar): siempre se confirman.
+_SERVER_CODE_OBJECTS = ("FUNCTION", "PROCEDURE", "TRIGGER", "RULE")
+
+# Palabras tras las que un DELETE sigue siendo DML: CTE (AS/MATERIALIZED), MERGE ... THEN y EXPLAIN ANALYZE/VERBOSE
+# (EXPLAIN ANALYZE ejecuta la sentencia de verdad).
+_DELETE_LEADS = ("AS", "MATERIALIZED", "THEN", "ANALYZE", "ANALYSE", "VERBOSE")
+
+
 def destructive_operations(toks: list[_Tok]) -> list[str]:
     """Operaciones de la sentencia que borran o sobrescriben datos (vacia si no hay ninguna)."""
     ops: list[str] = []
@@ -568,10 +642,20 @@ def destructive_operations(toks: list[_Tok]) -> list[str]:
             ops.append(f"ALTER ... DROP {nxt}".strip() if first == "ALTER" and not stmt_start else f"DROP {nxt}".strip())
         elif t.value == "TRUNCATE" and stmt_start:
             ops.append("TRUNCATE")
-        elif t.value == "REPLACE" and stmt_start:
+        prev = _word(toks, i - 1) if i else ""
+        after_explain = first == "EXPLAIN" and i and toks[i - 1].kind == "punct" and toks[i - 1].value == ")"
+        if t.value == "REPLACE" and (stmt_start or prev == "OR"):
             ops.append("REPLACE (sobrescribe filas)")
-        elif t.value == "DELETE" and (stmt_start or (i and _word(toks, i - 1) in ("AS", "MATERIALIZED"))):
+        elif t.value == "DELETE" and (stmt_start or prev in _DELETE_LEADS or after_explain):
             ops.append("DELETE (borra filas)")
+        elif t.value in ("DISABLE", "NO") and nxt in ("ROW", "FORCE") and first == "ALTER":
+            ops.append("desactivar ROW LEVEL SECURITY (expone todas las filas)")
+        elif t.value == "CREATE" and stmt_start:
+            k = i + 1
+            while _word(toks, k) in ("OR", "REPLACE", "CONSTRAINT", "TEMP", "TEMPORARY"):
+                k += 1
+            if _word(toks, k) in _SERVER_CODE_OBJECTS:
+                ops.append(f"CREATE {_word(toks, k)} (codigo que corre en el servidor con los permisos de la base)")
     if _dml_without_where(toks) == "UPDATE":
         ops.append("UPDATE sin WHERE (afecta a todas las filas)")
     return list(dict.fromkeys(ops))
@@ -593,16 +677,3 @@ def split_statements(sql: str, dialect: str = "postgres") -> list[str]:
     return [clean[g[0].start : g[-1].end].strip() for g in groups if g]
 
 
-def validate_query(sql: str, dialect: str = "postgres") -> None:
-    """Compat con la API antigua: valida como LECTURA o como ESCRITURA segun la sentencia.
-
-    Lanza ``SQLGuardError`` (alias ``SQLInjectionError``). Preferir ``validate_read`` / ``validate_write``.
-    """
-    if not sql or not sql.strip():
-        return
-    d = _dialect(dialect)
-    toks, _ = _split_single(sql, d)
-    if _word(toks, 0) in ("SELECT", "WITH", "VALUES", "PRAGMA"):
-        validate_read(sql, d)
-    else:
-        validate_write(sql, d, confirm_destructive=True)

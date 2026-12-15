@@ -1,16 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_daemon_tests
-# DESCRIPTION: Tests del daemon compartido del gateway (N ventanas, un solo
-#   arbol de backends): lock file, exclusividad del bind TCP (resuelve la
-#   carrera daemon vs relay sin mutex adicional), framing JSON-RPC sobre
-#   socket (transport.py) y el watchdog de inactividad. No arranca backends
-#   reales (Gateway.start_backends/shutdown no cambian, ya sin cobertura de
-#   tests directa hoy).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de gateway/daemon.py y gateway/transport.py"}
-# DEPENDENCIES: [pytest, asyncio, anyio, mcp]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Tests del daemon compartido del gateway (N ventanas, un solo arbol de backends): lock file, exclusividad del
+bind TCP (resuelve la carrera daemon vs relay sin mutex adicional), framing JSON-RPC sobre socket
+(transport.py) y el watchdog de inactividad. No arranca backends reales (Gateway.start_backends/shutdown no
+cambian, ya sin cobertura de tests directa hoy)."""
 
 from __future__ import annotations
 
@@ -24,10 +15,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import daemon  # noqa: E402
-from atlasgeo_ai.gateway.transport import stream_pair_from_asyncio  # noqa: E402
-from mcp.shared.message import SessionMessage  # noqa: E402
-from mcp.types import JSONRPCMessage  # noqa: E402
+from mcp.shared.message import SessionMessage
+from mcp.types import JSONRPCMessage
+
+from atlasgeo_ai.gateway import daemon
+from atlasgeo_ai.gateway.transport import stream_pair_from_asyncio
 
 
 def _fake_gw() -> object:
@@ -211,38 +203,6 @@ def test_stream_pair_from_asyncio_roundtrip() -> None:
     asyncio.run(_run())
 
 
-def test_stream_pair_seed_line_is_processed_first() -> None:
-    """seed_line (la primera línea ya leída y espiada para distinguir control
-    de MCP, ver daemon._handle_connection) no se pierde: llega como el primer
-    mensaje del read_stream."""
-
-    async def _run() -> None:
-        class _NullWriter:
-            def write(self, _data: bytes) -> None:
-                pass
-
-            async def drain(self) -> None:
-                pass
-
-            def close(self) -> None:
-                pass
-
-        class _EmptyReader:
-            async def readline(self) -> bytes:
-                return b""
-
-        seed = '{"jsonrpc":"2.0","id":7,"method":"ping","params":{}}'
-        async with stream_pair_from_asyncio(_EmptyReader(), _NullWriter(), seed_line=seed) as (
-            read_stream,
-            _write_stream,
-        ):
-            async with read_stream:
-                first = await read_stream.receive()
-        assert first.message == JSONRPCMessage.model_validate_json(seed)
-
-    asyncio.run(_run())
-
-
 # ----------------------------------------------------------------- Watchdog
 
 
@@ -258,6 +218,29 @@ def test_idle_watchdog_shuts_down_after_timeout(monkeypatch: pytest.MonkeyPatch)
 
         # request_shutdown() ya pidió la cancelación; awaitear la task es lo
         # que la hace efectiva (y confirma que efectivamente se pidió).
+        with pytest.raises(asyncio.CancelledError):
+            await state.serve_task
+
+    asyncio.run(_run())
+
+
+def test_idle_watchdog_no_apaga_con_recetas_en_curso(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sin ventana LLM pero con una receta de la WebUI corriendo, el daemon sigue vivo."""
+    from atlasgeo_ai.tools import recipe_runner
+
+    monkeypatch.setattr(daemon, "_WATCHDOG_POLL_S", 0.05)
+    monkeypatch.setenv(daemon.ENV_IDLE_TIMEOUT, "0.1")
+    busy = {"n": 1}
+    monkeypatch.setattr(recipe_runner, "running_jobs", lambda: busy["n"])
+
+    async def _run() -> None:
+        state = daemon._DaemonState()
+        state.serve_task = asyncio.create_task(asyncio.sleep(30))
+        watchdog = asyncio.create_task(daemon._idle_watchdog(state, _fake_gw()))
+        await asyncio.sleep(0.4)
+        assert not watchdog.done() and not state.serve_task.cancelled()
+        busy["n"] = 0                                    # termino la receta: ahora si cuenta la inactividad
+        await asyncio.wait_for(watchdog, timeout=5)
         with pytest.raises(asyncio.CancelledError):
             await state.serve_task
 
@@ -282,3 +265,14 @@ def test_idle_watchdog_does_not_fire_with_connected_clients(monkeypatch: pytest.
         state.serve_task.cancel()
 
     asyncio.run(_run())
+
+
+def test_trabajo_vivo_cuenta_los_jobs_del_orquestador(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GW-02: los jobs del orquestador tambien mantienen vivo el daemon, no solo las recetas."""
+    from atlasgeo_ai.tools import recipe_runner
+
+    monkeypatch.setattr(recipe_runner, "running_jobs", lambda: 0)
+    gw = _fake_gw()
+    assert daemon._work_in_progress(gw) == 0
+    gw.orchestrator = type("Orq", (), {"active_count": lambda self: 2})()
+    assert daemon._work_in_progress(gw) == 2

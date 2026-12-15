@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_workspace_lidar_tests
-# DESCRIPTION: Tests de F7: el catalogo de workspaces reconoce nubes de puntos e
-#   imagenes, inventario LiDAR para la WebUI, copia de archivos a un workspace
-#   (CLI `workspace put`) con re-catalogo y conversion automatica de documentos,
-#   y los jobs LiDAR que re-catalogan el workspace al producir un archivo nuevo.
-#   Perfil y config del usuario redirigidos a tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de workspace/lidar_files/resources.put_files/console"}
-# DEPENDENCIES: [pytest, laspy, numpy]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de F7: el catalogo de workspaces reconoce nubes de puntos e imagenes, inventario LiDAR para la WebUI,
+copia de archivos a un workspace (CLI `workspace put`) con re-catalogo y conversion automatica de documentos,
+y los jobs LiDAR que re-catalogan el workspace al producir un archivo nuevo. Perfil y config del usuario
+redirigidos a tmp_path."""
 
 from __future__ import annotations
 
@@ -21,9 +13,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import workspace as ws_mod  # noqa: E402
-from atlasgeo_ai.tools import config_store, console, ingest, resources  # noqa: E402
-from atlasgeo_ai.tools.lidar_files import list_lidar_files  # noqa: E402
+from atlasgeo_ai.core import config_store
+from atlasgeo_ai.tools import ingest, resources
+from atlasgeo_ai.tools.lidar_files import list_lidar_files
+from atlasgeo_ai.views.webui import jobs
+from atlasgeo_ai.workspaces import workspace as ws_mod
 
 
 @pytest.fixture()
@@ -83,7 +77,7 @@ def test_list_lidar_files_del_catalogo(profile):
 def test_list_lidar_files_tolera_catalogos_antiguos(profile, monkeypatch):
     """Catálogos previos a la categoría nubes_puntos guardaban los LAS en 'otros'."""
     monkeypatch.setattr(
-        "atlasgeo_ai.gateway.workspace.get_catalog",
+        "atlasgeo_ai.workspaces.workspace.get_catalog",
         lambda name: {"path": str(profile), "catalog": {"otros": [
             {"path": "viejo.las", "size": 9}, {"path": "notas.bin", "size": 1}]}},
     )
@@ -130,7 +124,7 @@ def test_job_lidar_recorta_y_recatalogo_el_workspace(profile):
     las = _las(profile / "nube.las")
     resources.rescan_workspace("demo")
     job = _Job()
-    asyncio.run(console.h_lidar_clip_points(job, {"path": str(las), "bbox": "0,0,10,10"}))
+    asyncio.run(jobs.h_lidar_clip_points(job, {"path": str(las), "bbox": "0,0,10,10"}))
     assert (profile / "nube_clip.las").is_file()
     names = {f["path"] for f in ws_mod.get_catalog("demo")["catalog"]["nubes_puntos"]}
     assert names == {"nube.las", "nube_clip.las"}                      # re-catalogado solo
@@ -141,7 +135,7 @@ def test_job_lidar_chm_genera_producto_en_el_workspace(profile):
     pytest.importorskip("rasterio")
     las = _las(profile / "nube.las")
     job = _Job()
-    asyncio.run(console.h_lidar_chm(job, {"path": str(las), "resolution": "2"}))
+    asyncio.run(jobs.h_lidar_chm(job, {"path": str(las), "resolution": "2"}))
     assert (profile / "nube_chm.tif").is_file()
     rasters = {f["path"] for f in ws_mod.get_catalog("demo")["catalog"]["rasters"]}
     assert "nube_chm.tif" in rasters
@@ -150,9 +144,9 @@ def test_job_lidar_chm_genera_producto_en_el_workspace(profile):
 def test_job_lidar_rechaza_rutas_fuera_de_workspaces(profile, tmp_path):
     fuera = _las(tmp_path / "fuera.las")
     with pytest.raises(SystemExit, match="fuera de workspaces"):
-        asyncio.run(console.h_lidar_clip_points(_Job(), {"path": str(fuera), "bbox": "0,0,1,1"}))
+        asyncio.run(jobs.h_lidar_clip_points(_Job(), {"path": str(fuera), "bbox": "0,0,1,1"}))
     with pytest.raises(SystemExit, match="bbox inválido"):
-        asyncio.run(console.h_lidar_clip_points(_Job(), {"path": str(profile / "x.las"), "bbox": "a,b"}))
+        asyncio.run(jobs.h_lidar_clip_points(_Job(), {"path": str(profile / "x.las"), "bbox": "a,b"}))
 
 
 def test_vista_lidar_lista_nubes_y_ofrece_subida(profile):

@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_discovery
-# DESCRIPTION: Descubrimiento hibrido de componentes del gateway (Fase 4).
-#   Escanea DOS origenes para cada tipo de componente y etiqueta su procedencia:
-#     - MCPs  : builtin_mcps/ (fabrica).
-#     - Skills: builtin_skills/ (fabrica) + ~/.atlasgeo/skills/ (usuario), desde tools.skills.
-#   get_server_registry() y la tool local list_components agregan ambos origenes.
-# INPUTS: {"none": "solo escaneo de directorios" }
-# OUTPUTS: {"dict": "inventario {mcps, skills} con origen y path"}
-# DEPENDENCIES: [atlasgeo_ai.paths, atlasgeo_ai.tools.skills, pathlib]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Descubrimiento hibrido de componentes del gateway. Escanea DOS origenes para cada tipo de componente y
+etiqueta su procedencia: - MCPs : builtin_mcps/ (fabrica). - Skills: builtin_skills/ (fabrica) +
+~/.atlasgeo/skills/ (usuario), desde tools.skills. get_server_registry() y la tool local list_components
+agregan ambos origenes."""
 
 from __future__ import annotations
 
@@ -65,7 +57,7 @@ def discover_skills() -> dict[str, dict]:
 
 
 def discover_components() -> dict:
-    """Inventario completo de componentes disponibles (Fase 4)."""
+    """Inventario completo de componentes disponibles."""
     return {
         "mcps": discover_mcps(),
         "skills": discover_skills(),

@@ -1,18 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: core_activity_store
-# DESCRIPTION: Puente entre procesos para el workflow en tiempo real (F1). El
-#   gateway (atlasgeo-gateway) y la WebUI/CLI son procesos SEPARADOS sin memoria
-#   compartida: el EventBus del gateway escribe cada evento como una linea JSON
-#   en un archivo (JSONL) y cualquier vista lo lee (tail). Sin sockets ni
-#   servicios nuevos; rotacion por tamano para no crecer indefinidamente.
-#   Los contadores de uso (tool_usage.json) NO se reescriben por evento: se
-#   acumulan en memoria y se vuelcan cada `flush_interval_s` (Timer) y al salir
-#   (atexit), con escritura atomica y lock entre procesos (config_store).
-# INPUTS: {"event": "dict {name, payload, ts}"}
-# OUTPUTS: {"jsonl": "logs/workflow_events.jsonl", "read_events": "list[dict]"}
-# DEPENDENCIES: [json, threading, atlasgeo_ai.paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Puente entre procesos para el workflow en tiempo real (F1). El gateway (atlasgeo-gateway) y la WebUI/CLI son
+procesos SEPARADOS sin memoria compartida: el EventBus del gateway escribe cada evento como una linea JSON en
+un archivo (JSONL) y cualquier vista lo lee (tail). Sin sockets ni servicios nuevos; rotacion por tamano para
+no crecer indefinidamente. Los contadores de uso (tool_usage.json) NO se reescriben por evento: se acumulan en
+memoria y se vuelcan cada `flush_interval_s` (Timer) y al salir (atexit), con escritura atomica y lock entre
+procesos (config_store)."""
 
 from __future__ import annotations
 
@@ -24,8 +15,8 @@ import weakref
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import logs_dir
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.paths import activity_events_path
+from atlasgeo_ai.core.config_store import atomic_write_text, file_lock
 
 EVENTS_FILENAME = "workflow_events.jsonl"
 USAGE_FILENAME = "tool_usage.json"   # contadores por herramienta; sobreviven a la rotacion del JSONL
@@ -38,7 +29,7 @@ MAX_EVENT_LINE_BYTES = 64 * 1024
 
 
 def events_path() -> Path:
-    return logs_dir() / EVENTS_FILENAME
+    return activity_events_path()
 
 
 def _num(value: Any, default: float = 0.0) -> float:

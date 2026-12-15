@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: webui_puentes_escritorio_tests
-# DESCRIPTION: Sistema > Configuración muestra los puentes de ArcGIS Pro, ENVI y Metashape con su estado
-#   (sin instalar / version antigua / instalado / conectado) y un boton que los instala como job de la consola.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "los puentes en vivo se instalan tambien desde la web"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Sistema > Configuración muestra los puentes de ArcGIS Pro, ENVI y Metashape con su estado (sin instalar /
+version antigua / instalado / conectado) y un boton que los instala como job de la consola."""
 
 from __future__ import annotations
 
@@ -18,8 +11,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.tools import console  # noqa: E402
-from atlasgeo_ai.views.webui.views import system  # noqa: E402
+from atlasgeo_ai.views.webui import jobs
+from atlasgeo_ai.views.webui.views import system
 
 
 @pytest.fixture()
@@ -75,32 +68,32 @@ class _Job:
 
 def test_jobs_registrados_y_con_titulo():
     for kind in ("install-arcgis-addin", "install-envi-extension", "install-metashape-bridge"):
-        assert kind in console.HANDLERS and kind in console.TITLES
+        assert kind in jobs.HANDLERS and kind in jobs.TITLES
 
 
 def test_job_de_metashape_instala_y_avisa(monkeypatch):
-    from atlasgeo_ai.commands import metashape_cmd
+    from atlasgeo_ai.builtin_mcps.metashape import bridge_setup as metashape_bridge
 
-    monkeypatch.setattr(metashape_cmd, "install", lambda: {"ok": True, "installed_to": "C:/x/scripts",
+    monkeypatch.setattr(metashape_bridge, "install", lambda: {"ok": True, "installed_to": "C:/x/scripts",
                                                            "bridge_version": "1.0.0"})
     job = _Job()
-    asyncio.run(console.h_install_metashape_bridge(job, {}))
+    asyncio.run(jobs.h_install_metashape_bridge(job, {}))
     assert job.lines[1][0] == "ok" and "C:/x/scripts" in job.lines[1][1]
 
 
 def test_job_de_envi_instala_y_avisa(monkeypatch):
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
-    monkeypatch.setattr(envi_cmd, "install", lambda: {"ok": True, "installed_to": "C:/x/atlasgeo_bridge.sav",
+    monkeypatch.setattr(envi_bridge, "install", lambda: {"ok": True, "installed_to": "C:/x/atlasgeo_bridge.sav",
                                                       "bridge_version": "2.1.0"})
     job = _Job()
-    asyncio.run(console.h_install_envi_extension(job, {}))
+    asyncio.run(jobs.h_install_envi_extension(job, {}))
     assert job.lines[1][0] == "ok" and "atlasgeo_bridge.sav" in job.lines[1][1]
 
 
 def test_job_de_envi_falla_con_el_mensaje(monkeypatch):
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
-    monkeypatch.setattr(envi_cmd, "install", lambda: {"ok": False, "error": "¿ENVI abierto? cierralo"})
+    monkeypatch.setattr(envi_bridge, "install", lambda: {"ok": False, "error": "¿ENVI abierto? cierralo"})
     with pytest.raises(SystemExit, match="ENVI abierto"):
-        asyncio.run(console.h_install_envi_extension(_Job(), {}))
+        asyncio.run(jobs.h_install_envi_extension(_Job(), {}))

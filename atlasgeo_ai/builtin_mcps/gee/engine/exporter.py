@@ -4,6 +4,7 @@ de gee_run_code; las descargas viejas de los scripts (`download_image`, `downloa
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 from dataclasses import dataclass
@@ -203,8 +204,13 @@ def _to_cog(path: str) -> None:
     from rasterio.shutil import copy as rio_copy
 
     tmp = f"{path}.cog.part"
-    rio_copy(path, tmp, driver="COG", compress="DEFLATE")
-    os.replace(tmp, path)
+    try:
+        rio_copy(path, tmp, driver="COG", compress="DEFLATE")
+        os.replace(tmp, path)
+    except BaseException:     # el .part puede pesar tanto como el GeoTIFF: no se deja junto al producto
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
 
 
 def export_table_local(table: Any, path: str, fmt: str) -> dict[str, Any]:
@@ -243,7 +249,7 @@ def export(
         try:
             got = export_image_local(obj, path, fmt, grid) if grid else export_table_local(obj, path, fmt)
             return {"status": "ok", "destination": "local", "format": fmt, **got}
-        except Exception as exc:  # noqa: BLE001 - con 'auto' un resultado grande sigue por Drive
+        except Exception as exc:  # con 'auto' un resultado grande sigue por Drive
             formats = IMAGE_FORMATS if kind == "image" else TABLE_FORMATS
             if requested != "auto" or not _too_large(exc) or "drive" not in formats[fmt]:
                 raise

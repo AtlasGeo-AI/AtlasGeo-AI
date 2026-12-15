@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_formats_tests
-# DESCRIPTION: Workflows de QGIS (.model3), ArcGIS Pro (.atbx/.tbx) y ENVI Modeler (.model): deteccion por
-#   contenido, pasos en orden de dependencias, entradas, validacion, adaptadores del gateway (argumentos, registro
-#   de la corrida), IDL generado para ENVI, worker de ArcGIS con arcpy simulado y busqueda de carpetas soltadas.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/workflow_formats.py, adaptadores y /api/locate-dir"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Workflows de QGIS (.model3), ArcGIS Pro (.atbx/.tbx) y ENVI Modeler (.model): deteccion por contenido, pasos
+en orden de dependencias, entradas, validacion, adaptadores del gateway (argumentos, registro de la corrida),
+IDL generado para ENVI, worker de ArcGIS con arcpy simulado y busqueda de carpetas soltadas."""
 
 from __future__ import annotations
 
@@ -18,7 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, workflow_formats as formats, workflows
+from atlasgeo_ai.core import config_store
+from atlasgeo_ai.tools import workflow_formats as formats
+from atlasgeo_ai.tools import workflows
 
 MODEL3 = """<!DOCTYPE model>
 <Option type="Map">
@@ -166,7 +161,8 @@ def test_validacion_de_entradas_y_herramienta(recetas):
 
 
 def test_adaptadores_del_gateway(recetas, monkeypatch):
-    from atlasgeo_ai.gateway import local_tools, workspace
+    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.workspaces import workspace
 
     for archivo in ("cuencas.model3", "clasificar.model", "caja.atbx"):
         workflows.add(str(recetas / archivo))

@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_workflows_tests
-# DESCRIPTION: Workflows de Metashape (F2-F4) con el Metashape simulado: validacion de orden y dependencias,
-#   lectura de parametros anidados, ejecucion fase por fase con Metashape.Tasks (pasos compuestos, enums por
-#   numero, parametros ignorados), fallo con paso_fallido y retomar, reporte final y registro en el cerebro;
-#   configuracion por workspace y modo vigilante (eventos, despertar solo ante error/atasco/fin).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "atlasgeo_metashape/batch.py, ops/workflow.py, tools/automatizacion.py, tools/vigilante.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Workflows de Metashape (F2-F4) con el Metashape simulado: validacion de orden y dependencias, lectura de
+parametros anidados, ejecucion fase por fase con Metashape.Tasks (pasos compuestos, enums por numero,
+parametros ignorados), fallo con paso_fallido y retomar, reporte final y registro en el cerebro; configuracion
+por workspace y modo vigilante (eventos, despertar solo ante error/atasco/fin)."""
 
 from __future__ import annotations
 
@@ -22,7 +15,8 @@ import pytest
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import batch, calibration, crs, dispatch
 from atlasgeo_ai.builtin_mcps.metashape.ops import processing, project, workflow
 from atlasgeo_ai.builtin_mcps.metashape.tests.conftest import wait_job
-from atlasgeo_ai.tools import automatizacion, config_store, resources, vigilante, workflows
+from atlasgeo_ai.core import config_store
+from atlasgeo_ai.tools import automatizacion, resources, vigilante, workflows
 
 RECETA = """<?xml version="1.0" encoding="UTF-8"?>
 <batchjobs version="2.2.1" save_project="true">
@@ -300,23 +294,22 @@ def test_job_watch_respeta_el_modo_vigilante(ws):
 
 
 def test_cli_y_webui_de_automatizacion(ws, capsys):
-    from atlasgeo_ai.tools import console
     from atlasgeo_ai.views.cli.main import _run_command
     from atlasgeo_ai.views.cli.parser import build_parser
-    from atlasgeo_ai.views.webui import registry
+    from atlasgeo_ai.views.webui import jobs, registry
 
     _run_command("workspace", build_parser().parse_args(["workspace", "config", "Obra", "--errores", "resolver",
                                                          "--vigilante", "on", "--geoide", "EGM2008",
                                                          "--calibracion-fija", "on"]))
     out = capsys.readouterr().out
     assert "errores=resolver" in out and "geoide=EGM2008" in out and automatizacion.get("Obra")["vigilante"] is True
-    html = registry.render("workspaces", console.state())
+    html = registry.render("workspaces", jobs.state())
     assert 'data-kind="set-automation"' in html and "resuelve solo" in html and "EGM2008" in html
     assert 'data-modal-select="Obra"' in html and '<template id="tpl-automation">' in html   # boton en la fila
     assert 'name="altura_fotos"' not in html and 'name="geoide"' in html and 'name="calibracion_fija"' in html
     assert '&quot;vigilante&quot;: true' in html and '&quot;geoide&quot;: &quot;EGM2008&quot;' in html
     for kind in ("set-automation", "validate-workflow", "decide-confirmation"):
-        assert kind in console.HANDLERS and kind in console.TITLES
+        assert kind in jobs.HANDLERS and kind in jobs.TITLES
 
 
 # ---- Politica "pedir confirmacion": propuesta, decision del usuario y bloqueo del reintento ---------------------
@@ -371,7 +364,8 @@ def test_rechazar_y_proponer_de_nuevo_reemplaza(ws, tmp_path):
 
 
 def test_tool_job_confirmation_y_workflow_run_bloqueado(ws, tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import local_tools, workspace
+    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.workspaces import workspace
 
     xml = tmp_path / "r.xml"
     xml.write_text(RECETA, encoding="utf-8")
@@ -408,7 +402,8 @@ def test_workflow_run_con_calltoolresult_real(ws, tmp_path, monkeypatch):
     """El router real devuelve CallToolResult (pydantic), no dict: no debe romper y debe leer job_id y errores."""
     from mcp.types import CallToolResult, TextContent
 
-    from atlasgeo_ai.gateway import local_tools, tool_results, workspace
+    from atlasgeo_ai.gateway import local_tools, tool_results
+    from atlasgeo_ai.workspaces import workspace
 
     xml = tmp_path / "r.xml"
     xml.write_text(RECETA, encoding="utf-8")
@@ -433,17 +428,17 @@ def test_workflow_run_con_calltoolresult_real(ws, tmp_path, monkeypatch):
 
 
 def test_cli_y_webui_de_confirmaciones(ws, tmp_path, capsys):
-    from atlasgeo_ai.tools import confirmaciones, console
+    from atlasgeo_ai.tools import confirmaciones
     from atlasgeo_ai.views.cli.main import _run_command
     from atlasgeo_ai.views.cli.parser import build_parser
-    from atlasgeo_ai.views.webui import registry
+    from atlasgeo_ai.views.webui import jobs, registry
 
     xml = tmp_path / "r.xml"
     xml.write_text(RECETA, encoding="utf-8")
     workflows.add(str(xml), "Receta")
     _fallo("Receta")
     item = confirmaciones.proponer("Obra", "Receta", "Retomo en el DEM con calidad media")
-    html = registry.render("workspaces", console.state())
+    html = registry.render("workspaces", jobs.state())
     assert "Confirmaciones pendientes" in html and "Retomo en el DEM" in html
     assert 'data-job="decide-confirmation"' in html and 'data-decision="aprobar"' in html
     _run_command("confirmacion", build_parser().parse_args(["confirmacion", "list"]))
@@ -479,7 +474,7 @@ def test_add_photos_conserva_o_fija_el_utm(fake_metashape, tmp_path):
 
 def test_add_photos_y_process_photos_toman_el_utm_del_workspace(env, monkeypatch):
     from atlasgeo_ai.builtin_mcps.metashape.ops import common
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     tmp, photos = env
     monkeypatch.setattr(common, "workspace_containing", lambda p: "Obra" if str(tmp) in str(p) else None)
@@ -535,3 +530,27 @@ def test_calibracion_fija_desde_el_exif_y_realinea(fake_metashape, tmp_path):
     with pytest.raises(OpError, match="focal"):
         calibration.fix_calibration(fake_metashape, ch)
     assert ops_stages.st_align(ctx, ch, {}, lambda pct: None).get("calibracion_fija") is None
+
+
+def test_poda_los_jobs_terminados_hace_mas_de_un_dia(tmp_path, monkeypatch):
+    """`_atlasgeo_jobs` junto al .psx y jobs.json no crecen sin fin; lo que sigue corriendo no se toca."""
+    import json
+    import time
+
+    from atlasgeo_ai.builtin_mcps.metashape.session import jobs
+
+    monkeypatch.setattr(jobs, "index_path", lambda: tmp_path / "jobs.json")
+    root = tmp_path / "proyecto" / "_atlasgeo_jobs"
+    viejo = time.time() - 30 * 3600
+    idx = {}
+    for job_id, state, updated in (("viejo", "done", viejo), ("corriendo", "running", viejo),
+                                   ("reciente", "error", time.time())):
+        (root / job_id).mkdir(parents=True)
+        (root / job_id / "progress.json").write_text(json.dumps({"state": state, "updated_at": updated}))
+        idx[job_id] = {"dir": str(root / job_id), "mode": "headless"}
+    idx["sin_carpeta"] = {"dir": str(root / "no_existe"), "mode": "headless"}
+    (tmp_path / "jobs.json").write_text(json.dumps(idx))
+
+    assert jobs.prune_finished() == 2
+    assert sorted(jobs.load_index()) == ["corriendo", "reciente"]
+    assert not (root / "viejo").exists()

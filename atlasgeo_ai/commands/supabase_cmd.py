@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: commands_supabase_cmd
-# DESCRIPTION: `atlasgeo supabase status|connect|test|disconnect`: conecta el MCP alojado de Supabase A TRAVES de
-#   AtlasGeo (token con alcance + ID de proyecto; sin Node). El token se pide por --token-env o por prompt oculto
-#   (evita dejarlo en el historial del shell) y vive solo en el perfil local. Tras guardar, recarga el gateway.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "estado sin secretos"}
-# DEPENDENCIES: [tools.config_store, tools.supabase_mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""`atlasgeo supabase status|connect|test|disconnect`: conecta el MCP alojado de Supabase A TRAVES de AtlasGeo
+(token con alcance + ID de proyecto; sin Node). El token se pide por --token-env o por prompt oculto (evita
+dejarlo en el historial del shell) y vive solo en el perfil local. Tras guardar, recarga el gateway."""
 
 from __future__ import annotations
 
@@ -15,8 +8,9 @@ import asyncio
 import getpass
 import sys
 
+from atlasgeo_ai.commands import gateway_reload
 from atlasgeo_ai.tools import supabase_mcp as sm
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 
 
 def _show(pub: dict) -> None:
@@ -31,9 +25,7 @@ def _show(pub: dict) -> None:
 
 
 def _reload_gateway() -> None:
-    from atlasgeo_ai.views.cli import handlers
-
-    handlers._print_reload(handlers._request_reload(), announce_missing=False)
+    gateway_reload.print_reload(gateway_reload.request_reload(), announce_missing=False)
 
 
 def cmd_status(_args) -> None:

@@ -1,26 +1,20 @@
-# ==============================================================================
-# SCRIPT_ID: gee_previews
-# DESCRIPTION: Vistas previas de Earth Engine (gee_preview) de un workspace, para que el visor de la WebUI las
-#   muestre solas como capas. Solo se guarda la direccion de las teselas (viven en Google y caducan en horas) y su
-#   leyenda: nada se descarga. Archivo `<workspace>/.atlasgeo/gee_previews.json`, con las ultimas MAX_PREVIEWS.
-#   Junto a cada una, en `gee_previews/<id>.json`, el grafo de su imagen (la receta de Earth Engine, no pixeles): con
-#   el el inspector del visor pide a Google el valor de un pixel.
-# INPUTS: {"workspace": "str", "preview": "dict {name, tile_url, vis, bounds, stats, region}"}
-# OUTPUTS: {"previews": "list[dict] vigentes (mas nuevas primero)"}
-# DEPENDENCIES: [tools.gee_recipes]
-# EPSG_TARGET: 4326 (bounds)
-# ==============================================================================
+"""Vistas previas de Earth Engine (gee_preview) de un workspace, para que el visor de la WebUI las muestre solas
+como capas. Solo se guarda la direccion de las teselas (viven en Google y caducan en horas) y su leyenda: nada
+se descarga. Archivo `<workspace>/.atlasgeo/gee_previews.json`, con las ultimas MAX_PREVIEWS. Junto a cada
+una, en `gee_previews/<id>.json`, el grafo de su imagen (la receta de Earth Engine, no pixeles): con el el
+inspector del visor pide a Google el valor de un pixel."""
 
 from __future__ import annotations
 
 import json
-import os
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.core.fsutil import write_json
 from atlasgeo_ai.paths import workspace_meta_dir
+from atlasgeo_ai.workspaces.pathguard import registered_root
 
 PREVIEWS_FILE = "gee_previews.json"
 MAX_PREVIEWS = 12                   # las mas recientes; las anteriores se olvidan
@@ -30,9 +24,7 @@ STORED_KEYS = ("name", "tile_url", "vis", "bounds", "stats", "region", "source",
 
 
 def _path(workspace: str) -> Path | None:
-    from atlasgeo_ai.tools.gee_recipes import _workspace_root
-
-    root = _workspace_root(workspace)
+    root = registered_root(workspace)
     return workspace_meta_dir(root) / PREVIEWS_FILE if root else None
 
 
@@ -45,10 +37,7 @@ def _read(p: Path) -> list[dict[str, Any]]:
 
 
 def _write(p: Path, items: list[dict[str, Any]]) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")                  # atomico: el visor nunca lee un archivo a medias
-    tmp.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
+    write_json(p, items, indent=None)                   # atomico: el visor nunca lee un archivo a medias
     kept = {d.get("id") for d in items}
     graphs = p.parent / GRAPHS_DIR
     if graphs.is_dir():                                 # el grafo se va con su vista previa

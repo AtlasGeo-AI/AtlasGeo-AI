@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_postgis_requisito_tests
-# DESCRIPTION: PostGIS como REQUISITO para migrar a Supabase: el plan lo senala, la ejecucion se detiene sin el (no lo
-#   instala en silencio), `install_postgis=True`/comando/boton lo instalan con el SQL de Supabase (esquema
-#   `extensions`), estado y comando `postgis enable`, y endpoints de la WebUI.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "plan, requisito, SQL, CLI, endpoints"}
-# DEPENDENCIES: [pytest, asyncpg, aiosqlite]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""PostGIS como REQUISITO para migrar a Supabase: el plan lo senala, la ejecucion se detiene sin el (no lo
+instala en silencio), `install_postgis=True`/comando/boton lo instalan con el SQL de Supabase (esquema
+`extensions`), estado y comando `postgis enable`, y endpoints de la WebUI."""
 
 # ruff: noqa: F811  (el fixture `entorno` se reutiliza importandolo de test_migrate)
 
@@ -23,8 +16,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 pytest.importorskip("asyncpg")
-from atlasgeo_ai.gateway import migrate, postgis  # noqa: E402
-from atlasgeo_ai.gateway.tests.test_migrate import FakeTarget, entorno  # noqa: E402,F401  (fixture reutilizado)
+from atlasgeo_ai.gateway import migrate
+from atlasgeo_ai.databases import postgis
+from atlasgeo_ai.gateway.tests.test_migrate import FakeTarget, entorno  # noqa: F401  (fixture reutilizado)
 
 
 class NoPostgis(FakeTarget):

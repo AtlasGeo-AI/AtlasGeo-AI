@@ -1,31 +1,28 @@
-# ==============================================================================
-# SCRIPT_ID: tools_tool_registry
-# DESCRIPTION: Registro de las tools reutilizables de AtlasGeo (~/.atlasgeo/tools/<servidor>/): las lee de sus
-#   fichas <nombre>.json (las escribe el servidor al validar la tool), para listarlas y buscarlas sin abrir el
-#   programa. Cada tool vive en el toolbox "AtlasGeo-AI" de su programa y se ejecuta con la herramienta nativa
-#   que indica su ficha (`run_with`). En el cerebro cada tool es una referencia (nodo sin codigo) bajo
-#   mcp:<programa> -> AtlasGeo-AI -> grupo: se registra al guardarla, se borra al quitarla, queda `missing` si su
-#   archivo desaparece por fuera y suma un uso cada vez que se ejecuta.
-# INPUTS: {"server": "str|None", "query": "str"}
-# OUTPUTS: {"list[dict]": "fichas de tools con su servidor"}
-# DEPENDENCIES: [paths, tools.capabilities, brain.references]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Registro de las tools reutilizables de AtlasGeo (~/.atlasgeo/tools/<servidor>/): las lee de sus fichas
+<nombre>.json (las escribe el servidor al validar la tool), para listarlas y buscarlas sin abrir el programa.
+Cada tool vive en el toolbox "AtlasGeo-AI" de su programa y se ejecuta con la herramienta nativa que indica su
+ficha (`run_with`). En el cerebro cada tool es una referencia (nodo sin codigo) bajo mcp:<programa> ->
+AtlasGeo-AI -> grupo: se registra al guardarla, se borra al quitarla, queda `missing` si su archivo desaparece
+por fuera y suma un uso cada vez que se ejecuta."""
 
 from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
+from atlasgeo_ai.core.text import search_tokens
 from atlasgeo_ai.paths import tools_root
 from atlasgeo_ai.tools import tool_metadata
-from atlasgeo_ai.tools.capabilities import search_tokens
 
 CARD_SUFFIX = ".json"
+# Nombre de una tool del toolbox AtlasGeo-AI: el mismo en todos los programas (es su id y el nombre del archivo).
+NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,62}$")
 # Grupo de una tool: un solo nivel dentro de la caja (AtlasGeo-AI > Grupo) en todos los programas. Cada uno lo
 # traduce a su forma: group() en QGIS, category en ArcGIS Pro, submenu en Metashape, toolbox en RustGIS.
 GROUP_MAX_CHARS = 40
@@ -40,6 +37,37 @@ TOOLBOX_NAME = "AtlasGeo-AI"
 # Herramienta nativa que ejecuta una tool de la caja y el argumento que la nombra (para contar sus usos).
 RUN_ARGS = {"run_processing": "algorithm", "run_arcpy_tool": "tool_name", "run_metashape_tool": "tool",
             "run_rustgis_tool": "tool", "colab_run_script": "script_id"}
+
+
+@dataclass(frozen=True)
+class ToolboxServer:
+    """Programa con caja de herramientas AtlasGeo-AI: como se reconoce una tool en el codigo, que tool del servidor
+    la valida e instala, cual da su plantilla y cual ejecuta el codigo que no es una tool (None: el programa no
+    ejecuta codigo suelto y ese codigo se prueba en el sandbox local)."""
+
+    label: str
+    tool_mark: str
+    tool_shape: str
+    save_tool: str
+    template_tool: str
+    run_code_tool: str | None
+    code_takes_reason: bool = True     # la tool de codigo exige `reason` (QGIS, ArcGIS); la de Metashape no lo tiene
+    description_hint: str = "atributo `description` de la clase"   # donde declara la tool que hace
+
+
+TOOLBOX_SERVERS = {
+    "qgis": ToolboxServer("QGIS", "QgsProcessingAlgorithm", "una clase QgsProcessingAlgorithm", "save_atlasgeo_tool",
+                          "atlasgeo_tool_template", "run_qgis_code", description_hint="`shortHelpString()` de la tool"),
+    "arcgispro": ToolboxServer("ArcGIS Pro", "def getParameterInfo", "una clase con getParameterInfo y execute",
+                               "save_atlasgeo_tool_arcgis", "atlasgeo_tool_template_arcgis", "run_arcpy_code",
+                               description_hint="`self.description` en `__init__`"),
+    "metashape": ToolboxServer("Metashape", "def execute(self, ctx", "una clase con parameters y execute(self, ctx, "
+                               "params)", "save_atlasgeo_tool_metashape", "atlasgeo_tool_template_metashape",
+                               "run_metashape_code", code_takes_reason=False),
+    "rustgis": ToolboxServer("RustGIS", "def execute(self, ctx", "una clase con parameters (cada uno con su kind) y "
+                             "execute(self, ctx, params)", "save_atlasgeo_tool_rustgis", "atlasgeo_tool_template_rustgis",
+                             None),
+}
 
 
 def _read_card(path: Path) -> dict[str, Any] | None:
@@ -101,6 +129,52 @@ def group_problem(group: Any) -> str | None:
     if len(group.strip()) > GROUP_MAX_CHARS:
         return f"grupo {group!r}: hasta {GROUP_MAX_CHARS} caracteres"
     return None
+
+
+def name_rule_problem(name: str, example: str) -> str | None:
+    """Por que el nombre no vale como tool (None si vale); `example` es un nombre tipico del programa."""
+    if NAME_PATTERN.match(name or ""):
+        return None
+    return f"tool_name: minusculas, numeros y '_' (3-63 caracteres, empieza por letra), p. ej. {example}"
+
+
+def exists_problem(dest: Path, tool_id: str, overwrite: bool) -> str | None:
+    """Una tool que ya existe no se pisa sin pedirlo (None si se puede guardar)."""
+    if dest.is_file() and not overwrite:
+        return (f"Ya existe la tool {tool_id}: reutilizala, o pasa overwrite=true para reemplazarla "
+                "(la version anterior se archiva).")
+    return None
+
+
+def make_card(name: str, server: str, tool_id: str, run_tool: str, run_with: str, report: dict[str, Any],
+              outputs: list[Any] | None = None, **extra: Any) -> dict[str, Any]:
+    """Ficha .json de una tool validada (la leen el gateway y el cerebro: mismas claves en todos los programas).
+    `outputs` fija las salidas cuando el programa no las declara; `extra`, claves propias del programa."""
+    return {
+        "tool_id": tool_id, "name": name, "server": server, **extra,
+        "display_name": report.get("display_name") or name, "description": report.get("description") or "",
+        "group": report.get("group") or "",
+        "parameters": report.get("parameters") or [],
+        "outputs": outputs if outputs is not None else report.get("outputs") or [],
+        "run_tool": run_tool, "run_with": run_with, "updated": datetime.now().isoformat(timespec="seconds"),
+    }
+
+
+def install(dest: Path, code: str, card: dict[str, Any]) -> dict[str, Any]:
+    """Instala una tool ya validada: comprueba su grupo, archiva la version anterior y escribe el codigo y su ficha."""
+    from atlasgeo_ai.tools import script_registry
+
+    group_error = group_problem(card.get("group"))
+    if group_error:
+        return {"saved": False, "error": group_error}
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    previous = script_registry.archive_previous(dest, code)
+    dest.write_text(code, encoding="utf-8")
+    dest.with_suffix(CARD_SUFFIX).write_text(json.dumps(card, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    out: dict[str, Any] = {"saved": True, "tool_id": card["tool_id"], "path": str(dest), "card": card}
+    if previous is not None:
+        out["replaced_version"] = str(previous)
+    return out
 
 
 def summary(card: dict[str, Any]) -> dict[str, Any]:
@@ -203,19 +277,19 @@ def _is_toolbox_node(node: dict[str, Any]) -> bool:
 
 
 def sync_brain() -> dict[str, Any]:
-    """Pone el cerebro al dia con las cajas: registra todas las tools instaladas y marca `missing` las que ya no estan
-    (borradas por fuera de AtlasGeo)."""
+    """Pone el cerebro al dia con las cajas: registra todas las tools instaladas y quita las que ya no estan (borradas
+    por fuera de AtlasGeo)."""
     cards = iter_tools()
     for card in cards:
         references.register(brain_reference(card))
     servers = {c["server"] for c in cards} | {n["meta"]["server"] for n in references.nodes(
         kind="tool", include_missing=True, where=_is_toolbox_node)}
-    missing = 0
+    removed = 0
     for server in sorted(servers):
-        references.reconcile(server, [c["name"] for c in cards if c["server"] == server], where=_is_toolbox_node)
-        missing += len(references.nodes(server, kind="tool", include_missing=True,
-                                        where=lambda n: _is_toolbox_node(n) and n["meta"].get("missing")))
-    return {"tools": len(cards), "missing": missing}
+        _new, gone = references.reconcile(server, [c["name"] for c in cards if c["server"] == server],
+                                          where=_is_toolbox_node)
+        removed += len(gone)
+    return {"tools": len(cards), "removed": removed}
 
 
 def card_for_call(call: str, arguments: dict[str, Any] | None) -> dict[str, Any] | None:

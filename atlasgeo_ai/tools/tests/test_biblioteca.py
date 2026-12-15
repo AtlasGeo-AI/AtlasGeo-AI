@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: biblioteca_tests
-# DESCRIPTION: Biblioteca global y registro de Workflows: alias + sistema de coordenadas obligatorio, escaneo con
-#   CRS/bbox/resolucion, exclusion (BDs, vectores, proyectos y workflows NO van en la Biblioteca), archivos en
-#   otro CRS, fotos con GPS y grupos de fotos, alcance (no se mezcla con workspaces), busqueda por tipo/texto/AOI,
-#   resolucion workspace-primero, workflows independientes (pasos, version al editar), tools, CLI y WebUI.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de tools/biblioteca.py, tools/workflows.py y sus integraciones"}
-# DEPENDENCIES: [pytest, rasterio, pillow]
-# EPSG_TARGET: 32718 (datos de prueba) / 4326 (busqueda)
-# ==============================================================================
+"""Biblioteca global y registro de Workflows: alias + sistema de coordenadas obligatorio, escaneo con
+CRS/bbox/resolucion, exclusion (BDs, vectores, proyectos y workflows NO van en la Biblioteca), archivos en
+otro CRS, fotos con GPS y grupos de fotos, alcance (no se mezcla con workspaces), busqueda por tipo/texto/AOI,
+resolucion workspace-primero, workflows independientes (pasos, version al editar), tools, CLI y WebUI."""
 
 from __future__ import annotations
 
@@ -21,7 +14,8 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-from atlasgeo_ai.tools import biblioteca, config_store, resources, workflows
+from atlasgeo_ai.tools import biblioteca, resources, workflows
+from atlasgeo_ai.core import config_store
 
 BATCH = ('<?xml version="1.0" encoding="UTF-8"?>\n<batchjobs version="2.2.1" save_project="true">\n'
          '  <job name="AlignPhotos" target="all"><mask_tiepoints>false</mask_tiepoints></job>\n'
@@ -275,10 +269,9 @@ def test_tools_del_gateway(perfil, oxapampa):
 
 
 def test_cli_y_webui(perfil, oxapampa, capsys):
-    from atlasgeo_ai.tools import console
     from atlasgeo_ai.views.cli.main import _run_command
     from atlasgeo_ai.views.cli.parser import build_parser
-    from atlasgeo_ai.views.webui import registry
+    from atlasgeo_ai.views.webui import jobs, registry
 
     def cli(*argv):
         args = build_parser().parse_args(list(argv))
@@ -290,14 +283,14 @@ def test_cli_y_webui(perfil, oxapampa, capsys):
     cli("workflow", "show", "flujo_dron")
     out = capsys.readouterr().out
     assert "Oxapampa" in out and "EPSG:32718" in out and "AlignPhotos" in out
-    state = console.state()
+    state = jobs.state()
     html = registry.render("biblioteca", state)
     assert "Oxapampa" in html and 'name="crs"' in html and "EPSG:4326" in html and "descripcion" not in html
     assert 'data-catalog-src="biblioteca"' in html
     wf_html = registry.render("workflows", state)
     assert "flujo_dron" in wf_html and 'data-kind="add-workflow"' in wf_html and "Metashape" in wf_html and "paso" in wf_html
     for kind in ("add-biblioteca", "rescan-biblioteca", "remove-biblioteca", "add-workflow", "remove-workflow"):
-        assert kind in console.HANDLERS and kind in console.TITLES
+        assert kind in jobs.HANDLERS and kind in jobs.TITLES
 
 
 # ---- carpeta de scripts ----------------------------------------------------------------------------------------

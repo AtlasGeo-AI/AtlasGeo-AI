@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_core_deps
-# DESCRIPTION: Dependencias opcionales (laspy, rasterio, PDAL), mensajes de error y límites comunes del servidor LiDAR.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Dependencias opcionales (laspy, rasterio, PDAL), mensajes de error y límites comunes del servidor LiDAR."""
 
 from __future__ import annotations
@@ -35,11 +27,11 @@ try:
     import rasterio
     from rasterio.transform import from_origin
 
-    _RASTERIO_AVAILABLE = True
+    RASTERIO_AVAILABLE = True
 except ImportError:  # pragma: no cover
     rasterio = None  # type: ignore[assignment]
     from_origin = None  # type: ignore[assignment]
-    _RASTERIO_AVAILABLE = False
+    RASTERIO_AVAILABLE = False
 
 # Paquete pip 'pdal' (opcional): en Windows solo se instala con libpdal nativo (`conda install -c conda-forge
 # python-pdal`). Sin él se usa el ejecutable `pdal` por línea de comandos (pdal_cli).
@@ -54,7 +46,7 @@ _PDAL_AVAILABLE = pdal is not None or _PDAL_EXE is not None
 
 _LASPY_ERROR = "Falta 'laspy' (extra de LiDAR). Instálalo con: `atlasgeo install extras lidar`."
 
-_RASTERIO_ERROR = "Falta 'rasterio', que viene con AtlasGeo: reinstala con `uv tool install --reinstall atlasgeo-ai`."
+RASTERIO_ERROR = "Falta 'rasterio', que viene con AtlasGeo: reinstala con `uv tool install --reinstall atlasgeo-ai`."
 
 _PDAL_ERROR = (
     "No se encontró PDAL (opcional). AtlasGeo usa el ejecutable `pdal` si existe en QGIS/OSGeo4W, conda o el PATH "

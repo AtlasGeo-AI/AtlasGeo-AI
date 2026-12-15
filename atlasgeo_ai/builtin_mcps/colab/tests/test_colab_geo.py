@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: colab_geo_tests
-# DESCRIPTION: Tests offline de lo espacial del cuaderno de Colab: el codigo de la maquina (capas del kernel, vista en
-#   el mapa de vectores y rasters, guardar una capa) corre aqui con geopandas/rasterio reales y un IPython falso; los
-#   avisos geoespaciales al terminar una celda; enviar una capa (extraccion de una base, archivos de un workspace,
-#   linaje); scripts reutilizables con PARAMS; informe HTML con linaje; abrir en el SIG por el gateway.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento con dobles de la maquina, de Google y del gateway"}
-# DEPENDENCIES: [pytest, geopandas, rasterio, shapely, pillow]
-# EPSG_TARGET: 4326 y 32718 (capas de prueba)
-# ==============================================================================
+"""Tests offline de lo espacial del cuaderno de Colab: el codigo de la maquina (capas del kernel, vista en el
+mapa de vectores y rasters, guardar una capa) corre aqui con geopandas/rasterio reales y un IPython falso; los
+avisos geoespaciales al terminar una celda; enviar una capa (extraccion de una base, archivos de un workspace,
+linaje); scripts reutilizables con PARAMS; informe HTML con linaje; abrir en el SIG por el gateway."""
 
 from __future__ import annotations
 
@@ -217,9 +210,9 @@ class FakeColab:
 def workspace(tmp_path, monkeypatch):
     root = tmp_path / "ws"
     root.mkdir()
-    monkeypatch.setattr("atlasgeo_ai.gateway.workspace.workspace_info",
+    monkeypatch.setattr("atlasgeo_ai.workspaces.workspace.workspace_info",
                         lambda name: {"name": name, "path": str(root), "epsg": 32718} if name == "ws" else None)
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.workspace_roots", lambda: {"ws": root})
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard.workspace_roots", lambda: {"ws": root})
     monkeypatch.setattr("atlasgeo_ai.tools.biblioteca.carpetas", lambda: {})
     return root
 
@@ -268,7 +261,7 @@ def test_tabla_sin_geometria_de_una_base_llega_como_dataframe(workspace, monkeyp
     with sqlite3.connect(db) as con:
         con.execute("CREATE TABLE lecturas (estacion TEXT, valor REAL)")
         con.executemany("INSERT INTO lecturas VALUES (?, ?)", [("A", 1.5), ("B", 2.0), ("A", 3.0)])
-    monkeypatch.setattr("atlasgeo_ai.gateway.spatial.resolve_db_path", lambda name: str(db))
+    monkeypatch.setattr("atlasgeo_ai.databases.spatial.resolve_db_path", lambda name: str(db))
     assert {"schema": "", "table": "lecturas", "geometry": None} in geo.db_tables("spatial_db", "medidas")
     colab = FakeColab()
     geo.send_layer(colab, "spatial_db", name="medidas", table="lecturas", where="estacion = 'A'", workspace="ws")
@@ -434,7 +427,7 @@ def test_abrir_en_qgis_solo_archivos_de_un_workspace(tmp_path, monkeypatch):
     capa.write_text("x")
     fuera = tmp_path / "fuera.gpkg"
     fuera.write_text("x")
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard._roots", lambda: {"ws": root.resolve()})
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard._roots", lambda: {"ws": root.resolve()})
     ok = FakeClient({"content": [{"type": "text", "text": json.dumps({"status": "ok"})}]})
     res = asyncio.run(gis_open.open_layer(FakeRouter(ok), "qgis", str(capa)))
     assert res["program"] == "QGIS" and ok.calls == [("load_layer_from_path", {"path": str(capa.resolve()), "name": "pozos"})]

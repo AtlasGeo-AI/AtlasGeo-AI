@@ -4,10 +4,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-import pytest  # noqa: E402
+import pytest
 
 pytest.importorskip("mcp")
-from atlasgeo_ai.builtin_mcps.rustgis import server as rg  # noqa: E402
+from atlasgeo_ai.builtin_mcps.rustgis import server as rg
 
 
 def test_args_siempre_con_yes_y_attach_solo_en_attach():

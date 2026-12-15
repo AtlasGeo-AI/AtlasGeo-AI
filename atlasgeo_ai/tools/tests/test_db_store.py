@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: db_store_tests
-# DESCRIPTION: Crear bases (GeoPackage, SpatiaLite, Geodatabase) en el workspace y guardar capas como tablas, sin
-#   ningun programa: modulo, tools del gateway (db_create / db_save_layers), CLI y uso desde una receta
-#   (crear -> guardar, reemplazo solo con confirmacion, nunca en una base global).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/db_store.py, gateway, CLI spatialite create/save, recipe_runner"}
-# DEPENDENCIES: [pytest, geopandas, pyogrio, fiona]
-# EPSG_TARGET: 32718 (datos de prueba)
-# ==============================================================================
+"""Crear bases (GeoPackage, SpatiaLite, Geodatabase) en el workspace y guardar capas como tablas, sin ningun
+programa: modulo, tools del gateway (db_create / db_save_layers), CLI y uso desde una receta (crear ->
+guardar, reemplazo solo con confirmacion, nunca en una base global)."""
 
 from __future__ import annotations
 
@@ -21,7 +14,8 @@ import pyogrio
 import pytest
 from shapely.geometry import box
 
-from atlasgeo_ai.tools import config_store, db_store, recipe_runner, recipes
+from atlasgeo_ai.core import config_store
+from atlasgeo_ai.tools import db_store, recipe_runner, recipes
 
 
 @pytest.fixture()
@@ -37,7 +31,7 @@ def ws(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("fmt, ext", [("gpkg", ".gpkg"), ("spatialite", ".sqlite"), ("gdb", ".gdb")])
 def test_crear_guardar_y_reemplazar(ws, fmt, ext):
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
 
     res = db_store.create(fmt, "resultados", ws)
     path = Path(ws["path"]) / "outputs" / f"resultados{ext}"
@@ -68,7 +62,8 @@ def test_no_escribe_en_bases_globales(ws, tmp_path):
 
 def test_tools_del_gateway_y_cli(ws, monkeypatch, capsys):
     from atlasgeo_ai.commands import db_cmd
-    from atlasgeo_ai.gateway import local_tools, pathguard, workspace
+    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.workspaces import pathguard, workspace
 
     monkeypatch.setattr(workspace, "focus_workspace", lambda: "ws1")
     monkeypatch.setattr(pathguard, "workspace_roots", lambda: {"ws1": Path(ws["path"])})
@@ -115,7 +110,8 @@ def test_receta_crea_la_base_y_guarda_los_resultados(ws):
 
 
 def test_base_en_otro_workspace(ws, tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import local_tools, pathguard, workspace
+    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.workspaces import pathguard, workspace
 
     otro = tmp_path / "otro"
     otro.mkdir()
@@ -133,7 +129,7 @@ def test_base_en_otro_workspace(ws, tmp_path, monkeypatch):
 
 
 def test_caja_workspace_copia_una_gdb(ws, tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import pathguard
+    from atlasgeo_ai.workspaces import pathguard
 
     destino = tmp_path / "destino"
     destino.mkdir()

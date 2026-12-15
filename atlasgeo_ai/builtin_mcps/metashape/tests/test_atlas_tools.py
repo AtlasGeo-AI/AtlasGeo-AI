@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_atlas_tools_tests
-# DESCRIPTION: Tools de AtlasGeo-AI para Metashape (sin Metashape real): regla de carga, parametros (defecto, tipos,
-#   booleanos escritos), escritura del proyecto solo si la tool lo declara, y guardado/ejecucion del lado del
-#   servidor (validacion sin ventana con el proyecto en solo lectura, ficha, menu de la ventana, solo el gateway).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "atlasgeo_metashape.atlas_tools y ops.tools"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tools de AtlasGeo-AI para Metashape (sin Metashape real): regla de carga, parametros (defecto, tipos,
+booleanos escritos), escritura del proyecto solo si la tool lo declara, y guardado/ejecucion del lado del
+servidor (validacion sin ventana con el proyecto en solo lectura, ficha, menu de la ventana, solo el gateway)."""
 
 from __future__ import annotations
 

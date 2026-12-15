@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_points_edit
-# DESCRIPTION: Edición de nubes: filtrado por clase/altura/ruido estadístico y recorte por rectángulo.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Edición de nubes: filtrado por clase/altura/ruido estadístico y recorte por rectángulo."""
 
 from __future__ import annotations
@@ -21,7 +13,7 @@ from atlasgeo_ai.builtin_mcps.lidar.core.io import _SAME_FILE_ERROR, _atomic_out
 from atlasgeo_ai.builtin_mcps.lidar.core.spatial import _mean_knn_distance
 
 
-def _filter_points_impl(
+def filter_points_impl(
     input_path: str,
     output_path: str,
     keep_classifications: list[int] | None = None,
@@ -135,7 +127,7 @@ def _filter_points_impl(
         return {"error": f"Falló el filtrado de puntos: {exc}"}
 
 
-def _clip_points_impl(input_path: str, output_path: str, bbox: list[float]) -> dict[str, Any]:
+def clip_points_impl(input_path: str, output_path: str, bbox: list[float]) -> dict[str, Any]:
     """Lógica plana de `clip_points` (reutilizable por la WebUI)."""
     missing = _missing_deps()
     if missing:

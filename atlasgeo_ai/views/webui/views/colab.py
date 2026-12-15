@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_colab
-# DESCRIPTION: Vista Colab de la WebUI: Python en la maquina gratuita de Google Colab del usuario. Barra de la maquina
-#   en un menu pequeño (CPU/GPU/TPU, conectar, interrumpir, reiniciar, desconectar) y un cuaderno como el de Colab:
-#   celdas con su propio boton de ejecutar y sus salidas (texto, errores, graficos, tablas y mapas); lo que ejecutan el
-#   LLM o un workflow entra como celda. Archivos de la maquina y cuadernos .ipynb (guardar, abrir, abrir en Colab).
-#   La cuenta y los ajustes viven en Sistema > Configuracion (CONNECTION_CARD). Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.registry]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Vista Colab de la WebUI: Python en la maquina gratuita de Google Colab del usuario. Barra de la maquina en un
+menu pequeño (CPU/GPU/TPU, conectar, interrumpir, reiniciar, desconectar) y un cuaderno como el de Colab:
+celdas con su propio boton de ejecutar y sus salidas (texto, errores, graficos, tablas y mapas); lo que
+ejecutan el LLM o un workflow entra como celda. Archivos de la maquina y cuadernos .ipynb (guardar, abrir,
+abrir en Colab). La cuenta y los ajustes viven en Sistema > Configuracion (CONNECTION_CARD). Sin LLM."""
 
 from __future__ import annotations
 

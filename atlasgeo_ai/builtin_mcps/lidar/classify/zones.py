@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_zones
-# DESCRIPTION: Clasificación de nubes grandes por zonas (rectángulos), una tras otra y con RAM acotada.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Clasificación de nubes grandes por zonas (rectángulos), una tras otra y con RAM acotada."""
 
 from __future__ import annotations
@@ -187,7 +179,11 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
         except (KeyError, TypeError, ValueError, IndexError):
             pass
     split_dir = tempfile.mkdtemp(prefix="atlasgeo_zones_")
-    writer = laspy.open(tmp_path, mode="w", header=hdr)
+    try:
+        writer = laspy.open(tmp_path, mode="w", header=hdr)
+    except BaseException:      # carpeta sin permiso o disco lleno: la carpeta de zonas no se queda en %TEMP%
+        shutil.rmtree(split_dir, ignore_errors=True)
+        raise
     try:
         zone_files: dict[int, str] = {}
         try:
@@ -312,7 +308,11 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
     if written == 0:                                                     # nada nuevo: el resultado anterior (si había) queda intacto
         _rm_quiet(tmp_path)
         return {"error": "Detenido antes de terminar ninguna zona." if cancelled else "Ninguna zona produjo puntos (revisa los rectángulos y los errores)."}
-    os.replace(tmp_path, output_path)
+    try:
+        os.replace(tmp_path, output_path)
+    except OSError as exc:     # la salida esta abierta en otro programa: la nube temporal (GB) no se deja tirada
+        _rm_quiet(tmp_path)
+        return {"error": f"No se pudo escribir {output_path} (¿esta abierto en otro programa?): {exc}"}
     return {"input_path": input_path, "output_path": output_path, "engine": "ml", "zones": done, "cancelled": cancelled,
             "total_points": written + copied, "new_points": written, "kept_points": copied, "device": device_info,
             "class_counts": totals, "class_names": _class_names(totals), "seconds": round(time.time() - t0, 1)}

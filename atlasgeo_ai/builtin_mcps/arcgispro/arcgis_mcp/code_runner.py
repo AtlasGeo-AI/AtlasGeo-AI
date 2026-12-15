@@ -52,8 +52,8 @@ def run(code: str, args: dict[str, Any] | None, arcpy_module: Any, project: Any 
     captured = io.StringIO()
     try:
         with contextlib.redirect_stdout(captured):
-            exec(compile(code, "<run_arcpy_code>", "exec"), namespace)   # noqa: S102 - revisado por server.py
-    except (Exception, SystemExit) as exc:      # SystemExit: un sys.exit() del codigo no debe cerrar el proceso
+            exec(compile(code, "<run_arcpy_code>", "exec"), namespace)  # revisado por server.py
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - el codigo del usuario puede lanzar cualquier error y se devuelve como resultado
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()[-TRACEBACK_CHARS:],
                 "output": captured.getvalue()[-OUTPUT_CHARS:]}
     out: dict[str, Any] = {"ok": True, "output": captured.getvalue()[-OUTPUT_CHARS:]}

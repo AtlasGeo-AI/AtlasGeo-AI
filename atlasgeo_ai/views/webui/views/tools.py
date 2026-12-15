@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_tools
-# DESCRIPTION: Vista Herramientas de la WebUI: las tools de todos los MCP que el gateway le entrega al LLM, agrupadas por
-#   servidor, con su forma de llamada (directa / atlas_call), sus parametros y las protecciones de confirmacion (borrar o
-#   sobrescribir). Datos vivos del daemon (/api/gateway/tools). Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.registry]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Vista Herramientas de la WebUI: las tools de todos los MCP que el gateway le entrega al LLM, agrupadas por
+servidor, con su forma de llamada (directa / atlas_call), sus parametros y las protecciones de confirmacion
+(borrar o sobrescribir). Datos vivos del daemon (/api/gateway/tools). Sin LLM."""
 
 from __future__ import annotations
 

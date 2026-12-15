@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_calibration_zone_classifier
-# DESCRIPTION: Clasificador de suelo por zona con una calibración dada y productos (MDT/DSM) por zona.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Clasificador de suelo por zona con una calibración dada y productos (MDT/DSM) por zona."""
 
 from __future__ import annotations
@@ -168,11 +160,13 @@ class ZoneProducts:
             with rasterio.open(tmp_out, "w", **prof) as dst:
                 dst.write(arr)
             os.replace(tmp_out, out_path)
-        except OSError:
+        except BaseException as exc:
             try:
                 os.remove(tmp_out)
             except OSError:
                 pass
+            if not isinstance(exc, OSError):   # archivo en uso por el visor: se reintenta en la siguiente vista previa
+                raise
 
 
 def _in_ground_set(las, gx: np.ndarray, gy: np.ndarray, gz: np.ndarray) -> np.ndarray:
@@ -201,7 +195,7 @@ def make_zone_classifier(cfg: dict[str, Any], resolution: float = 1.0, consensus
     key0 = (prof0["label"], bool(prof0["objects_dense"])) if prof0 else None
     configs: dict[tuple[str, bool], dict[str, Any]] = {key0: cfg} if key0 else {}
     cfg_lock = threading.Lock()                     # varias zonas pueden procesarse a la vez (hilos): una calibración por tipo
-    quiet = lambda m: progress(re.sub(r"^\[\s*\d+%\]\s*", "", m))  # noqa: E731  (sin porcentajes internos)
+    quiet = lambda m: progress(re.sub(r"^\[\s*\d+%\]\s*", "", m))  # sin porcentajes internos
 
     def classify(las, name: str, core: list[float] | None = None):
         import laspy

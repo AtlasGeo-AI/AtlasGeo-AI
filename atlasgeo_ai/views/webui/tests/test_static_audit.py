@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: webui_static_audit_tests
-# DESCRIPTION: Inspeccion estatica del front: el token de sesion se envia en las
-#   peticiones que cambian estado, localStorage no revienta la UI y las vistas
-#   asincronas no dejan timers vivos al cambiar de pestana.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "patrones de seguridad/robustez presentes en static/js"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Inspeccion estatica del front: el token de sesion se envia en las peticiones que cambian estado, localStorage
+no revienta la UI y las vistas asincronas no dejan timers vivos al cambiar de pestana."""
 
 from __future__ import annotations
 

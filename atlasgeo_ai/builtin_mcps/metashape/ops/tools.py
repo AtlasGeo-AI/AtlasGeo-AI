@@ -1,22 +1,12 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_ops_tools
-# DESCRIPTION: Tools reutilizables de AtlasGeo-AI para Metashape (lado del servidor): validarlas en Metashape sin
-#   ventana con sus parametros de prueba (el proyecto se abre en solo lectura: no cambia), instalarlas en
-#   ~/.atlasgeo/tools/metashape/ con su ficha .json, recargar el menu AtlasGeo-AI > Tools de la ventana conectada y
-#   ejecutarlas. Metashape no tiene caja de herramientas: el menu hace ese papel.
-# INPUTS: {"name": "str", "code": "str", "test_parameters": "dict (+ project/chunk reservados)"}
-# OUTPUTS: {"dict": "saved/tool_id/card o error; resultado de la tool"}
-# DEPENDENCIES: [session.manager, ops.common, tools.script_registry]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tools reutilizables de AtlasGeo-AI para Metashape (lado del servidor): validarlas en Metashape sin ventana con
+sus parametros de prueba (el proyecto se abre en solo lectura: no cambia), instalarlas en
+~/.atlasgeo/tools/metashape/ con su ficha .json, recargar el menu AtlasGeo-AI > Tools de la ventana conectada
+y ejecutarlas. Metashape no tiene caja de herramientas: el menu hace ese papel."""
 
 from __future__ import annotations
 
-import json
-import re
 import shutil
 import tempfile
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +15,6 @@ from atlasgeo_ai.builtin_mcps.metashape.session import manager
 
 SERVER = "metashape"
 ALIAS = "atlasgeoai"
-CARD_SUFFIX = ".json"
-NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,62}$")
 TOOL_MARK = "def execute(self, ctx"
 TEMPLATE_FILE = Path(__file__).resolve().parent.parent / "templates" / "atlasgeo_tool.py"
 TEMPLATE_TOOL = "atlasgeo_tool_template_metashape"
@@ -55,8 +43,11 @@ def template() -> str:
 
 def name_problem(name: str, code: str) -> str | None:
     """Por que no se puede guardar (None si se puede)."""
-    if not NAME_PATTERN.match(name or ""):
-        return "tool_name: minusculas, numeros y '_' (3-63 caracteres, empieza por letra), p. ej. resumen_alineacion"
+    from atlasgeo_ai.tools import tool_registry
+
+    problem = tool_registry.name_rule_problem(name, "resumen_alineacion")
+    if problem:
+        return problem
     if TOOL_MARK not in code or f"class {name}" not in code or "parameters" not in code:
         return (f"Una tool de Metashape es una clase `{name}` con `parameters` y `execute(self, ctx, params)` "
                 f"(plantilla: {TEMPLATE_TOOL}). Este codigo no lo es: se puede ejecutar con run_metashape_code, "
@@ -65,13 +56,9 @@ def name_problem(name: str, code: str) -> str | None:
 
 
 def _card(name: str, report: dict) -> dict:
-    return {
-        "tool_id": tool_id(name), "name": name, "server": SERVER,
-        "display_name": report.get("display_name") or name, "description": report.get("description") or "",
-        "group": report.get("group") or "",
-        "parameters": report.get("parameters") or [], "outputs": [],
-        "run_tool": RUN_TOOL, "run_with": run_with(name), "updated": datetime.now().isoformat(timespec="seconds"),
-    }
+    from atlasgeo_ai.tools import tool_registry
+
+    return tool_registry.make_card(name, SERVER, tool_id(name), RUN_TOOL, run_with(name), report, outputs=[])
 
 
 def _validate(name: str, code: str, test_parameters: dict) -> dict:
@@ -97,33 +84,20 @@ def _refresh_window_menu() -> dict | None:
 
 def save_impl(name: str, code: str, test_parameters: dict, overwrite: bool = False) -> dict[str, Any]:
     """Valida la tool en Metashape y, si funciona, la instala con su ficha y recarga el menu de la ventana."""
-    problem = name_problem(name, code)
+    from atlasgeo_ai.tools import tool_registry
+
+    dest = tools_folder() / f"{name}.py"
+    problem = name_problem(name, code) or tool_registry.exists_problem(dest, tool_id(name), overwrite)
     if problem:
         return {"saved": False, "error": problem}
-    dest = tools_folder() / f"{name}.py"
-    if dest.is_file() and not overwrite:
-        return {"saved": False, "error": f"Ya existe la tool {tool_id(name)}: reutilizala, o pasa overwrite=true para "
-                                         "reemplazarla (la version anterior se archiva)."}
     report = _validate(name, code, test_parameters)
     if report.get("status") != "ok":
         return {"saved": False, "error": report.get("error") or "la tool fallo al validarla",
                 **({"traceback": report["traceback"]} if report.get("traceback") else {})}
-
-    from atlasgeo_ai.tools import script_registry, tool_registry   # versiones en _versions/ y regla del grupo
-
-    group_error = tool_registry.group_problem(report.get("group"))
-    if group_error:
-        return {"saved": False, "error": group_error}
-
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    previous = script_registry.archive_previous(dest, code)
-    dest.write_text(code, encoding="utf-8")
-    card = _card(name, report)
-    dest.with_suffix(CARD_SUFFIX).write_text(json.dumps(card, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    out: dict[str, Any] = {"saved": True, "tool_id": card["tool_id"], "path": str(dest), "card": card,
-                           "test_result": report.get("result")}
-    if previous is not None:
-        out["replaced_version"] = str(previous)
+    out = tool_registry.install(dest, code, _card(name, report))
+    if not out["saved"]:
+        return out
+    out["test_result"] = report.get("result")
     menu = _refresh_window_menu()
     if menu is not None:
         out["metashape_menu"] = menu

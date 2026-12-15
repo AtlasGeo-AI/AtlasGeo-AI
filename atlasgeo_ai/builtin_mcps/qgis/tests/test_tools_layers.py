@@ -1,11 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_tools_layers_tests
-# DESCRIPTION: Herramientas de capas: codigo fijo valido, exportes a GeoPackage, PostGIS sin credenciales y remove_temporary_layers.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Herramientas de capas: codigo fijo valido, exportes a GeoPackage, PostGIS sin credenciales y
+remove_temporary_layers."""
 
 from __future__ import annotations
 
@@ -151,7 +145,7 @@ def test_load_postgis_layer_rechaza_nombres_y_filtros_peligrosos_sin_llamar_a_qg
     monkeypatch.setattr(Q.connection, "send", fake_send)
     for kwargs in ({"table": 'p"; DROP TABLE x; --'}, {"schema": "a;b"}, {"connection": "x' OR '1"}, {"sql": "1=1; DROP TABLE t"}, {"sql": "x" * 501}):
         args = {"connection": "c", "schema": "s", "table": "t", **kwargs}
-        assert run(Q.server.load_postgis_layer(**args))["status"] == "error"
+        assert "error" in run(Q.server.load_postgis_layer(**args))
     assert sent == []
 
 

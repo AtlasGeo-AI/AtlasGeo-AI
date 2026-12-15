@@ -24,14 +24,13 @@ const FLOW_GLYPHS = {
   spatialite:'<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M9 13l3 3 4-6"/>',
   metashape: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
   remote:    '<rect x="9" y="9" width="6" height="6" rx="1"/><path d="M3 12l4-2v4l-4-2ZM21 12l-4-2v4l4-2ZM12 3v4M12 17v4"/>',
-  odm:       '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="m8 8 2 2m6-2-2 2m-6 8 2-2m6 2-2-2"/>',
   local:     '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>',
   plug:      '<path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v5"/>',
   llm:       '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/>',
 };
 const FLOW_ACCENT = {
   qgis: '#7bd88f', arcgis: '#5eb0ff', lidar: '#c4b5fd', postgis: '#6ea8fe', spatialite: '#7dd3fc',
-  metashape: '#f0abfc', remote: '#fbbf24', odm: '#fb923c', local: '#4be277', plug: '#94a3b8',
+  metashape: '#f0abfc', remote: '#fbbf24', local: '#4be277', plug: '#94a3b8',
 };
 
 function flowKind(name) {
@@ -44,7 +43,6 @@ function flowKind(name) {
   if (n.includes('spatialite') || n.includes('sqlite')) return 'spatialite';
   if (n.includes('metashape')) return 'metashape';
   if (n.includes('remote') || n.includes('sentinel') || n.includes('stac')) return 'remote';
-  if (n.includes('odm')) return 'odm';
   return 'plug';
 }
 
@@ -94,12 +92,19 @@ class FlowView {
 
   label(n) { return n === '__local__' ? 'gateway·local' : n; }
 
-  // ---- posiciones (arrastrables, guardadas por nombre en localStorage) ----
-  loadPos() {
-    try { return JSON.parse(localStorage.getItem('flow:pos2') || '{}') || {}; } catch (e) { return {}; }
+  // ---- posiciones (arrastrables, guardadas en localStorage para un conjunto de backends) ----
+  // Si aparece o desaparece un backend, la disposicion guardada ya no vale y vuelve la automatica.
+  loadPos(names) {
+    try {
+      const stored = JSON.parse(localStorage.getItem('flow:pos3') || '{}') || {};
+      return stored.layout === names.join('|') && stored.pos ? stored.pos : {};
+    } catch (e) { return {}; }
   }
   savePos() {
-    try { localStorage.setItem('flow:pos2', JSON.stringify(this.saved)); } catch (e) { /* noop */ }
+    try {
+      localStorage.setItem('flow:pos3', JSON.stringify({ layout: (this.names || []).join('|'), pos: this.saved }));
+      localStorage.removeItem('flow:pos2');
+    } catch (e) { /* noop */ }
   }
   linkPaths(name) {
     const g = this.geo, h = g.hub, n = g.nodes[name], cy = n.y + g.cardH / 2;
@@ -162,7 +167,7 @@ class FlowView {
     const H = split ? Math.max(420, rows * slot + 150) : Math.max(380, names.length * slot + 60);
     const lx = split ? W / 2 : 90, gx = split ? W / 2 : 350, sx = 560, cy = split ? H / 2 + 40 : H / 2;
     const cardW = 250, cardH = 58;
-    this.saved = this.loadPos();
+    this.saved = this.loadPos(names);
     const clampX = (x) => Math.max(8, Math.min(W - cardW - 8, x));
     const clampY = (y) => Math.max(8, Math.min(H - cardH - 8, y));
     const nodes = {};
@@ -170,8 +175,9 @@ class FlowView {
       let x = sx, dy;
       if (split) {
         const left = i >= rows, k = left ? i - rows : i;
+        const column = left ? names.length - rows : rows;    // cada lado se centra con sus propias tarjetas
         x = left ? 24 : W - cardW - 24;
-        dy = 130 + k * slot + (H - 130 - rows * slot) / 2 - 8;
+        dy = 130 + k * slot + (H - 130 - column * slot) / 2 - 8;
       } else {
         dy = names.length === 1 ? cy - cardH / 2 : 60 + i * slot + (H - 60 - names.length * slot) / 2 - 8;
       }

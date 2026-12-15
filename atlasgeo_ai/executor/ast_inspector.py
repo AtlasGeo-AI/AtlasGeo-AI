@@ -1,19 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: executor_ast_inspector
-# DESCRIPTION: Inspector estático (AST) que analiza código Python ANTES de su
-#   ejecución en el Sandbox (Fase 5.2) y detecta llamadas a funciones/módulos
-#   potencialmente peligrosos (os.system, subprocess, sockets, eval/exec,
-#   ctypes, importación dinámica). No ejecuta el código, solo lo parsea.
-#   Resuelve alias de import (``import os as o``, ``from os import system``,
-#   ``x = os.system``, ``getattr(os, "system")``) contra una tabla alias->nombre
-#   real. ES UNA BARRERA DE MEJOR ESFUERZO (higiene contra errores o un LLM
-#   descuidado), NO un aislamiento de seguridad: el código ofuscado
-#   (concatenación de strings, decodificación, etc.) puede eludirla.
-# INPUTS: {"code": "str (código Python a inspeccionar)"}
-# OUTPUTS: {"violations": "list[SecurityViolation] (vacía = sin hallazgos)"}
-# DEPENDENCIES: [ast (stdlib)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Inspector estático (AST) que analiza código Python ANTES de su ejecución en el Sandbox y detecta llamadas a
+funciones/módulos potencialmente peligrosos (os.system, subprocess, sockets, eval/exec, ctypes, importación
+dinámica). No ejecuta el código, solo lo parsea. Resuelve alias de import (``import os as o``, ``from os
+import system``, ``x = os.system``, ``getattr(os, "system")``) contra una tabla alias->nombre real. ES UNA
+BARRERA DE MEJOR ESFUERZO (higiene contra errores o un LLM descuidado), NO un aislamiento de seguridad: el
+código ofuscado (concatenación de strings, decodificación, etc.) puede eludirla."""
 
 from __future__ import annotations
 
@@ -35,6 +25,10 @@ HIGH_CALLS: frozenset[str] = frozenset(
         "importlib.import_module", "importlib.__import__",
         "importlib.util.spec_from_file_location", "importlib.util.spec_from_loader",
         "ctypes.*", "_ctypes.*", "pty.*", "builtins.*",
+        # Otras puertas a ejecutar codigo o procesos sin pasar por los nombres de arriba.
+        "_winapi.*", "runpy.*", "webbrowser.*", "pydoc.pipepager", "code.interact", "code.InteractiveInterpreter",
+        "code.InteractiveConsole", "asyncio.subprocess.*", "concurrent.futures.ProcessPoolExecutor",
+        "sys.modules",
     }
 )
 
@@ -67,18 +61,10 @@ PATH_GUARDED_CALLS: frozenset[str] = frozenset(
     }
 )
 
-# Riesgo medio para la revisión de terceros (vetting).
-MEDIUM_CALLS: frozenset[str] = (
-    PROCESS_CALLS
-    | NETWORK_CALLS
-    | PATH_GUARDED_CALLS
-    | frozenset(
-        {
-            "urllib.request.urlopen", "requests.get", "requests.post", "requests.put",
-            "requests.delete", "httpx.get", "httpx.post", "pickle.load", "pickle.loads",
-            "marshal.load", "marshal.loads",
-        }
-    )
+# Solo se AVISA (no se bloquea): los usan scripts legitimos, pero ejecutan codigo al deserializar (pickle, marshal) o
+# lanzan procesos (multiprocessing). El aviso acompaña al resultado de validate_script.
+WARN_CALLS: frozenset[str] = frozenset(
+    {"multiprocessing.*", "pickle.load", "pickle.loads", "marshal.load", "marshal.loads"}
 )
 
 # Política por defecto del sandbox (código del LLM). La red depende del script.
@@ -138,6 +124,7 @@ class _CallVisitor(ast.NodeVisitor):
         self.guard_paths = guard_paths
         self.violations: list[SecurityViolation] = []
         self.aliases: dict[str, str] = {}
+        self.modules: set[str] = set()     # nombres locales que son modulos importados (os, sys...)
         self._exact = {b for b in blocked if not b.endswith("*")}
         self._prefixes = tuple(b[:-1] for b in blocked if b.endswith("*"))
         # módulos bloqueados enteros: patrones "modulo.*"
@@ -186,17 +173,19 @@ class _CallVisitor(ast.NodeVisitor):
 
     # ------------------------------------------------------------- imports
 
-    def visit_Import(self, node: ast.Import) -> None:  # noqa: N802 (nombre exigido por NodeVisitor)
+    def visit_Import(self, node: ast.Import) -> None:  # nombre exigido por NodeVisitor
         for a in node.names:
             if a.asname:
                 self.aliases[a.asname] = a.name
+                self.modules.add(a.asname)
             else:
                 top = a.name.split(".")[0]
                 self.aliases[top] = top
+                self.modules.add(top)
             if self._module_blocked(a.name) or self._is_blocked(a.name):
                 self._flag(a.name, node, f"Importación de módulo bloqueado: '{a.name}'")
 
-    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:  # noqa: N802
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         mod = node.module or ""
         if node.level or not mod:
             return
@@ -214,7 +203,7 @@ class _CallVisitor(ast.NodeVisitor):
 
     # ------------------------------------------------------ nombres y llamadas
 
-    def visit_Assign(self, node: ast.Assign) -> None:  # noqa: N802
+    def visit_Assign(self, node: ast.Assign) -> None:
         self.generic_visit(node)
         if isinstance(node.value, (ast.Name, ast.Attribute)):
             resolved = self._resolve(node.value)
@@ -223,25 +212,40 @@ class _CallVisitor(ast.NodeVisitor):
                     if isinstance(t, ast.Name):
                         self.aliases[t.id] = resolved
 
-    def visit_Name(self, node: ast.Name) -> None:  # noqa: N802
+    def visit_Subscript(self, node: ast.Subscript) -> None:
+        key = node.slice
+        if isinstance(key, ast.Constant) and key.value in _DANGEROUS_ATTRS:    # globals()['__builtins__']
+            self._flag(str(key.value), node, f"Acceso a atributo peligroso: '{key.value}'")
+        self.generic_visit(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if isinstance(node.ctx, ast.Load) and node.id in _DANGEROUS_ATTRS:   # lambda m=__builtins__: ...
+            self._flag(node.id, node, f"Acceso a atributo peligroso: '{node.id}'")
         if isinstance(node.ctx, ast.Load):
             resolved = self.aliases.get(node.id, node.id)
             if self._is_blocked(resolved):
                 self._flag(resolved, node, f"Llamada bloqueada detectada: '{resolved}'")
 
-    def visit_Attribute(self, node: ast.Attribute) -> None:  # noqa: N802
+    def _is_module(self, node: ast.expr) -> bool:
+        return isinstance(node, ast.Name) and node.id in self.modules
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
         if node.attr in _DANGEROUS_ATTRS:
             self._flag(node.attr, node, f"Acceso a atributo peligroso: '{node.attr}'")
+        if node.attr == "__dict__" and self._is_module(node.value):    # os.__dict__['system']: escape por diccionario
+            self._flag(f"{node.value.id}.__dict__", node, "Acceso al diccionario de un modulo: no permitido")
         resolved = self._resolve(node)
         if resolved and self._is_blocked(resolved):
             self._flag(resolved, node, f"Llamada bloqueada detectada: '{resolved}'")
             return  # no descender: evita reportar también el prefijo
         self.generic_visit(node)
 
-    def visit_Call(self, node: ast.Call) -> None:  # noqa: N802
+    def visit_Call(self, node: ast.Call) -> None:
         func_name = self._resolve(node.func)
         if func_name in ("getattr", "builtins.getattr") and len(node.args) >= 2:
             self._check_getattr(node)
+        if func_name == "vars" and node.args and self._is_module(node.args[0]):   # vars(os)['system']
+            self._flag(f"vars({node.args[0].id})", node, "vars() sobre un modulo: no permitido")
         if self.guard_paths and func_name in PATH_GUARDED_CALLS:
             for arg in node.args[:2]:
                 if (
@@ -259,6 +263,9 @@ class _CallVisitor(ast.NodeVisitor):
     def _check_getattr(self, node: ast.Call) -> None:
         target, attr = node.args[0], node.args[1]
         if not (isinstance(attr, ast.Constant) and isinstance(attr.value, str)):
+            if self._is_module(target):     # getattr(os, 'sys' + 'tem'): el nombre calculado esconde la llamada
+                self._flag(f"getattr({target.id}, ...)", node,
+                           "getattr con un nombre calculado sobre un modulo: no permitido")
             return
         name = attr.value
         base = self._resolve(target)
@@ -342,3 +349,15 @@ def inspect(
                 message="El código esta demasiado anidado para inspeccionarse con seguridad.",
             )
         ]
+
+
+def warnings_for(code: str) -> list[str]:
+    """Avisos (no bloqueos) del codigo: llamadas de `WARN_CALLS`. Lista vacia si no hay o si no se puede analizar."""
+    if not isinstance(code, str):
+        return []
+    try:
+        found = inspect_tree(ast.parse(code), WARN_CALLS)
+    except (SyntaxError, RecursionError, MemoryError, ValueError, UnicodeError):
+        return []
+    return sorted({f"linea {v.line}: '{v.call}' (deserializa o lanza procesos: revisa que el origen sea de confianza)"
+                   for v in found})

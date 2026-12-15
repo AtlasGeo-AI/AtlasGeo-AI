@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_gdb_tests
-# DESCRIPTION: Geodatabase (.gdb de ESRI) como base espacial LOCAL de solo lectura, con una .gdb REAL creada con
-#   pyogrio: validacion, lectura DIRECTA con GDAL (capas, filas, CRS, tabla sin geometria, SQL con funciones ST_*)
-#   sin dejar copias en el perfil, bloqueo de escritura y de ATTACH, registro/baja (la .gdb del usuario nunca se
-#   toca) y migracion desde ella.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "validacion, lectura directa, solo lectura, registro, migracion"}
-# DEPENDENCIES: [pytest, pyogrio, geopandas, shapely]
-# EPSG_TARGET: 32718 / 4326
-# ==============================================================================
+"""Geodatabase (.gdb de ESRI) como base espacial LOCAL de solo lectura, con una .gdb REAL creada con pyogrio:
+validacion, lectura DIRECTA con GDAL (capas, filas, CRS, tabla sin geometria, SQL con funciones ST_*) sin
+dejar copias en el perfil, bloqueo de escritura y de ATTACH, registro/baja (la .gdb del usuario nunca se toca)
+y migracion desde ella."""
+
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +20,8 @@ gpd = pytest.importorskip("geopandas")
 shapely = pytest.importorskip("shapely")
 import pandas as pd  # noqa: E402
 
-from atlasgeo_ai.gateway import gdb, migrate, spatial  # noqa: E402
+from atlasgeo_ai.databases import gdb, spatial  # noqa: E402
+from atlasgeo_ai.gateway import migrate  # noqa: E402
 from atlasgeo_ai.paths import ENV_ATLASGEO_HOME  # noqa: E402
 
 
@@ -112,7 +107,8 @@ def test_es_de_solo_lectura_y_no_se_adjunta(entorno):
 
 
 def test_registrar_y_quitar_no_toca_la_gdb_del_usuario(entorno, tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import config_store, resources
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.tools import resources
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "atlasgeo_config.json")
     rep = resources.add_spatial_db("campo_gdb", str(entorno))
@@ -132,7 +128,7 @@ def test_registrar_una_carpeta_gdb_invalida_da_mensaje_claro(tmp_path):
 
 
 def test_migrar_la_gdb_a_geopackage_plan_y_ejecucion(entorno, tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import pathguard
+    from atlasgeo_ai.workspaces import pathguard
 
     monkeypatch.setattr(pathguard, "within_workspace", lambda p: True)       # el destino real va dentro de un workspace
     salida = tmp_path / "salida.gpkg"

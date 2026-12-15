@@ -1,17 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: builtin_mcps_geo_env
-# DESCRIPTION: Aisla rasterio de las variables PROJ_LIB/GDAL_DATA del sistema.
-#   Instalar PostgreSQL/PostGIS, QGIS u OSGeo4W deja PROJ_LIB y GDAL_DATA
-#   globales apuntando a SUS bases de datos; rasterio (que trae las suyas) las
-#   respeta y falla con "The EPSG code is unknown ... proj.db contains
-#   DATABASE.LAYOUT.VERSION.MINOR = 2 whereas a number >= 6 is expected". Este
-#   helper apunta el proceso a los datos empaquetados en la rueda de rasterio.
-#   DEBE llamarse ANTES de `import rasterio`.
-# INPUTS: {}
-# OUTPUTS: {"dict": "variables ajustadas (vacio si rasterio no esta o ya era correcto)"}
-# DEPENDENCIES: [importlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Aisla rasterio de las variables PROJ_LIB/GDAL_DATA del sistema. Instalar PostgreSQL/PostGIS, QGIS u OSGeo4W
+deja PROJ_LIB y GDAL_DATA globales apuntando a SUS bases de datos; rasterio (que trae las suyas) las respeta y
+falla con "The EPSG code is unknown ... proj.db contains DATABASE.LAYOUT.VERSION.MINOR = 2 whereas a number >=
+6 is expected". Este helper apunta el proceso a los datos empaquetados en la rueda de rasterio. DEBE llamarse
+ANTES de `import rasterio`."""
 
 from __future__ import annotations
 

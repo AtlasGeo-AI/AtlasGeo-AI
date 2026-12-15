@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: core_audit_robusto_tests
-# DESCRIPTION: Auditoria de robustez de core: JobOrchestrator (bus roto,
-#   cancelacion, poda sin matar jobs en curso) y ActivityStore (perfil/JSONL
-#   corrupto, payload gigante, rotacion). Sin LLM, todo en tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ningun fallo del bus/disco deja un job colgado"}
-# DEPENDENCIES: [pytest, core.activity_store, core.job_orchestrator]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de robustez de core: JobOrchestrator (bus roto, cancelacion, poda sin matar jobs en curso) y
+ActivityStore (perfil/JSONL corrupto, payload gigante, rotacion). Sin LLM, todo en tmp_path."""
 
 from __future__ import annotations
 

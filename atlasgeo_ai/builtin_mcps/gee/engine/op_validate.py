@@ -101,7 +101,7 @@ def _validate_impl(
     region: str = "",
     region_filter: str = "",
 ) -> dict[str, Any]:
-    from atlasgeo_ai.gateway.pathguard import within_workspace
+    from atlasgeo_ai.workspaces.pathguard import within_workspace
 
     raw = str(path or "").strip()
     if not raw:

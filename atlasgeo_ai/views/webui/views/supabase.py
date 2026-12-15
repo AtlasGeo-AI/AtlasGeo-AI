@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_supabase
-# DESCRIPTION: Piezas de Supabase (ya no hay pestaña propia). (1) La tarjeta del TOKEN del MCP (a traves de AtlasGeo, o
-#   pegando el JSON para tu cliente LLM) vive en Sistema > Configuración; (2) la CONEXION a la base y la tarjeta para
-#   migrar viven en Datos > Bases de datos > Remoto; (3) las guias emergentes se incluyen donde se usan.
-#   Los IDs (sm-*, mc-*, sb-*) son los mismos de siempre: el JS los engancha dentro de #view. Los secretos se guardan
-#   solo en el perfil local y el LLM nunca los ve. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html de cada fragmento"}
-# DEPENDENCIES: [views.webui.helpers]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Piezas de Supabase (ya no hay pestaña propia). (1) La tarjeta del TOKEN del MCP (a traves de AtlasGeo, o
+pegando el JSON para tu cliente LLM) vive en Sistema > Configuración; (2) la CONEXION a la base y la tarjeta
+para migrar viven en Datos > Bases de datos > Remoto; (3) las guias emergentes se incluyen donde se usan. Los
+IDs (sm-*, mc-*, sb-*) son los mismos de siempre: el JS los engancha dentro de #view. Los secretos se guardan
+solo en el perfil local y el LLM nunca los ve. Sin LLM."""
 
 from __future__ import annotations
 

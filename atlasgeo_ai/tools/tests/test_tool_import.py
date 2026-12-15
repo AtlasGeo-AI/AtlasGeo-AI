@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_tool_import_tests
-# DESCRIPTION: Importar una tool desde la CLI/WebUI: reconoce su programa por la forma del codigo (Metashape y
-#   RustGIS por `type`/`kind`), toma el nombre del archivo, lee los datos de prueba y la guarda con el mismo
-#   validate_script(save=true) del gateway; el comando de la CLI pide confirmacion y habla con el daemon.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools.tool_import, commands.tools_cmd.tools_import"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Importar una tool desde la CLI/WebUI: reconoce su programa por la forma del codigo (Metashape y RustGIS por
+`type`/`kind`), toma el nombre del archivo, lee los datos de prueba y la guarda con el mismo
+validate_script(save=true) del gateway; el comando de la CLI pide confirmacion y habla con el daemon."""
 
 from __future__ import annotations
 
@@ -89,7 +82,7 @@ def _args(path, **kw):
 
 def test_comando_tools_import(archivo, monkeypatch, capsys):
     from atlasgeo_ai.commands import tools_cmd
-    from atlasgeo_ai.gateway import daemon
+    from atlasgeo_ai.gateway import daemon_client as daemon
 
     sent = []
 
@@ -110,8 +103,8 @@ def test_comando_tools_import(archivo, monkeypatch, capsys):
 
 def test_comando_tools_import_sin_gateway_o_cancelado(archivo, monkeypatch, capsys):
     from atlasgeo_ai.commands import tools_cmd
-    from atlasgeo_ai.gateway import daemon
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.gateway import daemon_client as daemon
+    from atlasgeo_ai.core import ux
 
     async def no_daemon(*a, **kw):
         return None

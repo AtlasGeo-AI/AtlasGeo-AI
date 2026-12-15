@@ -1,14 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_gis_open
-# DESCRIPTION: Abrir un archivo del workspace en el SIG del usuario (QGIS o ArcGIS Pro) a pedido de la WebUI o la CLI
-#   (orden `gis_open` del daemon). Solo llama a la tool de carga de capas de cada programa y solo con archivos dentro de
-#   un workspace registrado.
-# INPUTS: {"program": "qgis|arcgispro", "path": "str archivo del workspace"}
-# OUTPUTS: {"dict": "programa, ruta y respuesta de la tool, o error"}
-# DEPENDENCIES: [gateway.router, gateway.pathguard, gateway.tool_results]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Cargar un archivo del workspace en QGIS o ArcGIS Pro."""
+"""Cargar un archivo del workspace en QGIS o ArcGIS Pro.
+
+Abrir un archivo del workspace en el SIG del usuario (QGIS o ArcGIS Pro) a pedido de la WebUI o la CLI (orden
+`gis_open` del daemon). Solo llama a la tool de carga de capas de cada programa y solo con archivos dentro de
+un workspace registrado.
+"""
 
 from __future__ import annotations
 
@@ -16,6 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from atlasgeo_ai.gateway import daemon_client
 
 
 @dataclass(frozen=True)
@@ -36,7 +33,7 @@ LOADERS: dict[str, _Loader] = {
 
 async def open_layer(router: Any, program: str, path: str) -> dict[str, Any]:
     from atlasgeo_ai.gateway import tool_results
-    from atlasgeo_ai.gateway.pathguard import workspace_containing
+    from atlasgeo_ai.workspaces.pathguard import workspace_containing
 
     loader = LOADERS.get(str(program or ""))
     if loader is None:
@@ -61,11 +58,9 @@ async def open_layer(router: Any, program: str, path: str) -> dict[str, Any]:
 
 async def ask_daemon(program: str, path: str) -> dict[str, Any]:
     """Pide al daemon del gateway (otro proceso: la WebUI y la CLI) que abra `path` en `program`."""
-    from atlasgeo_ai.gateway import daemon
-
     try:
-        resp = await daemon.send_control_command(daemon.daemon_port(), {"cmd": "gis_open", "program": program,
-                                                                        "path": str(path)}, timeout=OPEN_TIMEOUT_S)
+        resp = await daemon_client.send_control_command(daemon_client.daemon_port(), {
+            "cmd": "gis_open", "program": program, "path": str(path)}, timeout=OPEN_TIMEOUT_S)
     except Exception:  # noqa: BLE001 - sin daemon (nadie abrio un cliente LLM) o sin permiso
         return {"error": GATEWAY_DOWN}
     if not isinstance(resp, dict):

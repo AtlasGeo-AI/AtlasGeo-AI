@@ -136,3 +136,36 @@ def test_scripts_y_assets_no_se_pierden_al_sincronizar_con_drive(tmp_path, monke
     assert gee_exports.sync_drive(None, grace_s=0) == 0
     rows = {e["description"]: e["state"] for e in gee_exports.list_exports()}
     assert rows == {"atlasgeo/x.js": "COMPLETED", "atlasgeo/y.js": "FAILED"}
+
+
+def test_el_blob_intermedio_del_bucket_se_borra_al_terminar_la_ingestion(tmp_path, monkeypatch):
+    """Subir un GeoTIFF deja una copia en gs://<bucket>/atlasgeo_uploads/: al terminar la tarea se borra (costo)."""
+    from atlasgeo_ai.tools import gee_exports
+
+    monkeypatch.setattr(gee_exports, "store_path", lambda: tmp_path / "exports.json")
+    borrados = []
+    monkeypatch.setattr(up, "delete_staged", lambda ee, project, uri: borrados.append((project, uri)) or True)
+    gee_exports.record("T9", "dem", "", kind="asset", gcs="gs://mi-bucket/atlasgeo_uploads/ab_dem.tif", project="proy")
+    gee_exports.record("T10", "otro", "", kind="export")
+
+    class EE:
+        class batch:
+            class Task:
+                @staticmethod
+                def list():
+                    class T:
+                        id = "T9"
+
+                        @staticmethod
+                        def status():
+                            return {"state": "COMPLETED"}
+                    return [T()]
+
+    gee_exports.refresh(EE())
+    assert borrados == [("proy", "gs://mi-bucket/atlasgeo_uploads/ab_dem.tif")]
+    gee_exports.refresh(EE())                       # ya borrado: no se repite
+    assert len(borrados) == 1
+
+
+def test_delete_staged_solo_toca_blobs_de_atlasgeo():
+    assert up.delete_staged(None, "p", "gs://bucket/otra_carpeta/dato.tif") is False

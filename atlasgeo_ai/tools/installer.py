@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: cli_installer
-# DESCRIPTION: Instalador de dependencias del CLI de AtlasGeo AI (Fase 4).
-#   Detecta uv / dependencias del repo y ofrece instalarlos con
-#   confirmacion '[\s/N]' en la terminal. Ejecuta comandos del SO SOLO tras la
-#   confirmacion del usuario. Determinista, sin LLM.
-# INPUTS: {"ask": "bool (pedir confirmacion) | --yes para auto-aceptar"}
-# OUTPUTS: {"dict": "reporte de pasos ejecutados/omitidos"}
-# DEPENDENCIES: [subprocess, shutil, platform]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Instalador de dependencias del CLI de AtlasGeo AI. Detecta uv / dependencias del repo y ofrece instalarlos con
+confirmacion '[\\s/N]' en la terminal. Ejecuta comandos del SO SOLO tras la confirmacion del usuario.
+Determinista, sin LLM."""
 
 from __future__ import annotations
 
@@ -22,8 +14,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import ensure_user_environment, env_file
-from atlasgeo_ai.tools.config_store import REPO_ROOT
+from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT, REPO_ROOT
+from atlasgeo_ai.paths import ensure_user_environment, env_file, is_development_repo
 
 
 def ask_yes(prompt: str, default: bool = False) -> bool:
@@ -46,15 +38,27 @@ def _is_win() -> bool:
     return platform.system() == "Windows"
 
 
-def _run(cmd: list[str], cwd: Path | None = None) -> tuple[int, str]:
-    proc = subprocess.run(
-        cmd,
-        cwd=str(cwd or REPO_ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+# Topes de tiempo: un `uv sync` bloqueado por la red o un descompresor que pide contrasena no cuelgan la CLI.
+INSTALL_TIMEOUT_S = 900
+EXTRACT_TIMEOUT_S = 300
+DOWNLOAD_TIMEOUT_S = 300
+TIMEOUT_EXIT_CODE = 124
+BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+
+
+def _run(cmd: list[str], cwd: Path | None = None, timeout: float = INSTALL_TIMEOUT_S) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(cwd or REPO_ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return TIMEOUT_EXIT_CODE, f"{cmd[0]} no termino en {timeout:.0f} s (¿sin red o bloqueado?)."
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
@@ -97,19 +101,35 @@ def install_deps() -> dict[str, Any]:
     )
 
     # 1. Dependencias del repo (uv sync o pip install -e .)
-    uv = shutil.which("uv")
-    if uv:
-        code, out = _run([uv, "sync"])
-        report["steps"].append(
-            {"deps_repo": "sync_ok" if code == 0 else "sync_fallo", "salida": out[:400]}
-        )
-    else:
-        code, out = _run([sys.executable or "python", "-m", "pip", "install", "-e", "."])
-        report["steps"].append(
-            {"deps_repo(pip)": "install_ok" if code == 0 else "install_fallo", "salida": out[:400]}
-        )
-
+    report["steps"].append(sync_project_deps())
     return report
+
+
+PACKAGE_DEPS_NOTE = ("Instalacion del paquete: sus dependencias llegaron con el paquete y no hay repo que sincronizar "
+                     "(para actualizar, actualiza el paquete).")
+
+
+def project_sync_command() -> list[str] | None:
+    """Comando que instala las dependencias del repo (`uv sync`, o `pip install -e .` sin uv). None en una
+    instalacion del paquete: ahi no hay repo y `pip install -e .` no tiene sentido."""
+    if not is_development_repo():
+        return None
+    uv = shutil.which("uv")
+    return [uv, "sync"] if uv else [sys.executable or "python", "-m", "pip", "install", "-e", "."]
+
+
+def command_label(cmd: list[str]) -> str:
+    """El comando para mostrarlo (`uv sync`), sin la ruta absoluta del ejecutable."""
+    return " ".join([Path(cmd[0]).stem, *cmd[1:]])
+
+
+def sync_project_deps() -> dict[str, Any]:
+    """Instala las dependencias del repo (paso de `init` y de `install deps`)."""
+    cmd = project_sync_command()
+    if cmd is None:
+        return {"deps_repo": "paquete_instalado", "salida": PACKAGE_DEPS_NOTE}
+    code, out = _run(cmd)
+    return {"deps_repo": "sync_ok" if code == 0 else "sync_fallo", "comando": command_label(cmd), "salida": out[:400]}
 
 
 def _find_spatialite_lib() -> str | None:
@@ -183,8 +203,8 @@ def _install_spatialite_ext(yes: bool = False) -> dict[str, Any]:
 
 async def _install_spatialite_ext_async(yes: bool = False) -> dict[str, Any]:
     """Versión async del instalador (no bloquea el event loop del gateway)."""
-    from atlasgeo_ai.gateway import spatial
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
+    from atlasgeo_ai.databases import spatial
 
     # 1) Ya registrado en config Y carga de VERDAD (no solo que el archivo
     # exista: a un .dll le pueden faltar dependencias -- ver spatial.py,
@@ -331,7 +351,8 @@ def _safe_extract_7z(archive: Path, dest_dir: Path) -> None:
                     ["tar", "-xf", str(archive), "-C", str(staging)]):
             if shutil.which(cmd[0]):
                 try:
-                    if subprocess.run(cmd, capture_output=True, check=False).returncode == 0:
+                    if subprocess.run(cmd, capture_output=True, check=False,
+                                      timeout=EXTRACT_TIMEOUT_S).returncode == 0:
                         done = True
                         break
                 except (OSError, subprocess.SubprocessError):
@@ -411,9 +432,9 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
     import subprocess
     import urllib.request
 
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.core.config_store import AtlasConfig
+    from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.paths import binarios_dir
-    from atlasgeo_ai.tools.config_store import AtlasConfig
 
     dest_dir = binarios_dir()
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -439,16 +460,17 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
 
     def _download() -> None:
         if shutil.which("curl"):
-            cmd = ["curl", "-L", "-s", "-S", "--retry", "2", "-o", str(zip_path), url]
-            res = subprocess.run(cmd, capture_output=True, check=False)
-            if res.returncode == 0 and zip_path.exists() and zip_path.stat().st_size > 100_000:
-                return
+            cmd = ["curl", "-L", "-s", "-S", "--retry", "2", "--max-time", str(DOWNLOAD_TIMEOUT_S),
+                   "-o", str(zip_path), url]
+            try:
+                res = subprocess.run(cmd, capture_output=True, check=False, timeout=DOWNLOAD_TIMEOUT_S + 30)
+                if res.returncode == 0 and zip_path.exists() and zip_path.stat().st_size > 100_000:
+                    return
+            except subprocess.TimeoutExpired:
+                pass
 
         # Fallback urllib con User-Agent y chunks de 256KB
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-        )
+        req = urllib.request.Request(url, headers={"User-Agent": BROWSER_USER_AGENT})
         with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as f:
             while chunk := resp.read(256 * 1024):
                 f.write(chunk)
@@ -456,6 +478,7 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
     try:
         await asyncio.to_thread(_download)
     except Exception as exc:  # noqa: BLE001
+        zip_path.unlink(missing_ok=True)      # una descarga cortada no se deja en binarios/
         return {"estado": "fallo_descarga", "detalle": str(exc), "url": url}
 
     # Integridad ANTES de descomprimir: un binario nativo sin verificar acaba cargado
@@ -671,9 +694,9 @@ def _install_arcgis_addin() -> dict[str, Any]:
     """Instala el add-in del puente en vivo (variante segun la version de Pro). Nunca lanza: es un extra
     del paso de ArcGIS; si falla, `atlasgeo arcgis install-addin` da el motivo y permite reintentar."""
     try:
-        from atlasgeo_ai.commands import arcgis_cmd
+        from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
 
-        return arcgis_cmd.install()
+        return arcgis_bridge.install()
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
@@ -863,7 +886,7 @@ def _setup_postgis_local(yes: bool = False) -> dict[str, Any]:
         }
 
     alias = "postgis_local"
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     cfg = AtlasConfig()
     if alias in cfg.list_postgis_conns() and not ask_yes(
@@ -877,8 +900,8 @@ def _setup_postgis_local(yes: bool = False) -> dict[str, Any]:
 
     print(f"  PostgreSQL detectado: {det['psql']} ({det['origen']})")
     try:
-        host = input("  Host [localhost]: ").strip() or "localhost"
-        port = input("  Puerto [5432]: ").strip() or "5432"
+        host = input(f"  Host [{PG_DEFAULT_HOST}]: ").strip() or PG_DEFAULT_HOST
+        port = input(f"  Puerto [{PG_DEFAULT_PORT}]: ").strip() or str(PG_DEFAULT_PORT)
         user = input("  Usuario [postgres]: ").strip() or "postgres"
         dbname = input("  Base de datos [postgres]: ").strip() or "postgres"
         password = getpass.getpass("  Contraseña (no se muestra): ").strip()
@@ -952,17 +975,7 @@ def install_component(component: str, yes: bool = False) -> dict[str, Any]:
     report: dict[str, Any] = {"steps": []}
 
     if component == "deps":
-        uv = shutil.which("uv")
-        if uv:
-            code, out = _run([uv, "sync"])
-            report["steps"].append(
-                {"deps_repo": "sync_ok" if code == 0 else "sync_fallo", "salida": out[:400]}
-            )
-        else:
-            code, out = _run([sys.executable or "python", "-m", "pip", "install", "-e", "."])
-            report["steps"].append(
-                {"deps_repo(pip)": "install_ok" if code == 0 else "install_fallo", "salida": out[:400]}
-            )
+        report["steps"].append(sync_project_deps())
         return report
 
     if component == "spatialite":

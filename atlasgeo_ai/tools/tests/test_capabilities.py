@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_capabilities_tests
-# DESCRIPTION: Tests del catalogo de capacidades (F4): descubrimiento de tools
-#   por AST, busqueda tarea->tool, cobertura y, sobre todo, el invariante de que
-#   ninguna entrada del catalogo apunta a una tool que ya no existe (si se
-#   renombra una tool, este test falla en vez de degradarse en silencio).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de atlasgeo_ai.tools.capabilities"}
-# DEPENDENCIES: [pytest, tools.capabilities]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del catalogo de capacidades (F4): descubrimiento de tools por AST, busqueda tarea->tool, cobertura y,
+sobre todo, el invariante de que ninguna entrada del catalogo apunta a una tool que ya no existe (si se
+renombra una tool, este test falla en vez de degradarse en silencio)."""
 
 from __future__ import annotations
 
@@ -19,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import capabilities as cap  # noqa: E402
+from atlasgeo_ai.tools import capabilities as cap
 
 SOURCE = '''
 mcp = object()
@@ -41,7 +33,7 @@ def test_tools_in_source_lee_decoradores():
 
 def test_discover_tools_ve_los_mcp_reales():
     tools = cap.discover_tools()
-    assert {"qgis", "lidar", "remote_sensing", "postgis", "arcgispro", "odm"} <= set(tools)
+    assert {"qgis", "lidar", "remote_sensing", "postgis", "arcgispro"} <= set(tools)
     assert "canopy_height_model" in tools["lidar"] and "clip_points" in tools["lidar"]
     assert {"search_stac", "download_assets", "download_scene", "clip_raster", "merge_rasters"} <= set(tools["remote_sensing"])
     assert not {"compute_spectral_index", "compute_index", "change_detection"} & set(tools["remote_sensing"])

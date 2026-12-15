@@ -4,7 +4,7 @@ Pon aquí el ícono de cada software y el diagrama lo usa en vez del glifo gené
 Si no hay archivo para un backend, se sigue viendo el glifo por defecto.
 
 - **Nombre del archivo = nombre del backend** (en minúsculas): `qgis.svg`, `arcgispro.png`, `envi.svg`, `gee.svg`,
-  `lidar.svg`, `metashape.png`, `odm.svg`, `remote_sensing.svg`, `postgis.svg`, `supabase.svg`, `rustgis.svg`,
+  `lidar.svg`, `metashape.png`, `remote_sensing.svg`, `postgis.svg`, `supabase.svg`, `rustgis.svg`,
   y `local.svg` para las herramientas locales del gateway.
 - **Formatos:** `.svg` (recomendado), `.png`, `.webp`, `.jpg`. Mejor cuadrados y con fondo transparente (64×64 px o más).
 - El ícono se dibuja sobre una placa clara, así que se lee igual en tema claro y oscuro.

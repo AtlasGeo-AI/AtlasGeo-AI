@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_cache_fuentes_truncado_tests
-# DESCRIPTION: Robustez del cerebro (Tanda C): cache de get_brain() por perfil/modo,
-#   cache de tokens de search invalidada por seq/tombstone, indice externo con tope LRU
-#   (tokens, no texto), fuentes de search_memory validadas y documentos grandes troceados
-#   en notas encadenadas (sin truncado silencioso).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento de brain.brain/hooks/vault_adapter"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Robustez del cerebro (Tanda C): cache de get_brain() por perfil/modo, cache de tokens de search invalidada por
+seq/tombstone, indice externo con tope LRU (tokens, no texto), fuentes de search_memory validadas y documentos
+grandes troceados en notas encadenadas (sin truncado silencioso)."""
 
 from __future__ import annotations
 
@@ -19,18 +11,18 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.brain import Brain, GraphStore, get_brain  # noqa: E402
-from atlasgeo_ai.brain import brain as brain_mod  # noqa: E402
-from atlasgeo_ai.brain.hooks import DEFAULT_SOURCES, search_memory_sync  # noqa: E402
-from atlasgeo_ai.brain.store import MAX_BODY  # noqa: E402
-from atlasgeo_ai.brain.vault_adapter import BrainVault  # noqa: E402
+from atlasgeo_ai.brain import Brain, GraphStore, get_brain
+from atlasgeo_ai.brain import brain as brain_mod
+from atlasgeo_ai.brain.hooks import DEFAULT_SOURCES, search_memory_sync
+from atlasgeo_ai.brain.knowledge_service import KnowledgeService
+from atlasgeo_ai.brain.store import MAX_BODY
 
 
 @pytest.fixture()
 def profile(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     monkeypatch.setenv("ATLASGEO_BRAIN_BASE", str(tmp_path / "base"))
-    monkeypatch.setattr("atlasgeo_ai.tools.knowledge.base_writable", lambda: False)    # como una instalacion del paquete
+    monkeypatch.setattr("atlasgeo_ai.brain.brain.base_layer_writable", lambda: False)    # como una instalacion del paquete
     brain_mod.clear_brain_cache()
     yield tmp_path
     brain_mod.clear_brain_cache()
@@ -55,7 +47,7 @@ def test_get_brain_se_invalida_con_el_perfil_y_si_el_base_es_escribible(profile,
     monkeypatch.setenv("ATLASGEO_HOME", str(profile / "otro_perfil"))
     b = get_brain()
     assert b is not a and b.learning.root != a.learning.root
-    monkeypatch.setattr("atlasgeo_ai.tools.knowledge.base_writable", lambda: True)
+    monkeypatch.setattr("atlasgeo_ai.brain.brain.base_layer_writable", lambda: True)
     c = get_brain()
     assert c is not b and c.base.writable
 
@@ -145,9 +137,9 @@ def test_documento_grande_se_trocea_en_notas_encadenadas(tmp_path):
 
 def test_ingest_text_devuelve_secciones_y_aviso_de_troceo(tmp_path):
     b = Brain(learning=GraphStore(tmp_path / "l", "learning"), base=GraphStore(tmp_path / "b", "base", writable=False))
-    v = BrainVault(brain=b)
+    v = KnowledgeService(brain=b)
     md = "# T\n\n## Alcance\n" + "texto del alcance de la norma tecnica\n" * 3 + "\n## Otro\n" + "mas texto aqui y alla\n" * 3
-    res = v.ingest_text(md, "Norma", source="n.md", dest_root=tmp_path, update_index=False)
+    res = v.ingest_text(md, "Norma", source="n.md")
     assert len(res["section_notes"]) == res["section_count"] == 2
     assert res["truncated"] is False and res["sections_dropped"] == 0
     big = v.ingest_text("# Gigante\n" + "palabra " * 80_000, "Gigante")

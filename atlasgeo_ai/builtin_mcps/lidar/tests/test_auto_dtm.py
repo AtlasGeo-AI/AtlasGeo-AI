@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import numpy as np
 
-from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.metrics import _score, consensus_merge, holdout, local_spikes  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.profile import candidates, terrain_profile  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.classify.zones import classify_zones  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.core.spatial import lowest_per_cell  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.metrics import _score, consensus_merge, holdout, local_spikes
+from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.profile import candidates, terrain_profile
+from atlasgeo_ai.builtin_mcps.lidar.classify.zones import classify_zones
+from atlasgeo_ai.builtin_mcps.lidar.core.spatial import lowest_per_cell
 
 def _grid(fn, n=90):
     xs, ys = np.meshgrid(np.linspace(0, 300, n), np.linspace(0, 300, n))

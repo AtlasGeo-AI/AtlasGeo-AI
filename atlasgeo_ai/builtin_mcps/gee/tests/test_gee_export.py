@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gee_export_tests
-# DESCRIPTION: Tests offline de la exportacion unica de GEE (engine/exporter.py y gee_export): destinos local,
-#   Drive, Cloud Storage y asset, formatos de imagen y tabla, paso automatico a Drive cuando no cabe, no
-#   sobrescribir, y el registro y la descarga de exportaciones de cualquier formato.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "llamadas a Earth Engine simulado y archivos escritos"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline de la exportacion unica de GEE (engine/exporter.py y gee_export): destinos local, Drive, Cloud
+Storage y asset, formatos de imagen y tabla, paso automatico a Drive cuando no cabe, no sobrescribir, y el
+registro y la descarga de exportaciones de cualquier formato."""
 
 from __future__ import annotations
 
@@ -19,9 +12,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, exporter, op_export, regions, transfer  # noqa: E402
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
-from atlasgeo_ai.tools import gee_exports  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, exporter, op_export, regions, transfer
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
+from atlasgeo_ai.tools import gee_exports
 
 
 class _Obj:
@@ -315,7 +308,7 @@ def test_run_code_js_exporta_el_grafo_serializado(tool, monkeypatch):
 
 
 def _ws(tmp_path):
-    from atlasgeo_ai.gateway import workspace as gw
+    from atlasgeo_ai.workspaces import workspace as gw
 
     gw.add_workspace("tws", str(tmp_path))
     return tmp_path

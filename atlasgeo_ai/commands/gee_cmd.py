@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: commands_gee_cmd
-# DESCRIPTION: Comandos `atlasgeo gee status|login|project|verify|logout`: conexion con Google
-#   Earth Engine. `login` abre la pagina de Google la primera vez.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "estado / siguiente paso"}
-# DEPENDENCIES: [atlasgeo_ai.tools.gee_auth]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos `atlasgeo gee status|login|project|verify|logout`: conexion con Google Earth Engine. `login` abre la
+pagina de Google la primera vez."""
 
 from __future__ import annotations
 
@@ -68,9 +61,9 @@ def cmd_install_js(args) -> None:
 
 
 def _ee_or_fail() -> Any:
-    from atlasgeo_ai.tools import gee_exports
+    from atlasgeo_ai.tools import gee_auth
 
-    ee, err = gee_exports.init_ee()
+    ee, err = gee_auth.initialize_ee()
     if err:
         _fail({"error": err})
     return ee
@@ -79,11 +72,11 @@ def _ee_or_fail() -> Any:
 def cmd_tools(args) -> None:
     """Sube o actualiza las tools de AtlasGeo-AI (preproceso/nubes, escenas/buscar, mosaicos/cobertura) en tu
     repositorio de tools del Code Editor, para importarlas con require en tus scripts."""
-    from atlasgeo_ai.tools import gee_lib, gee_scripts_repo
+    from atlasgeo_ai.tools import gee_lib, gee_refs, gee_scripts_repo
 
     repo = gee_scripts_repo.tools_repo()
     if not repo:
-        _fail({"error": gee_scripts_repo.USER_HINT})
+        _fail({"error": gee_refs.USER_HINT})
     res = gee_lib.sync(_ee_or_fail(), repo)
     if "error" in res:
         _fail(res)
@@ -121,8 +114,8 @@ def cmd_move(args) -> None:
 
 
 def cmd_delete(args) -> None:
+    from atlasgeo_ai.core import ux
     from atlasgeo_ai.tools import gee_scripts_repo
-    from atlasgeo_ai.views.cli import ux
 
     if not args.yes and not ux.confirm(f"Borrar {args.ruta} del Code Editor? (queda en el historial git)"):
         print("Cancelado.")
@@ -131,6 +124,72 @@ def cmd_delete(args) -> None:
     if "error" in res:
         _fail(res)
     print(f"Borrado {res['deleted']}")
+
+
+def _project() -> str:
+    return gee_auth.status().get("project") or ""
+
+
+def cmd_assets(args) -> None:
+    """Tus assets de Earth Engine: list | upload | delete (los mismos servicios que la vista Earth Engine)."""
+    from atlasgeo_ai.core import ux
+    from atlasgeo_ai.tools import gee_asset_upload, gee_assets
+
+    ee = _ee_or_fail()
+    if args.assets_action == "list":
+        res = gee_assets.list_assets(ee, _project(), args.parent)
+        if "error" in res:
+            _fail(res)
+        for a in res["assets"]:
+            print(f"  {a['kind']:<12} {a['id']}  {a['updated']}")
+        print(f"  {res['count']} asset(s)" + (" (lista truncada: usa --parent)" if res["truncated"] else ""))
+        for w in res.get("warnings", []):
+            print(f"  aviso: {w}")
+        return
+    if args.assets_action == "upload":
+        res = gee_asset_upload.upload_asset(ee, _project(), args.archivo, args.nombre, args.bucket)
+        if "error" in res:
+            _fail(res)
+        print(f"Subiendo {res['asset_id']}" + (f" (tarea {res['task_id']})" if res.get("task_id") else ""))
+        print(f"  {res['note']}")
+        return
+    if not args.yes and not ux.confirm(f"Borrar el asset {args.id} de Earth Engine? (no se puede deshacer)"):
+        print("Cancelado.")
+        return
+    res = gee_asset_upload.delete_asset(ee, _project(), args.id)
+    if "error" in res:
+        _fail(res)
+    print(f"Borrado {res.get('deleted') or args.id}")
+
+
+def cmd_aoi(args) -> None:
+    """Area activa de Earth Engine de un workspace: la que usa el LLM como region (igual que la vista Earth Engine)."""
+    from pathlib import Path
+
+    from atlasgeo_ai.tools import gee_inputs
+    from atlasgeo_ai.workspaces.pathguard import within_workspace
+
+    if gee_inputs.context_path(args.workspace) is None:
+        _fail({"error": f"workspace no registrado: {args.workspace} (atlasgeo workspace list)"})
+    try:
+        if args.aoi_action == "set":
+            path = Path(args.archivo).expanduser().resolve()
+            if not path.is_file() or not within_workspace(path):
+                _fail({"error": "el archivo debe existir dentro de un workspace registrado"})
+            gee_inputs.set_aoi_from_file(str(path), args.filtro, args.workspace)
+        elif args.aoi_action == "clear":
+            gee_inputs.clear_aoi(args.workspace)
+            print(f"Sin area activa en '{args.workspace}'.")
+            return
+    except ValueError as exc:
+        _fail({"error": str(exc)})
+    aoi = gee_inputs.load_context(args.workspace).get("aoi")
+    if not aoi:
+        print(f"'{args.workspace}' no tiene area activa (atlasgeo gee aoi set <archivo> --workspace {args.workspace}).")
+        return
+    print(f"Area activa de '{args.workspace}': {aoi.get('name')}  ({aoi.get('area_km2')} km2, "
+          f"{aoi.get('features')} poligono(s))")
+    print(f"  origen: {aoi.get('path') or 'dibujada en la WebUI'}")
 
 
 def cmd_logout(args) -> None:

@@ -1,0 +1,13 @@
+"""Centra el lienzo de QGIS en una capa (la herramienta zoom_to_layer). Parametros (P): {"layer_id": "str id de
+la capa (get_project_context)"}. Resultado: {"_result": "dict status/layer o error"}."""
+
+# Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
+P: dict  # inyectado por el servidor
+
+lyr = QgsProject.instance().mapLayer(P["layer_id"])  # QgsProject/canvas los da el plugin
+if lyr is None:
+    _result = {"error": "capa no encontrada"}
+else:
+    canvas.setExtent(canvas.mapSettings().layerExtentToOutputExtent(lyr, lyr.extent()))
+    canvas.refresh()
+    _result = {"status": "ok", "layer": lyr.name()}

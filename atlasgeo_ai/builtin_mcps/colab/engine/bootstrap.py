@@ -1,16 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: colab_bootstrap
-# DESCRIPTION: Codigo que AtlasGeo ejecuta en cada kernel nuevo de Colab antes que el del usuario: carpeta de
-#   trabajo, graficos en linea, secretos de Colab leidos de variables de entorno (fuera de la interfaz web
-#   `google.colab.userdata.get` se queda esperando y rompe geemap), widgets (ipywidgets, ipyleaflet, geemap.Map)
-#   mostrados como HTML embebido con su estado y Earth Engine inicializado con un token de acceso temporal de la
-#   sesion GEE local (nunca la credencial de refresco). No queda en el historial del usuario.
-# INPUTS: {"ee_token": "token de acceso de 1 h", "project": "proyecto de Google Cloud"}
-# OUTPUTS: {"str": "codigo Python para el kernel"}
-# DEPENDENCIES: [stdlib; earthengine-api solo en el proceso que pide el token]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Preparacion del kernel de Colab."""
+"""Preparacion del kernel de Colab.
+
+Codigo que AtlasGeo ejecuta en cada kernel nuevo de Colab antes que el del usuario: carpeta de trabajo,
+graficos en linea, secretos de Colab leidos de variables de entorno (fuera de la interfaz web
+`google.colab.userdata.get` se queda esperando y rompe geemap), widgets (ipywidgets, ipyleaflet, geemap.Map)
+mostrados como HTML embebido con su estado y Earth Engine inicializado con un token de acceso temporal de la
+sesion GEE local (nunca la credencial de refresco). No queda en el historial del usuario.
+"""
 
 from __future__ import annotations
 

@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_f4_tests
-# DESCRIPTION: Tests de las tools nuevas de sensores remotos (F4) con rasters
-#   sinteticos (GeoTIFF en tmp_path, sin red): recorte por bbox WGS84 con
-#   reproyeccion, descarga (copia recortada) y mascara de nubes. Sin LLM.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de _clip_raster_impl/_download_assets_impl/_apply_cloud_mask_impl"}
-# DEPENDENCIES: [pytest, numpy, rasterio]
-# EPSG_TARGET: 32718 (sintetico)
-# ==============================================================================
+"""Tests de las tools nuevas de sensores remotos (F4) con rasters sinteticos (GeoTIFF en tmp_path, sin red):
+recorte por bbox WGS84 con reproyeccion, descarga (copia recortada) y mascara de nubes. Sin LLM."""
 
 from __future__ import annotations
 
@@ -129,5 +121,5 @@ def test_download_assets_no_deja_part_ni_tif_a_medias(tmp_path, monkeypatch):
 
 
 def test_mascara_scl_por_defecto_es_la_misma_que_gee():
-    from atlasgeo_ai.tools.gee_recipes import SCL_MASK_CLASSES
+    from atlasgeo_ai.tools.gee_inputs import SCL_MASK_CLASSES
     assert tuple(raster._SCL_MASK_DEFAULT) == SCL_MASK_CLASSES == (3, 8, 9, 10)   # GEE lo deriva igual del catalogo

@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_skills
-# DESCRIPTION: Skills .md de AtlasGeo (de fabrica en builtin_skills/ y del usuario en ~/.atlasgeo/skills/): las
-#   encuentra, las lista y lee una de forma segura (solo .md dentro de sus carpetas). Lo usan las tools
-#   list_skills/read_skill del gateway, para cualquier servidor, y el inventario de componentes.
-# INPUTS: {"skill": "str ruta relativa (<carpeta>/<archivo>.md) o name del frontmatter"}
-# OUTPUTS: {"dict": "lista de skills con su origen, o las instrucciones de una"}
-# DEPENDENCIES: [atlasgeo_ai.paths, atlasgeo_ai.tools.skill_kb]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Skills .md de AtlasGeo (de fabrica en builtin_skills/ y del usuario en ~/.atlasgeo/skills/): las encuentra,
+las lista y lee una de forma segura (solo .md dentro de sus carpetas). Lo usan las tools
+list_skills/read_skill del gateway, para cualquier servidor, y el inventario de componentes."""
 
 from __future__ import annotations
 

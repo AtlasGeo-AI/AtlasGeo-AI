@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tool_outputs
-# DESCRIPTION: Herramientas de PROCESAMIENTO que se pueden usar en una receta de AtlasGeo y los campos que devuelve
-#   cada una (verificados en el codigo de su servidor), para enlazar su resultado con el paso siguiente
-#   (`${steps.<id>.<campo>}`). Lo usan el editor visual de workflows (catalogo y conexiones) y HERRAMIENTAS.md.
-#   `fields` = rutas de campo para las referencias; `job` = la receta espera el job largo que lanza la tool.
-# INPUTS: {}
-# OUTPUTS: {"PROCESSING_TOOLS": "dict tool -> {server, fields, job}"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Herramientas de PROCESAMIENTO que se pueden usar en una receta de AtlasGeo y los campos que devuelve cada una
+(verificados en el codigo de su servidor), para enlazar su resultado con el paso siguiente
+(`${steps.<id>.<campo>}`). Lo usan el editor visual de workflows (catalogo y conexiones) y HERRAMIENTAS.md.
+`fields` = rutas de campo para las referencias; `job` = la receta espera el job largo que lanza la tool."""
 
 from __future__ import annotations
 
@@ -84,9 +77,6 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     "metashape_calibrate_reflectance": _t("metashape", "job.products", "job.state", job=True),
     "metashape_export_index": _t("metashape", "job.products", "job.state", job=True),
     "metashape_export_bands": _t("metashape", "job.products", "job.state", job=True),
-    # ODM
-    "start_reconstruction": _t("odm", "task_id", "images_uploaded", job=True),
-    "download_outputs": _t("odm", "output_dir", "files", "files_extracted", "task_id"),
     # Google Earth Engine
     "gee_search": _t("gee", "scenes.0.id", "scenes", "count"),
     "gee_preview": _t("gee", "tile_url", "stats", "bounds", "vis"),

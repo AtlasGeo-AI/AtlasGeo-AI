@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: rustgis_toolbox_ops_tests
-# DESCRIPTION: Guardar y reutilizar tools de RustGIS: que se reconozca una tool (y no una de Metashape), capas dadas
-#   por ruta, validacion con rustgis-cli sin instalar, ficha, plugin.json regenerado y ejecucion sin ventana con
-#   las capas resultado en la carpeta de salida. Las pruebas con RustGIS se saltan si no hay rustgis-cli.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "builtin_mcps.rustgis.toolbox.ops"}
-# DEPENDENCIES: [pytest, rustgis-cli opcional]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Guardar y reutilizar tools de RustGIS: que se reconozca una tool (y no una de Metashape), capas dadas por
+ruta, validacion con rustgis-cli sin instalar, ficha, plugin.json regenerado y ejecucion sin ventana con las
+capas resultado en la carpeta de salida. Las pruebas con RustGIS se saltan si no hay rustgis-cli."""
 
 from __future__ import annotations
 
@@ -15,7 +8,7 @@ import json
 
 import pytest
 
-from atlasgeo_ai.builtin_mcps.rustgis.server import cli_path
+from atlasgeo_ai.builtin_mcps.rustgis.cli import cli_path
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import ops
 
 PRIMEROS = '''

@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_client_tests
-# DESCRIPTION: Cliente TCP real contra un servidor falso: timeouts, peticiones concurrentes y handshake con token.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Cliente TCP real contra un servidor falso: timeouts, peticiones concurrentes y handshake con token."""
 
 from __future__ import annotations
 

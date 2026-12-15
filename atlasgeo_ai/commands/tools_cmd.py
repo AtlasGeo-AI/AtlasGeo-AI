@@ -1,20 +1,13 @@
-# ==============================================================================
-# SCRIPT_ID: commands_tools_cmd
-# DESCRIPTION: Comandos CLI de las tools reutilizables del toolbox AtlasGeo-AI de cada programa (`atlasgeo tools
-#   list|show|remove`). Crear una tool lo hace el LLM con validate_script(save=true): aqui solo se consultan y se
-#   quitan (el codigo de la tool quitada queda archivado en _versions/).
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "tools, ficha o resultado de quitarla"}
-# DEPENDENCIES: [tools.tool_registry]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos CLI de las tools reutilizables del toolbox AtlasGeo-AI de cada programa (`atlasgeo tools
+list|show|remove`). Crear una tool lo hace el LLM con validate_script(save=true): aqui solo se consultan y se
+quitan (el codigo de la tool quitada queda archivado en _versions/)."""
 
 from __future__ import annotations
 
 
 def tools_list(args) -> None:
     from atlasgeo_ai.tools import tool_registry
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     cards = tool_registry.iter_tools(args.server)
     if not cards:
@@ -32,7 +25,7 @@ def _place(card: dict) -> str:
 
 def tools_show(args) -> None:
     from atlasgeo_ai.tools import tool_registry
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     card = tool_registry.find(args.nombre, args.server)
     if card is None:
@@ -49,7 +42,7 @@ def tools_show(args) -> None:
 
 def tools_remove(args) -> None:
     from atlasgeo_ai.tools import tool_registry
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     card = tool_registry.find(args.nombre, args.server)
     if card is None:
@@ -68,7 +61,7 @@ def tools_import(args) -> None:
     import json
 
     from atlasgeo_ai.tools import tool_import
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     info = tool_import.prepare(args.archivo, args.server)
     test, test_problem = tool_import.parse_test_parameters(args.test)
@@ -100,7 +93,7 @@ def tools_import(args) -> None:
 
 def tools_natives(args) -> None:
     from atlasgeo_ai.tools import native_registry
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     if args.quitar:
         if not args.server:

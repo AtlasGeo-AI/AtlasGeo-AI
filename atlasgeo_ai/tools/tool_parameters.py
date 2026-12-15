@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_tool_parameters
-# DESCRIPTION: Estandar de parametros de una tool de la caja AtlasGeo-AI: cada programa los declara de UNA forma fija
-#   que AtlasGeo lee del codigo SIN ejecutarlo (QGIS: QgsProcessingParameterX en initAlgorithm; ArcGIS Pro:
-#   arcpy.Parameter en getParameterInfo; Metashape y RustGIS: la lista `parameters`). Con eso propone los datos de
-#   prueba al importar una tool; una tool cuyos parametros no se pueden leer no sigue el estandar y no se guarda.
-# INPUTS: {"code": "str codigo de la tool", "name": "str nombre de la tool", "server": "str programa"}
-# OUTPUTS: {"list[dict]": "parametros de entrada {name, kind, label, description, required, data, default?}"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Estandar de parametros de una tool de la caja AtlasGeo-AI: cada programa los declara de UNA forma fija que
+AtlasGeo lee del codigo SIN ejecutarlo (QGIS: QgsProcessingParameterX en initAlgorithm; ArcGIS Pro:
+arcpy.Parameter en getParameterInfo; Metashape y RustGIS: la lista `parameters`). Con eso propone los datos de
+prueba al importar una tool; una tool cuyos parametros no se pueden leer no sigue el estandar y no se guarda."""
 
 from __future__ import annotations
 

@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_raster
-# DESCRIPTION: Parte de procesamiento del servidor remote_sensing: lectura y
-#   escritura de GeoTIFF/COG, recorte y descarga recortada, máscaras de nubes
-#   (SCL, QA_PIXEL, Fmask) y mosaico.
-# INPUTS: {"input_path": "str ruta o URL COG", "bbox": "list[float]"}
-# OUTPUTS: {"dict": "ruta del GeoTIFF generado y sus estadísticas"}
-# DEPENDENCIES: [rasterio>=1.3.0, numpy>=1.26.0]
-# EPSG_TARGET: dynamic (el CRS de las bandas de entrada)
-# ==============================================================================
-"""Procesamiento ráster local (rasterio + numpy). Se importa al arrancar el servidor, en el hilo principal."""
+"""Procesamiento ráster local (rasterio + numpy). Se importa al arrancar el servidor, en el hilo principal.
+
+Parte de procesamiento del servidor remote_sensing: lectura y escritura de GeoTIFF/COG, recorte y descarga
+recortada, máscaras de nubes (SCL, QA_PIXEL, Fmask) y mosaico.
+"""
 
 from __future__ import annotations
 
@@ -20,7 +14,7 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps.geo_env import use_bundled_geo_data
 from atlasgeo_ai.builtin_mcps.remote_sensing.catalog import _download_pool, _remote_error, _sign_pc_href
-from atlasgeo_ai.tools.gee_recipes import SCL_MASK_CLASSES
+from atlasgeo_ai.tools.gee_inputs import SCL_MASK_CLASSES
 
 # PROJ_LIB/GDAL_DATA globales (PostgreSQL, QGIS...) rompen rasterio: usar sus datos propios.
 use_bundled_geo_data()
@@ -84,7 +78,7 @@ def _same_path(a: str, b: str) -> bool:
             return os.path.samefile(a, b)
     except OSError:
         pass
-    norm = lambda p: os.path.normcase(os.path.realpath(os.path.abspath(p)))  # noqa: E731
+    norm = lambda p: os.path.normcase(os.path.realpath(os.path.abspath(p)))
     return norm(a) == norm(b)
 
 

@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 import threading
 from functools import lru_cache
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+
+from typing import Any
 
 from atlasgeo_ai.paths import builtin_mcps_dir, logs_dir, repo_root
 
@@ -24,18 +27,56 @@ LOG_LEVEL = logging.INFO
 MAX_BYTES = 2 * 1024 * 1024
 BACKUP_COUNT = 3
 SERVERS_LOGGER = "atlasgeo_ai.builtin_mcps"
-ENV_LOGS_PATH = "LOGS_PATH"
 
 # Marca de un registro ya escrito: el handler del paquete de servidores y el del logger raiz no lo duplican.
 _ROUTED_ATTR = "_atlasgeo_routed"
 _FORMATTER = logging.Formatter(fmt=LOG_FORMAT, datefmt=DATE_FORMAT)
+# system.log: la salida de los jobs de la WebUI, linea a linea y ya formateada ("[HH:MM:SS] [stream] texto").
+SYSTEM_LOG = "system"
+_RAW_FORMATTER = logging.Formatter("%(message)s")
 _files: dict[str, logging.Handler | None] = {}
 _files_lock = threading.Lock()
 
 
+# ---- Ocultar secretos antes de escribir un log, el linaje o una auditoria ----------------------------------------
+REDACTED = "***"
+SECRET_KEY_HINTS = ("password", "passwd", "pwd", "token", "secret", "api_key", "apikey", "authorization", "credential")
+_URI_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://[^:/@\s]+):[^@/\s]+@")
+_KEY_VALUE_SECRET = re.compile(
+    r"(?i)\b(password|passwd|pwd|token|access_token|secret|api_?key|apikey)(\s*[=:]\s*['\"]?)([^&\s;,'\"]+)"
+)
+_SUPABASE_TOKEN = re.compile(r"\bsbp_[A-Za-z0-9]{10,}")
+_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
+
+
+def is_secret_key(key: object) -> bool:
+    """La clave de un argumento parece un secreto (password, token, api_key...)."""
+    name = str(key).lower()
+    return any(hint in name for hint in SECRET_KEY_HINTS)
+
+
+def redact_text(text: str) -> str:
+    """Oculta credenciales dentro de un texto: ``scheme://user:clave@``, ``password=...``, tokens de Supabase y JWT."""
+    text = _URI_CREDENTIALS.sub(rf"\1:{REDACTED}@", text)
+    text = _KEY_VALUE_SECRET.sub(rf"\1\2{REDACTED}", text)
+    text = _SUPABASE_TOKEN.sub(f"sbp_{REDACTED}", text)
+    return _JWT.sub(REDACTED, text)
+
+
+def redact(value: Any) -> Any:
+    """Copia de ``value`` sin secretos: oculta los valores cuya clave parece secreta y las credenciales en los textos."""
+    if isinstance(value, dict):
+        return {k: REDACTED if is_secret_key(k) else redact(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(redact(v) for v in value)
+    if isinstance(value, str):
+        return redact_text(value)
+    return value
+
+
 def log_dir() -> Path:
-    """Carpeta de logs: ``LOGS_PATH`` (el gateway la pasa a cada backend) o ``~/.atlasgeo/logs``."""
-    return Path(os.getenv(ENV_LOGS_PATH) or logs_dir())
+    """Carpeta de logs (``paths.logs_dir``: respeta ``LOGS_PATH``)."""
+    return logs_dir()
 
 
 @lru_cache(maxsize=1024)
@@ -51,24 +92,34 @@ def _origin(pathname: str) -> tuple[bool, str | None]:
     return own, parts[0] if len(parts) > 1 else None
 
 
-def _file_handler(server: str) -> logging.Handler | None:
-    """Handler de ``<server>.log`` compartido por todo el proceso (None si la carpeta de logs no se puede crear)."""
+def _file_handler(server: str, formatter: logging.Formatter = _FORMATTER) -> logging.Handler | None:
+    """Handler de ``<server>.log`` compartido por todo el proceso (None si la carpeta de logs no se puede crear). Se
+    guarda por ruta: si cambia la carpeta de logs (otro perfil), se abre el archivo nuevo."""
+    folder = log_dir()
+    key = str(folder / f"{server}.log")
     with _files_lock:
-        if server in _files:
-            return _files[server]
+        if key in _files:
+            return _files[key]
         handler: logging.Handler | None = None
-        folder = log_dir()
         try:
             folder.mkdir(parents=True, exist_ok=True)
             handler = RotatingFileHandler(
                 folder / f"{server}.log", maxBytes=MAX_BYTES, backupCount=BACKUP_COUNT,
                 encoding="utf-8", delay=True,
             )
-            handler.setFormatter(_FORMATTER)
+            handler.setFormatter(formatter)
         except OSError as exc:  # perfil de solo lectura o disco lleno: se sigue solo con stderr
             sys.stderr.write(f"AtlasGeo: sin log en archivo para '{server}' ({folder}): {exc}\n")
-        _files[server] = handler
+        _files[key] = handler
         return handler
+
+
+def write_system_line(line: str) -> None:
+    """Agrega a system.log una linea ya formateada (salida de un job de la WebUI), con la misma rotacion que los logs
+    de los servidores. Nunca lanza: el log no puede romper el job."""
+    handler = _file_handler(SYSTEM_LOG, _RAW_FORMATTER)
+    if handler is not None:
+        handler.handle(logging.makeLogRecord({"msg": line.rstrip("\n"), "levelno": logging.INFO, "levelname": "INFO"}))
 
 
 class ServerLogRouter(logging.Handler):

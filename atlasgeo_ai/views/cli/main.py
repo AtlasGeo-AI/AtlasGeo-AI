@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_main
-# DESCRIPTION: Entry principal de la vista CLI de AtlasGeo AI. Construye el parser,
-#   despacha el subcomando a su handler (_run_command) o muestra el banner si no
-#   recibe argumentos. Sin LLM.
-# INPUTS: {"argv": "list[str] | None"}
-# OUTPUTS: {"int": "0 exitoso"}
-# DEPENDENCIES: [views.cli.parser, views.cli.handlers, views.cli.ux]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Entry principal de la vista CLI de AtlasGeo AI. Construye el parser, despacha el subcomando a su handler
+(_run_command) o muestra el banner si no recibe argumentos. Sin LLM."""
 
 from __future__ import annotations
 
@@ -19,8 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from atlasgeo_ai.views.cli import ux  # noqa: E402
-from atlasgeo_ai.views.cli.handlers import (  # noqa: E402, F401
+from atlasgeo_ai.core import ux
+from atlasgeo_ai.views.cli.handlers import (
     _cmd_add_workspace,
     _cmd_arcgis,
     _cmd_biblioteca,
@@ -34,6 +26,7 @@ from atlasgeo_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_brains,
     _cmd_detect,
     _cmd_doctor,
+    _cmd_limpiar,
     _cmd_gateway,
     _cmd_uninstall,
     _cmd_capabilities,
@@ -60,7 +53,7 @@ from atlasgeo_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_ui,
     _cmd_workspace,
 )
-from atlasgeo_ai.views.cli.parser import build_parser  # noqa: E402
+from atlasgeo_ai.views.cli.parser import build_parser
 
 
 def _run_command(name: str, args: argparse.Namespace) -> None:
@@ -99,6 +92,7 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "ui": _cmd_ui,
         "memory": _cmd_memory,
         "doctor": _cmd_doctor,
+        "limpiar": _cmd_limpiar,
         "gateway": _cmd_gateway,
         "uninstall": _cmd_uninstall,
         "ingest": _cmd_ingest,
@@ -139,13 +133,13 @@ def main(argv: list[str] | None = None) -> None:
     except BrokenPipeError:
         # `atlasgeo doctor | head`: el lector cerro la tuberia; no es un error.
         with contextlib.suppress(Exception):
-            sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - evita el 2o error al vaciar stdout
+            sys.stdout = open(os.devnull, "w")  # evita el 2o error al vaciar stdout
         sys.exit(0)
     except EOFError:
         print(ux.err("  Se esperaba una respuesta interactiva pero no hay entrada disponible "
                      "(usa --default / -y para modo desatendido)."), file=sys.stderr)
         sys.exit(1)
-    except Exception as exc:  # noqa: BLE001 - ultimo recurso: mensaje claro en vez de traceback
+    except Exception as exc:  # ultimo recurso: mensaje claro en vez de traceback
         if _debug():
             raise
         print(ux.err(f"  Error inesperado ({type(exc).__name__}): {exc}"), file=sys.stderr)

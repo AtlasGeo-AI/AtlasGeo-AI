@@ -1,22 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: cli_clients
-# DESCRIPTION: Motor de autodeteccion e instalacion de config (Fases 4 y 5).
-#   Detecta los clientes LLM instalados (claude, claude-code, opencode, cursor, antigravity,
-#   gemini, qwen, codex, cline, copilot, aider, hermes), construye el JSON MCP
-#   del gateway y lo escribe en el archivo de config de cada cliente detectado
-#   (modo automatico) o deja el JSON listo para pegar (modo manual). Cada
-#   cliente usa SU formato real de config:
-#     - JSON  : mcpServers  (claude, cursor, antigravity, gemini, qwen, cline, copilot)
-#     - JSON  : mcp con type local + command array + environment + enabled (opencode,
-#               esquema PROPIO distinto del resto; config en opencode.json, no mcp.json)
-#     - TOML  : [mcp_servers.NAME]  (codex)
-#     - YAML  : mcp_servers: / mcp-servers-file:  (hermes, aider)
-#   Todo determinista, sin LLM.
-# INPUTS: {"runner": "venv|uv"}
-# OUTPUTS: {"dict": "clientes detectados + rutas escritas"}
-# DEPENDENCIES: [pathlib, shutil, json, tomllib]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Motor de autodeteccion e instalacion de config (Fases 4 y 5). Detecta los clientes LLM instalados (claude,
+claude-code, opencode, cursor, antigravity, gemini, qwen, codex, cline, copilot, aider, hermes), construye el
+JSON MCP del gateway y lo escribe en el archivo de config de cada cliente detectado (modo automatico) o deja
+el JSON listo para pegar (modo manual). Cada cliente usa SU formato real de config: - JSON : mcpServers
+(claude, cursor, antigravity, gemini, qwen, cline, copilot) - JSON : mcp con type local + command array +
+environment + enabled (opencode, esquema PROPIO distinto del resto; config en opencode.json, no mcp.json) -
+TOML : [mcp_servers.NAME] (codex) - YAML : mcp_servers: / mcp-servers-file: (hermes, aider) Todo determinista,
+sin LLM."""
 
 from __future__ import annotations
 
@@ -28,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import repo_root
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.core.config_store import atomic_write_text, file_lock
 
 REPO_ROOT = repo_root()
 GATEWAY_PATH = REPO_ROOT / "atlasgeo_ai" / "main.py"

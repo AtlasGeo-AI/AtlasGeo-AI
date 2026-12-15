@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: builtin_mcps_osgeo_install
-# DESCRIPTION: Carpetas de instalacion de QGIS / OSGeo4W en este equipo (variables OSGEO4W_ROOT y QGIS_PREFIX_PATH,
-#   C:\OSGeo4W*, Program Files\QGIS*). Las usan los servidores que buscan ejecutables de esas instalaciones: LiDAR
-#   (pdal) y QGIS (python-qgis para procesar sin la ventana). Solo busca: no ejecuta nada.
-# INPUTS: {}
-# OUTPUTS: {"list[Path]": "raices de instalacion existentes, sin repetir"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Carpetas de instalacion de QGIS / OSGeo4W en este equipo (variables OSGEO4W_ROOT y QGIS_PREFIX_PATH,
+C:\\OSGeo4W*, Program Files\\QGIS*). Las usan los servidores que buscan ejecutables de esas instalaciones:
+LiDAR (pdal) y QGIS (python-qgis para procesar sin la ventana). Solo busca: no ejecuta nada."""
 
 from __future__ import annotations
 
@@ -41,3 +34,13 @@ def install_roots() -> list[Path]:
 def bin_dirs() -> list[str]:
     """Carpetas `bin` de esas instalaciones (la general y la de la app de QGIS)."""
     return list(dict.fromkeys(str(d) for r in install_roots() for d in (r / "bin", r / "apps" / "qgis" / "bin")))
+
+
+def find_executable(*names: str) -> str | None:
+    """El primer ejecutable con alguno de esos nombres en las carpetas `bin` de las instalaciones (None si no hay)."""
+    for folder in bin_dirs():
+        for name in names:
+            candidate = Path(folder) / name
+            if candidate.is_file():
+                return str(candidate)
+    return None

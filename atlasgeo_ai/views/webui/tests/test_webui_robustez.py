@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_tests_robustez
-# DESCRIPTION: Auditoria de seguridad/robustez del backend de la WebUI: entradas
-#   malformadas, traversal, Host/Origin raros y cargas utiles de tipo incorrecto.
-#   Ninguna debe producir un 500 ni salir del workspace.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "4xx controlados"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad/robustez del backend de la WebUI: entradas malformadas, traversal, Host/Origin raros y
+cargas utiles de tipo incorrecto. Ninguna debe producir un 500 ni salir del workspace."""
 
 from __future__ import annotations
 
@@ -70,8 +62,8 @@ def test_lidar_limites_numericos_invalidos(client, tmp_path, monkeypatch):
     from atlasgeo_ai.builtin_mcps.lidar.points import info
     from atlasgeo_ai.builtin_mcps.lidar.raster import preview
 
-    monkeypatch.setattr(preview, "_dem_preview_impl", lambda p, n: seen.setdefault("n", n) and {"ok": True})
-    monkeypatch.setattr(info, "_las_preview_impl", lambda p, n, *a: seen.setdefault("m", n) and {"ok": True})
+    monkeypatch.setattr(preview, "dem_preview_impl", lambda p, n: seen.setdefault("n", n) and {"ok": True})
+    monkeypatch.setattr(info, "las_preview_impl", lambda p, n, *a: seen.setdefault("m", n) and {"ok": True})
     r = client.post("/api/lidar/dem-preview", json={"path": str(f), "max_side": "abc"})
     assert r.status_code < 500
     r = client.post("/api/lidar/dem-preview", json={"path": str(f), "max_side": 10 ** 9})
@@ -122,7 +114,7 @@ def test_brain_api_parametros_raros(client):
 
 
 def test_dirs_con_rutas_raras(client):
-    for p in ("a\x00b", "C:/no/existe/nunca", "..", "\\servidor\no\existe"):
+    for p in ("a\x00b", "C:/no/existe/nunca", "..", r"\\servidor\no\existe"):
         assert client.get("/api/dirs", params={"path": p}).status_code < 500, p
 
 
@@ -134,8 +126,8 @@ def test_post_con_cuerpo_no_objeto_es_422(client):
 
 
 def test_error_500_no_filtra_traza(client, monkeypatch):
-    from atlasgeo_ai.tools import console
+    from atlasgeo_ai.views.webui import jobs
 
-    monkeypatch.setattr(console, "state", lambda: (_ for _ in ()).throw(RuntimeError("SECRETO_INTERNO")))
+    monkeypatch.setattr(jobs, "state", lambda: (_ for _ in ()).throw(RuntimeError("SECRETO_INTERNO")))
     r = client.get("/api/state")
     assert r.status_code == 500 and "SECRETO_INTERNO" not in r.text and "Traceback" not in r.text

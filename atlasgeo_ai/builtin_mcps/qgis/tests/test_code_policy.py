@@ -1,11 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_code_policy_tests
-# DESCRIPTION: Politica de run_qgis_code: avisos, rechazo de codigo delegable, reason obligatorio, modo estricto y canal interno firmado.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Politica de run_qgis_code: avisos, rechazo de codigo delegable, reason obligatorio, modo estricto y canal
+interno firmado."""
 
 from __future__ import annotations
 
@@ -78,11 +72,12 @@ def test_canal_interno_firmado_no_se_salta_con_prefijo_de_texto(monkeypatch, str
     assert Q.code_policy.is_internal_call(code, "otro motivo cualquiera") is False
 
 
-def test_canal_interno_modo_compatible_sin_clave(monkeypatch, strict):
+def test_canal_interno_sin_clave_no_acepta_el_prefijo_salvo_modo_legado(monkeypatch, strict):
     monkeypatch.delenv("ATLASGEO_INTERNAL_KEY", raising=False)
-    assert Q.code_policy.is_internal_call("x = 1", "gateway: validate_script") is True                       # gateway sin actualizar
-    monkeypatch.setenv("ATLASGEO_QGIS_LEGACY_GATEWAY", "0")
-    assert Q.code_policy.is_internal_call("x = 1", "gateway: validate_script") is False
+    monkeypatch.delenv("ATLASGEO_QGIS_LEGACY_GATEWAY", raising=False)
+    assert Q.code_policy.is_internal_call("x = 1", "gateway: validate_script") is False                      # por defecto
+    monkeypatch.setenv("ATLASGEO_QGIS_LEGACY_GATEWAY", "1")
+    assert Q.code_policy.is_internal_call("x = 1", "gateway: validate_script") is True                       # gateway antiguo
 
 
 def test_run_qgis_code_con_firma_valida_salta_los_filtros(fake, strict, monkeypatch):
@@ -93,3 +88,22 @@ def test_run_qgis_code_con_firma_valida_salta_los_filtros(fake, strict, monkeypa
     assert out.get("status") != "rejected" and c.sent[0][0] == "run_qgis_code"
     out = run(Q.server.run_qgis_code(code, reason="gateway: me salto los filtros"))
     assert out["status"] == "rejected"
+
+
+def test_el_log_de_codigo_rota_y_no_crece_sin_fin(strict, monkeypatch):
+    monkeypatch.setattr(Q.code_policy, "AUDIT_MAX_BYTES", 200)
+    for _ in range(20):
+        Q.code_policy.audit("ejecutado", code="x" * 50)
+    log_dir = Q.code_policy.DIR_LOG
+    assert (log_dir / Q.code_policy.AUDIT_ROTATED).is_file()
+    assert (log_dir / Q.code_policy.AUDIT_FILE).stat().st_size <= 200 + 200
+
+
+def test_run_qgis_code_pasa_la_misma_revision_que_arcpy(fake, monkeypatch):
+    """Antes solo run_arcpy_code revisaba el codigo: run_qgis_code mandaba os.system a QGIS sin mirar."""
+    monkeypatch.delenv("ATLASGEO_QGIS_STRICT", raising=False)
+    c = fake({"status": "success", "result": {"ok": True}})
+    out = run(Q.server.run_qgis_code("import os\nos.system('calc')", reason=REASON))
+    assert out["status"] == "rejected" and "seguridad" in out["error"] and c.sent == []
+    out = run(Q.server.run_qgis_code("layer = iface.activeLayer()\nprint(layer.name())", reason=REASON))
+    assert out.get("status") != "rejected"

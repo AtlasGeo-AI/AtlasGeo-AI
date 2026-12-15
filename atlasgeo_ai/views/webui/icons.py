@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_icons
-# DESCRIPTION: Iconos SVG (inline, estilo lucide) usados en la WebUI. Sin
-#   emojis; se controlan por token de diseno (stroke-width consistente).
-# INPUTS: {"name": "str"}
-# OUTPUTS: {"SVG_BODY": "dict[str, str]"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Iconos SVG (inline, estilo lucide) usados en la WebUI. Sin emojis; se controlan por token de diseno
+(stroke-width consistente)."""
 
 from __future__ import annotations
 

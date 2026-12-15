@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_calibration_calibrate
-# DESCRIPTION: Calibración del filtro de suelo en una ventana por validación cruzada (sin puntos de control).
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Calibración del filtro de suelo en una ventana por validación cruzada (sin puntos de control)."""
 
 from __future__ import annotations
@@ -13,15 +5,23 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import time
 from typing import Any
 
 import numpy as np
 
-from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
 from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.metrics import _cover, _score, holdout, local_spikes, thin_mean
-from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.profile import NOISE, NO_NOISE, ONLY_GROUND, _ground_stage, candidates, terrain_profile
+from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.profile import (
+    NO_NOISE,
+    NOISE,
+    ONLY_GROUND,
+    _ground_stage,
+    candidates,
+    terrain_profile,
+)
+from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
 from atlasgeo_ai.builtin_mcps.lidar.core.progress import Cancelled, Progress, _noop
 from atlasgeo_ai.builtin_mcps.lidar.core.spatial import lowest_per_cell
 
@@ -99,12 +99,12 @@ def deps_error() -> str | None:
 def _pdal(spec: list[dict[str, Any]], timeout: int = 3600, cancel: Progress = _noop) -> None:
     """Ejecuta un pipeline de PDAL como subproceso CANCELABLE: `cancel("")` se consulta cada ~0,4 s y, si el usuario
     pulsó Detener (lanza `Cancelled`), el proceso de PDAL se mata en el acto en vez de seguir minutos."""
-    import subprocess
-
     exe = pdal_cli.find_pdal_exe()
     if exe is None:
         raise RuntimeError("No se encontró PDAL.")
-    with tempfile.TemporaryDirectory(prefix="atlasgeo_pdal_") as td:
+    # ignore_cleanup_errors: en Windows pdal tarda en soltar out.txt tras matarlo, y el error de borrado tapaba
+    # `Cancelled` o el error real (lo que quede lo barre `atlasgeo limpiar`).
+    with tempfile.TemporaryDirectory(prefix="atlasgeo_pdal_", ignore_cleanup_errors=True) as td:
         pipe = os.path.join(td, "pipeline.json")
         with open(pipe, "w", encoding="utf-8") as fh:
             json.dump({"pipeline": spec}, fh)
@@ -118,8 +118,7 @@ def _pdal(spec: list[dict[str, Any]], timeout: int = 3600, cancel: Progress = _n
                     if time.time() - t0 > timeout:
                         raise RuntimeError(f"PDAL superó el tiempo máximo ({timeout} s)")
             except BaseException:
-                proc.kill()
-                proc.wait()
+                pdal_cli._kill_tree(proc)     # el arbol entero: los hijos de pdal seguian vivos consumiendo RAM
                 raise
             if proc.returncode != 0:
                 log.seek(0)

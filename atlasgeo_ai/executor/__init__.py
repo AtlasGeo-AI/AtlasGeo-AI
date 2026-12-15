@@ -1,2 +1,2 @@
-﻿# Ejecutor de scripts en sandbox (reglas Pilar 2 de AGENTS.md).
+# Ejecutor de scripts en sandbox (reglas Pilar 2 de AGENTS.md).
 

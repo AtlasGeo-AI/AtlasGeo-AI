@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: test_extras_cmd
-# DESCRIPTION: Tests de `atlasgeo install extras`: resolucion de nombres, lectura de los extras
-#   de pyproject, comando de instalacion (checkout y entorno aislado) y errores claros.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "pytest"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de `atlasgeo install extras`: resolucion de nombres, lectura de los extras de pyproject, comando de
+instalacion (checkout y entorno aislado) y errores claros."""
 
 from __future__ import annotations
 

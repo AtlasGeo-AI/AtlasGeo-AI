@@ -1,16 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: brain_references
-# DESCRIPTION: Referencias de lo reutilizable en el cerebro de APRENDIZAJE, igual para todos los servidores: un nodo
-#   por tool, script, analisis o workflow con lo que hace, lo que necesita (entradas), lo que produce (salidas),
-#   palabras clave y como ejecutarlo (`run_with`); nunca el codigo, que vive en su programa, carpeta o repositorio.
-#   Cada fuente (toolbox de un programa, scripts generados, workflows, repositorios de Earth Engine) solo convierte
-#   lo suyo en `Reference`; aqui se ordena en su arbol (part_of), se olvida, se marca `missing` cuando desaparece por
-#   fuera y se responde la consulta directa: el UNICO reutilizable que resuelve una tarea, listo para ejecutar.
-# INPUTS: {"reference": "Reference", "query": "str tarea en lenguaje natural"}
-# OUTPUTS: {"nodo": "script:<servidor>_<ref> | workflow:<ref>", "lookup": "dict del mejor reutilizable o None"}
-# DEPENDENCIES: [brain.brain, brain.store, tools.capabilities]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Referencias de lo reutilizable en el cerebro de APRENDIZAJE, igual para todos los servidores: un nodo por
+tool, script, analisis o workflow con lo que hace, lo que necesita (entradas), lo que produce (salidas),
+palabras clave y como ejecutarlo (`run_with`); nunca el codigo, que vive en su programa, carpeta o
+repositorio. Cada fuente (toolbox de un programa, scripts generados, workflows, repositorios de Earth Engine)
+solo convierte lo suyo en `Reference`; aqui se ordena en su arbol (part_of), se olvida, se marca `missing`
+cuando desaparece por fuera y se responde la consulta directa: el UNICO reutilizable que resuelve una tarea,
+listo para ejecutar."""
 
 from __future__ import annotations
 
@@ -21,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atlasgeo_ai.brain.store import slugify
-from atlasgeo_ai.tools.capabilities import search_tokens
+from atlasgeo_ai.core.text import search_tokens
 
 WORKFLOW_KIND = "workflow"
 NATIVE_KIND = "native"      # algoritmo nativo de un programa: se busca aparte, en ingles, y nunca compite con lo del usuario
@@ -159,7 +153,7 @@ def _prune(brain: Any, container: str) -> None:
 
 def _place(brain: Any, r: Reference) -> str | None:
     """Crea (si falta) la cadena mcp -> carpetas de la referencia y devuelve su contenedor inmediato."""
-    parent = brain._ensure(f"mcp:{slugify(r.server)}", "mcp", r.server) if r.under_mcp else None  # noqa: SLF001
+    parent = brain._ensure(f"mcp:{slugify(r.server)}", "mcp", r.server) if r.under_mcp else None
     for folder in r.folders:
         fid = folder_id(r.server, folder.path)
         brain.add("folder", folder.title, node_id=fid, summary=folder.summary,
@@ -188,8 +182,26 @@ def register(r: Reference) -> str:
     return nid
 
 
+def _keep_learned(brain: Any, nid: str) -> None:
+    """Lo aprendido de una referencia que se va (lecciones y errores enlazados con `learned_from`) queda conectado a su
+    programa (`mcp:<servidor>`) o, si no cuelga de uno (workflows), a lo que la referencia usaba: no queda suelto."""
+    store = brain.write_store
+    edges = store.edges()
+    learned = [e["src"] for e in edges if e["dst"] == nid and e["rel"] == "learned_from"]
+    if not learned:
+        return
+    server = ((store.get_node(nid) or {}).get("meta") or {}).get("server")
+    mcp = f"mcp:{slugify(server)}" if server else ""
+    targets = [mcp] if mcp and store.get_node(mcp) is not None else \
+        [e["dst"] for e in edges if e["src"] == nid and e["rel"] == "uses" and store.get_node(e["dst"]) is not None]
+    for src in learned:
+        for target in targets:
+            brain.link(src, target, "learned_from", accumulate=False)
+
+
 def _forget_node(brain: Any, nid: str) -> bool:
     store = brain.write_store
+    _keep_learned(brain, nid)
     containers = _containers(store, nid)
     gone = store.delete_node(nid)
     for container in containers:
@@ -248,25 +260,25 @@ def nodes(server: str | None = None, *, kind: str | None = None, include_missing
     return out
 
 
-def reconcile(server: str, present: Iterable[str], *, where: Callable[[dict[str, Any]], bool] | None = None,
-              prune: bool = False) -> list[str]:
-    """Contrasta lo registrado de `server` (filtrado por `where`) con lo que existe ahora: lo que falta queda
-    `missing` (borrado por fuera: no se ofrece) o, con `prune`, sale del cerebro junto con las carpetas que quedan
-    vacias; lo que reaparece vuelve. Devuelve los refs nuevos, sin registrar."""
+def reconcile(server: str, present: Iterable[str], *,
+              where: Callable[[dict[str, Any]], bool] | None = None) -> tuple[list[str], list[str]]:
+    """Contrasta lo registrado de `server` (filtrado por `where`) con lo que existe ahora. Lo borrado por fuera de
+    AtlasGeo sale del cerebro con las carpetas que quedan vacias (lo aprendido de ello pasa a su programa). Devuelve
+    (refs nuevos sin registrar, refs quitados)."""
     brain = _brain()
     store = brain.write_store
     present = list(present)
     existing = set(present)
     known = {n["meta"]["ref"]: n for n in nodes(server, include_missing=True, where=where)}
+    removed: list[str] = []
     for ref, node in known.items():
-        gone = ref not in existing
-        if gone and prune:
+        if ref not in existing:
             _forget_node(brain, node["id"])
-            continue
-        if bool(node["meta"].get("missing")) != gone:
+            removed.append(ref)
+        elif node["meta"].get("missing"):        # marca de versiones anteriores: reaparecio, se vuelve a ofrecer
             store.upsert_node(type=node["type"], title=node["title"], node_id=node["id"], summary=node["summary"],
-                              body=node["body"], tags=node["tags"], source=node["source"], meta={"missing": gone})
-    return [ref for ref in present if ref not in known]
+                              body=node["body"], tags=node["tags"], source=node["source"], meta={"missing": False})
+    return [ref for ref in present if ref not in known], removed
 
 
 def wanted_tokens(query: str) -> set[str]:

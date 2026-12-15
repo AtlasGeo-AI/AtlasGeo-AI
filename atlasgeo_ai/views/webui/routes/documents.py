@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_documents
-# DESCRIPTION: Subida de documentos (Word/PDF/Excel/PowerPoint/HTML...) SIN workspace:
-#   se convierten a Markdown en local con MarkItDown (cero tokens de LLM) y, segun
-#   el modo, solo se guardan como .md o entran al cerebro (docs/skill). Sin LLM.
-# INPUTS: {"files": "multipart (sueltos o una carpeta)", "modo": "convertir|cerebro|destilar", "destino": "auto|docs|skill", "allow_risky": "bool"}
-# OUTPUTS: {"results": "list[dict]"}
-# DEPENDENCIES: [fastapi, tools.ingest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Subida de documentos (Word/PDF/Excel/PowerPoint/HTML...) SIN workspace: se convierten a Markdown en local con
+MarkItDown (cero tokens de LLM) y, segun el modo, solo se guardan como .md o entran al cerebro (docs/skill).
+Sin LLM."""
 
 from __future__ import annotations
 
@@ -19,6 +12,8 @@ from typing import Any
 
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+
+from atlasgeo_ai.views.webui.routes.common import UploadTooLarge, copy_upload
 
 router = APIRouter()
 
@@ -43,17 +38,10 @@ def _safe_relpath(filename: str) -> Path | None:
 
 
 async def _save_upload(f: UploadFile, dest: Path) -> bool:
-    """Copia el archivo subido a `dest` por bloques; False si supera MAX_BYTES (se borra lo copiado)."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    size = 0
-    with dest.open("wb") as out:
-        while chunk := await f.read(1024 * 1024):
-            size += len(chunk)
-            if size > MAX_BYTES:
-                break
-            out.write(chunk)
-    if size > MAX_BYTES:
-        dest.unlink(missing_ok=True)
+    """Copia el archivo subido a `dest`; False si supera MAX_BYTES (lo copiado se borra)."""
+    try:
+        await asyncio.to_thread(copy_upload, f.file, dest, MAX_BYTES)
+    except UploadTooLarge:
         return False
     return True
 

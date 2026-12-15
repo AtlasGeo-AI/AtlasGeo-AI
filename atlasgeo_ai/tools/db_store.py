@@ -1,17 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: db_store
-# DESCRIPTION: Bases de datos espaciales propias del workspace, sin abrir ningun programa (GDAL):
-#   - create: crea un GeoPackage (.gpkg), una SpatiaLite (.sqlite) o una Geodatabase de archivo (.gdb) en outputs/
-#     del workspace y la registra para verla en las listas de bases (la .gdb se registra al guardarle su primera capa:
-#     GDAL no lee una .gdb sin capas). Si ya existe, se reutiliza.
-#   - save_layers: guarda capas vectoriales (archivos o resultados de otros pasos) como tablas de una de esas bases.
-#     Solo escribe en bases DENTRO de un workspace registrado: las bases globales son de solo lectura. Reemplazar una
-#     tabla que ya existe exige confirm_destructive (lo confirma el usuario).
-# INPUTS: {"fmt": "gpkg|spatialite|gdb", "name": "str", "db": "str nombre registrado o ruta", "layers": "list"}
-# OUTPUTS: {"path": "str base", "db": "str nombre registrado", "layers": "list tablas escritas"}
-# DEPENDENCIES: [pyogrio, fiona, geopandas, tools.resources, gateway.spatial, gateway.gdb]
-# EPSG_TARGET: el de cada capa (las recetas ya las llevan al UTM del workspace)
-# ==============================================================================
+"""Bases de datos espaciales propias del workspace, sin abrir ningun programa (GDAL): - create: crea un
+GeoPackage (.gpkg), una SpatiaLite (.sqlite) o una Geodatabase de archivo (.gdb) en outputs/ del workspace y
+la registra para verla en las listas de bases (la .gdb se registra al guardarle su primera capa: GDAL no lee
+una .gdb sin capas). Si ya existe, se reutiliza. - save_layers: guarda capas vectoriales (archivos o
+resultados de otros pasos) como tablas de una de esas bases. Solo escribe en bases DENTRO de un workspace
+registrado: las bases globales son de solo lectura. Reemplazar una tabla que ya existe exige
+confirm_destructive (lo confirma el usuario)."""
 
 from __future__ import annotations
 
@@ -64,7 +57,7 @@ def _create_empty(path: Path, fmt: str) -> None:
 
 def _register(name: str, path: Path) -> str | None:
     """Registra la base (nombre = `name`); None si no se pudo (p. ej. una .gdb todavia sin capas)."""
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.tools.resources import add_spatial_db
 
     target = str(path.resolve())
@@ -95,8 +88,8 @@ def create(fmt: str, name: str, workspace: dict[str, Any]) -> dict[str, Any]:
 def _target(db: str, workspace: dict[str, Any]) -> Path:
     """Base de destino por nombre registrado o ruta (relativa: al workspace de la ejecucion). Debe estar dentro de un
     workspace registrado: las bases globales no se tocan."""
-    from atlasgeo_ai.gateway import spatial
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
+    from atlasgeo_ai.databases import spatial
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     entry = spatial.registered_dbs().get(db)
     path = Path(entry["path"]) if entry else Path(db).expanduser()
@@ -142,7 +135,7 @@ def save_layers(db: str, layers: list[dict[str, Any]], workspace: dict[str, Any]
             raise StoreError(f"No existe la capa a guardar: {source}")
         try:
             gdf = gpd.read_file(source)
-        except Exception as exc:  # noqa: BLE001 - raster u otro formato no vectorial
+        except Exception as exc:  # raster u otro formato no vectorial
             raise StoreError(f"'{source.name}' no es una capa vectorial: {exc}") from exc
         if table in existing:                                      # confirmado: reemplazar la tabla
             import fiona

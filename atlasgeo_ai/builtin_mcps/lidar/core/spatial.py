@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_core_spatial
-# DESCRIPTION: Utilidades de rejilla y vecindad: índice de celdas, kNN, relleno de celdas vacías y adelgazado.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Utilidades de rejilla y vecindad: índice de celdas, kNN, relleno de celdas vacías y adelgazado."""
 
 from __future__ import annotations

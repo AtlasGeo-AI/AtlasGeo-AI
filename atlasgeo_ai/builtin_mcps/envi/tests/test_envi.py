@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: envi_mcp_tests
-# DESCRIPTION: Tests del MCP de ENVI. Las pruebas de conversion Python->IDL,
-#   parseo de salidas y catalogo NO necesitan ENVI; la de ejecucion real se
-#   omite si no hay instalacion (o si ATLASGEO_ENVI_E2E != 1, porque tarda ~25 s).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de core/, idl/ y ops/"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del MCP de ENVI. Las pruebas de conversion Python->IDL, parseo de salidas y catalogo NO necesitan ENVI;
+la de ejecucion real se omite si no hay instalacion (o si ATLASGEO_ENVI_E2E != 1, porque tarda ~25 s)."""
 
 from __future__ import annotations
 
@@ -19,10 +11,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.envi.core import catalog, install  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.idl import codegen, results  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.ops import code, landsat, tasks  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.session import manager  # noqa: E402
+from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
+from atlasgeo_ai.builtin_mcps.envi.idl import codegen, results
+from atlasgeo_ai.builtin_mcps.envi.ops import code, landsat, tasks
+from atlasgeo_ai.builtin_mcps.envi.session import manager
 
 HAS_ENVI = install.find_exe() is not None
 

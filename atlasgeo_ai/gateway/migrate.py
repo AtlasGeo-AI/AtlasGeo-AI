@@ -1,17 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_migrate
-# DESCRIPTION: Migra una base espacial YA registrada en AtlasGeo (SpatiaLite/GeoPackage o PostGIS) a un
-#   PostgreSQL/PostGIS de destino registrado (p. ej. un proyecto Supabase). Todo ocurre en Python y por
-#   lotes (COPY binario): las filas NUNCA pasan por el contexto del LLM. Origen y destino se referencian
-#   por NOMBRE; las contrasenas viven solo en la config local (WebUI) y no salen en ninguna respuesta.
-#   Por defecto no destructivo: esquema nuevo `atlasgeo_<origen>`, dry_run, fail si la tabla existe.
-# INPUTS: {"source": "str nombre de BD espacial o conexion PostGIS", "target": "str conexion PostGIS destino",
-#          "tables": "list[str]|None", "where": "dict[tabla, condicion SQL]|None", "columns": "dict[tabla, list[str]]|None",
-#          "schema": "str|None", "if_exists": "fail|append|replace", "dry_run": "bool"}
-# OUTPUTS: {"report": "dict con plan o resultado por tabla"}
-# DEPENDENCIES: [asyncpg, aiosqlite]
-# EPSG_TARGET: dynamic (se conserva el SRID de origen)
-# ==============================================================================
+"""Migra una base espacial YA registrada en AtlasGeo (SpatiaLite/GeoPackage o PostGIS) a un PostgreSQL/PostGIS de
+destino registrado (p. ej. un proyecto Supabase). Todo ocurre en Python y por lotes (COPY binario): las filas
+NUNCA pasan por el contexto del LLM. Origen y destino se referencian por NOMBRE; las contrasenas viven solo en
+la config local (WebUI) y no salen en ninguna respuesta. Por defecto no destructivo: esquema nuevo
+`atlasgeo_<origen>`, dry_run, fail si la tabla existe."""
 
 from __future__ import annotations
 
@@ -26,8 +17,8 @@ from typing import Any, AsyncIterator, Callable
 
 import asyncpg
 
-from atlasgeo_ai.gateway import gdb, postgis, spatial
-from atlasgeo_ai.gateway.postgis import connect_failure_reason, is_system_schema
+from atlasgeo_ai.databases import gdb, postgis, spatial
+from atlasgeo_ai.databases.postgis import connect_failure_reason, is_supabase_host, is_system_schema
 
 BATCH_ROWS = 5000
 MAX_TABLES = 200
@@ -315,7 +306,7 @@ class _SqliteSource(_Source):
         try:
             async with conn.execute(sql) as cur:
                 return int((await cur.fetchone())[0])
-        except Exception as exc:  # noqa: BLE001 - sqlite3.Error / aiosqlite.Error
+        except Exception as exc:  # sqlite3.Error / aiosqlite.Error
             raise MigrationError(f"filtro invalido en '{spec.src}': {exc}") from exc
 
     async def rows(self, spec, batch, limit):
@@ -393,7 +384,7 @@ class _GdbSource(_Source):
     async def count(self, spec):
         try:
             return await asyncio.to_thread(gdb.count, self.db_path, spec.src, spec.where)
-        except Exception as exc:  # noqa: BLE001 - GDAL lanza varios tipos segun el fallo
+        except Exception as exc:  # GDAL lanza varios tipos segun el fallo
             raise MigrationError(f"filtro invalido en '{spec.src}': {exc}") from exc
 
     async def rows(self, spec, batch, limit):
@@ -424,6 +415,9 @@ class _GdbSource(_Source):
         return None
 
 
+MIGRATE_COMMAND_TIMEOUT_S = 600
+
+
 def _conn_kwargs(name: str) -> dict[str, Any]:
     """Parametros asyncpg de una conexion registrada. Resuelve password_env; exige SSL en Supabase."""
     conns = postgis.registered_conns()
@@ -432,20 +426,8 @@ def _conn_kwargs(name: str) -> dict[str, Any]:
             f"conexion PostGIS '{name}' no registrada. Registradas: {', '.join(sorted(conns)) or '(ninguna)'}. "
             "Agregala en la WebUI (Bases de datos > PostGIS)."
         )
-    from atlasgeo_ai.tools.config_store import resolve_postgis_password
-
-    e = conns[name]
-    kw: dict[str, Any] = {
-        "host": e["host"], "port": int(e["port"]), "user": e["user"],
-        "password": resolve_postgis_password(e), "database": e["dbname"],
-        "command_timeout": 600, "server_settings": {"application_name": "atlasgeo-migrate"},
-    }
-    mode = str(e.get("sslmode") or "").strip()
-    if mode:
-        kw["ssl"] = mode
-    elif str(e["host"]).endswith(("supabase.co", "supabase.com")):
-        kw["ssl"] = "require"
-    return kw
+    return {**postgis.connect_kwargs(conns[name]), "command_timeout": MIGRATE_COMMAND_TIMEOUT_S,
+            "server_settings": {"application_name": "atlasgeo-migrate"}}
 
 
 class _PgSource(_Source):
@@ -597,10 +579,6 @@ PREREQ_POSTGIS = (
     "PostGIS no esta instalado en el destino. Es un requisito: instalalo primero (CLI: `atlasgeo postgis enable "
     "<conexion>`, WebUI: boton «Instalar PostGIS») o repite con install_postgis=true / --instalar-postgis."
 )
-
-
-def is_supabase_host(host: Any) -> bool:
-    return str(host or "").lower().endswith(("supabase.co", "supabase.com"))
 
 
 def postgis_install_sql(supabase: bool) -> list[str]:
@@ -837,7 +815,7 @@ async def _export_gpkg(
     Una base de datos puede vivir en cualquier carpeta: se acepta un GeoPackage REGISTRADO, uno dentro de un workspace,
     o cualquier ruta cuando la pide el USUARIO (``allow_any_path``: WebUI y CLI). La herramienta del LLM no lo activa:
     el LLM no puede crear archivos en rutas sueltas del disco."""
-    from atlasgeo_ai.gateway.pathguard import within_workspace
+    from atlasgeo_ai.workspaces.pathguard import within_workspace
 
     path = Path(target).expanduser()
     if not (allow_any_path or within_workspace(path) or _is_registered_db(path)):

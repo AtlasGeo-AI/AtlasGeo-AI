@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_gee
-# DESCRIPTION: Endpoints de Google Earth Engine para la WebUI: estado y sesion con Google, proyecto,
-#   area de interes (dibujada o archivo, siempre dentro de un workspace) y asset activos —que el LLM lee con gee_status— y
-#   el codigo JS/Python guardado (subir, editar, borrar). El calculo lo pide el LLM; la WebUI no lo
-#   ejecuta ni guarda resultados.
-# INPUTS: {"project": "str", "geometry|path": "GeoJSON|ruta", "asset": "str", "code": "str"}
-# OUTPUTS: {"status": "dict"}
-# DEPENDENCIES: [fastapi, tools.gee_auth, tools.gee_recipes, builtin_mcps.gee.server]
-# EPSG_TARGET: EPSG:4326 (bbox/region)
-# ==============================================================================
+"""Endpoints de Google Earth Engine para la WebUI: estado y sesion con Google, proyecto, area de interes
+(dibujada o archivo, siempre dentro de un workspace) y asset activos —que el LLM lee con gee_status— y el
+codigo JS/Python guardado (subir, editar, borrar). El calculo lo pide el LLM; la WebUI no lo ejecuta ni guarda
+resultados."""
 
 from __future__ import annotations
 
@@ -38,13 +31,13 @@ async def api_gee_status() -> JSONResponse:
 async def api_gee_exports(refresh: bool = False, sync: bool = False) -> JSONResponse:
     """Exportaciones a Drive (tareas que siguen en Google). Con ?refresh=1 consulta su estado a Earth Engine y
     con ?sync=1 quita las COMPLETED cuyo archivo ya no esta en tu Drive."""
-    from atlasgeo_ai.tools import gee_exports
+    from atlasgeo_ai.tools import gee_auth, gee_exports
 
     def _go() -> dict[str, Any]:
         warn = None
         active = refresh and any(e["active"] for e in gee_exports.list_exports())
         if active or (sync and gee_exports.list_exports()):
-            ee, warn = gee_exports.init_ee()
+            ee, warn = gee_auth.initialize_ee()
             if ee is not None:
                 if active:
                     try:
@@ -110,7 +103,7 @@ async def api_gee_logout() -> JSONResponse:
 @router.get("/api/gee/workspace-vectors")
 async def api_gee_workspace_vectors() -> JSONResponse:
     """Archivos de poligonos de los workspaces ACTIVOS (del catalogo de cada workspace)."""
-    from atlasgeo_ai.gateway import workspace as ws
+    from atlasgeo_ai.workspaces import workspace as ws
 
     items: list[dict[str, Any]] = []
     for name, root in workspace_roots().items():
@@ -137,8 +130,8 @@ SHP_SIDECARS = (".dbf", ".shx", ".prj", ".cpg", ".sbn", ".sbx", ".qix", ".qpj", 
 async def api_gee_workspace_vector_delete(workspace: str, path: str) -> JSONResponse:
     """Borra del disco un asset local (vector) de un workspace ACTIVO, con los archivos que lo acompanan
     (.dbf/.shx/.prj... de un shapefile). Irreversible: la WebUI pide confirmacion antes."""
-    from atlasgeo_ai.gateway import workspace as ws
-    from atlasgeo_ai.tools import gee_recipes
+    from atlasgeo_ai.tools import gee_inputs
+    from atlasgeo_ai.workspaces import workspace as ws
 
     root = workspace_roots().get(workspace)
     if root is None:
@@ -155,9 +148,9 @@ async def api_gee_workspace_vector_delete(workspace: str, path: str) -> JSONResp
         try:
             for f in victims:
                 f.unlink()
-            aoi = (gee_recipes.load_context(workspace).get("aoi") or {})
+            aoi = (gee_inputs.load_context(workspace).get("aoi") or {})
             if aoi.get("path") and Path(str(aoi["path"])).resolve() == target:
-                gee_recipes.clear_aoi(workspace)             # el area activa apuntaba a este archivo
+                gee_inputs.clear_aoi(workspace)             # el area activa apuntaba a este archivo
             ws.refresh_workspace(workspace)
         except OSError as exc:
             return {"error": f"no se pudo borrar: {exc}"}
@@ -169,7 +162,7 @@ async def api_gee_workspace_vector_delete(workspace: str, path: str) -> JSONResp
 @router.post("/api/gee/aoi/file")
 async def api_gee_aoi_file(payload: dict[str, Any]) -> JSONResponse:
     """Marca un archivo de poligonos del workspace como area activa y devuelve su geometria."""
-    from atlasgeo_ai.tools import gee_recipes
+    from atlasgeo_ai.tools import gee_inputs
 
     path = Path(str(payload.get("path") or ""))
     if path.suffix.lower() not in VECTOR_EXTS:
@@ -185,7 +178,7 @@ async def api_gee_aoi_file(payload: dict[str, Any]) -> JSONResponse:
         if ws_name not in workspace_roots():
             return JSONResponse({"error": "elige un workspace ACTIVO para guardar el area", "needs_workspace": True},
                                 status_code=400)
-        info = await asyncio.to_thread(gee_recipes.set_aoi_from_file, str(real), "", ws_name)
+        info = await asyncio.to_thread(gee_inputs.set_aoi_from_file, str(real), "", ws_name)
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"status": "ok", "path": str(real), **info})
@@ -196,17 +189,17 @@ async def api_gee_aoi_file(payload: dict[str, Any]) -> JSONResponse:
 @router.get("/api/gee/context")
 async def api_gee_context(workspace: str = "") -> JSONResponse:
     """Area y asset activos DEL workspace pedido (cada workspace tiene los suyos)."""
-    from atlasgeo_ai.tools import gee_recipes
+    from atlasgeo_ai.tools import gee_inputs
 
-    return JSONResponse(gee_recipes.load_context(workspace))
+    return JSONResponse(gee_inputs.load_context(workspace))
 
 
 @router.post("/api/gee/aoi")
 async def api_gee_aoi(payload: dict[str, Any]) -> JSONResponse:
     """Area dibujada en el mapa (GeoJSON geometry). Se guarda DENTRO del workspace elegido
     (`<workspace>/aoi/<nombre>.geojson`; solo workspaces activos) y queda como area activa para el LLM."""
-    from atlasgeo_ai.gateway import workspace as ws
-    from atlasgeo_ai.tools import gee_recipes
+    from atlasgeo_ai.tools import gee_inputs
+    from atlasgeo_ai.workspaces import workspace as ws
 
     geom = payload.get("geometry")
     if not isinstance(geom, dict):
@@ -217,7 +210,7 @@ async def api_gee_aoi(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"error": "elige un workspace ACTIVO (actívalo o créalo en Trabajo → Workspaces) "
                                       "para guardar el área", "needs_workspace": True}, status_code=400)
     try:
-        info = await asyncio.to_thread(gee_recipes.set_aoi_from_geometry, geom, root / "aoi",
+        info = await asyncio.to_thread(gee_inputs.set_aoi_from_geometry, geom, root / "aoi",
                                        str(payload.get("name") or "aoi_dibujada"), name)
         await asyncio.to_thread(ws.refresh_workspace, name)        # que aparezca en el catalogo
     except Exception as exc:  # noqa: BLE001
@@ -227,10 +220,10 @@ async def api_gee_aoi(payload: dict[str, Any]) -> JSONResponse:
 
 @router.delete("/api/gee/aoi")
 async def api_gee_aoi_clear(workspace: str = "") -> JSONResponse:
-    from atlasgeo_ai.tools import gee_recipes
+    from atlasgeo_ai.tools import gee_inputs
 
     try:
-        gee_recipes.clear_aoi(workspace)
+        gee_inputs.clear_aoi(workspace)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"status": "ok"})
@@ -239,10 +232,10 @@ async def api_gee_aoi_clear(workspace: str = "") -> JSONResponse:
 @router.get("/api/gee/assets")
 async def api_gee_assets(parent: str = "") -> JSONResponse:
     """Assets del usuario en su proyecto/cuenta de Earth Engine (solo metadatos), para elegir uno como entrada."""
-    from atlasgeo_ai.tools import gee_assets, gee_auth, gee_exports
+    from atlasgeo_ai.tools import gee_assets, gee_auth
 
     def _go() -> dict[str, Any]:
-        ee, err = gee_exports.init_ee()
+        ee, err = gee_auth.initialize_ee()
         if ee is None:
             return {"error": err or "Earth Engine no esta listo"}
         try:
@@ -254,9 +247,9 @@ async def api_gee_assets(parent: str = "") -> JSONResponse:
 
 
 def _ee_project() -> tuple[Any, str, str | None]:
-    from atlasgeo_ai.tools import gee_auth, gee_exports
+    from atlasgeo_ai.tools import gee_auth
 
-    ee, err = gee_exports.init_ee()
+    ee, err = gee_auth.initialize_ee()
     return ee, (gee_auth.status().get("project") or ""), err
 
 
@@ -293,7 +286,7 @@ async def api_gee_asset_upload(request: Request) -> JSONResponse:
                                     status_code=400)
             return _reply(await asyncio.to_thread(_go, tmp, main))
     if ws_path:
-        from atlasgeo_ai.gateway.pathguard import within_workspace
+        from atlasgeo_ai.workspaces.pathguard import within_workspace
 
         main = Path(ws_path)
         if not main.is_file() or not within_workspace(main):
@@ -352,9 +345,9 @@ async def api_gee_asset_task(task_id: str) -> JSONResponse:
 @router.get("/api/gee/scripts-repo")
 async def api_gee_scripts_repo() -> JSONResponse:
     """Tu usuario del Code Editor y el repositorio de tools que le corresponde (`repo`)."""
-    from atlasgeo_ai.tools import gee_scripts_repo
+    from atlasgeo_ai.tools import gee_refs
 
-    return JSONResponse({"user": gee_scripts_repo.code_editor_user(), "repo": gee_scripts_repo.tools_repo()})
+    return JSONResponse({"user": gee_refs.code_editor_user(), "repo": gee_refs.tools_repo()})
 
 
 @router.post("/api/gee/scripts-repo")
@@ -443,7 +436,7 @@ async def api_gee_run(payload: dict[str, Any]) -> JSONResponse:
     `mode='export'`: descarga EXPORT a `<workspace>/outputs/gee/` (o a Drive si no cabe en la descarga directa);
     `mode='drive'`: exporta EXPORT a Google Drive (Mi unidad/AtlasGeo-AI/GEE/<nombre>/), como tarea de Google."""
     from atlasgeo_ai.builtin_mcps.gee.engine import op_preview, op_run_code
-    from atlasgeo_ai.tools import gee_recipes, gee_running
+    from atlasgeo_ai.tools import gee_inputs, gee_running
 
     ws = str(payload.get("workspace") or "")
     code = str(payload.get("code") or "")
@@ -456,7 +449,7 @@ async def api_gee_run(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"error": "elige un workspace ACTIVO en el visor del mapa"}, status_code=400)
     if not code.strip():
         return JSONResponse({"error": "el editor esta vacio"}, status_code=400)
-    aoi = gee_recipes.load_context(ws).get("aoi") or {}
+    aoi = gee_inputs.load_context(ws).get("aoi") or {}
     if not aoi.get("path"):
         return JSONResponse({"error": f"el workspace {ws} no tiene area activa: elige o dibuja una en el visor "
                                       "(Área) o usa 'Usar como área' en una capa"}, status_code=400)
@@ -477,7 +470,7 @@ async def api_gee_run(payload: dict[str, Any]) -> JSONResponse:
 
 
 @router.delete("/api/gee/previews")
-async def api_gee_preview_remove(workspace: str = "", id: str = "") -> JSONResponse:  # noqa: A002 - nombre del parametro HTTP
+async def api_gee_preview_remove(workspace: str = "", id: str = "") -> JSONResponse:  # nombre del parametro HTTP
     from atlasgeo_ai.tools import gee_previews
 
     return JSONResponse({"removed": await asyncio.to_thread(gee_previews.remove, workspace, id)})
@@ -545,10 +538,10 @@ async def api_gee_scripts_repo_push(payload: dict[str, Any]) -> JSONResponse:
 
 @router.post("/api/gee/asset")
 async def api_gee_asset(payload: dict[str, Any]) -> JSONResponse:
-    from atlasgeo_ai.tools import gee_recipes
+    from atlasgeo_ai.tools import gee_inputs
 
     try:
-        return JSONResponse({"status": "ok", **gee_recipes.set_asset(str(payload.get("asset") or ""),
+        return JSONResponse({"status": "ok", **gee_inputs.set_asset(str(payload.get("asset") or ""),
                                                                       str(payload.get("workspace") or ""))})
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)

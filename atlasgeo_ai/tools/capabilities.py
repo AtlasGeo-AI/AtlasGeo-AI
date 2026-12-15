@@ -1,25 +1,16 @@
-# ==============================================================================
-# SCRIPT_ID: tools_capabilities
-# DESCRIPTION: Catalogo de capacidades (F4): mapea tareas GIS/teledeteccion
-#   comunes -> la herramienta MCP que las resuelve SIN que el LLM programe, y
-#   mide la cobertura real escaneando (AST, sin arrancar nada) las tools que
-#   exponen los servidores builtin. Sirve a) al LLM, para encontrar la tool
-#   correcta en una sola llamada (find_tool_for_task) y b) al desarrollador,
-#   como hoja de ruta: las tareas sin tool aparecen como "gap".
-# INPUTS: {"query": "str tarea en lenguaje natural", "domain": "str opcional"}
-# OUTPUTS: {"matches": "list[dict]", "coverage": "dict por dominio", "gaps": "list[dict]"}
-# DEPENDENCIES: [ast, atlasgeo_ai.paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Catalogo de capacidades (F4): mapea tareas GIS/teledeteccion comunes -> la herramienta MCP que las resuelve
+SIN que el LLM programe, y mide la cobertura real escaneando (AST, sin arrancar nada) las tools que exponen
+los servidores builtin. Sirve a) al LLM, para encontrar la tool correcta en una sola llamada
+(find_tool_for_task) y b) al desarrollador, como hoja de ruta: las tareas sin tool aparecen como "gap"."""
 
 from __future__ import annotations
 
 import ast
-import re
-import unicodedata
-from pathlib import Path
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
+
+from atlasgeo_ai.core.text import fold, search_tokens
 
 # (dominio, tarea, palabras clave, mcp, tool, pista de uso)
 # mcp/tool = None cuando todavia no existe (gap conocido). "hint" describe cómo
@@ -109,11 +100,6 @@ CATALOG: tuple[_T, ...] = (
     ("teledeteccion", "Buscar una colección o dataset en el catálogo de Google Earth Engine y ver sus bandas, escala y máscara de nubes", ("catalogo", "coleccion", "dataset", "bandas", "sensor", "landsat", "modis", "precipitacion", "cobertura", "gee"), "gee", "gee_catalog", "query en ingles; collection=<id> devuelve la ficha antes de escribir codigo"),
     ("teledeteccion", "Corrección atmosférica de escenas L1C (DOS1/Sen2Cor)", ("atmosferica", "dos1", "sen2cor", "l1c", "reflectancia"), None, None, "GAP: usa productos L2A (ya corregidos); falta corrección propia de L1C"),
     # --- Fotogrametría
-    ("fotogrametria", "Lanzar una reconstrucción fotogramétrica (ortomosaico, nube, malla)", ("fotogrametria", "ortomosaico", "drone", "odm", "reconstruccion"), "odm", "start_reconstruction", ""),
-    ("fotogrametria", "Consultar el avance de una tarea ODM", ("estado", "progreso", "tarea", "odm"), "odm", "get_task_status", ""),
-    ("fotogrametria", "Descargar los productos de una tarea ODM", ("descargar", "resultados", "odm", "ortomosaico"), "odm", "download_outputs", ""),
-    ("fotogrametria", "Cancelar o eliminar una tarea ODM", ("cancelar", "eliminar", "tarea", "odm"), "odm", "cancel_task", "remove_task para borrarla del servidor"),
-    ("fotogrametria", "Ver el log de una tarea ODM (diagnosticar fallos)", ("log", "diagnostico", "fallo", "odm", "salida"), "odm", "get_task_output", ""),
     ("fotogrametria", "Procesar fotos con Agisoft Metashape de principio a fin (ortomosaico, DEM, nube, reporte)", ("metashape", "agisoft", "fotogrametria", "ortomosaico", "dem", "fotos", "pipeline completo"), "metashape", "process_photos", "primero metashape_check; luego get_job_status; multispectral=true para camaras multibanda"),
     ("fotogrametria", "Consultar o cancelar un job de Metashape", ("metashape", "job", "progreso", "cancelar"), "metashape", "get_job_status", "cancel_job para detenerlo"),
     ("fotogrametria", "Ver qué tiene un proyecto de Metashape (chunks, cámaras alineadas, productos, bandas)", ("metashape", "proyecto", "psx", "chunks", "que tiene", "info"), "metashape", "metashape_project_info", "sin project usa el abierto en la ventana del usuario"),
@@ -157,22 +143,16 @@ CATALOG: tuple[_T, ...] = (
 )
 
 _SERVER_FILES: dict[str, tuple[str, ...]] = {
-    "qgis": ("qgis", "src", "mcp_qgis", "server.py"),
+    "qgis": ("qgis", "mcp_qgis", "server.py"),
     "lidar": ("lidar", "server.py"),
     "remote_sensing": ("remote_sensing", "server.py"),
-    "odm": ("odm", "server.py"),
     "gee": ("gee", "server.py"),
     "colab": ("colab", "server.py"),
     "metashape": ("metashape", "server.py"),
     "arcgispro": ("arcgispro", "arcgis_mcp", "server.py"),
     "envi": ("envi", "server.py"),
-    "postgis": ("postgis", "src", "postgis", "server.py"),
+    "postgis": ("postgis", "server.py"),
 }
-
-
-def _norm(text: str) -> str:
-    text = unicodedata.normalize("NFKD", text.lower())
-    return "".join(c for c in text if not unicodedata.combining(c))
 
 
 def _tools_in_source(source: str) -> list[str]:
@@ -224,15 +204,6 @@ def all_entries(tools: dict[str, list[str]] | None = None) -> list[dict[str, Any
     return [_entry(r, tools) for r in CATALOG]
 
 
-def _stem(word: str) -> str:
-    """Raíz tosca (5 letras) para que 'recortar'/'recorte'/'recortes' coincidan."""
-    return word[:5]
-
-
-def search_tokens(text: str) -> set[str]:
-    return {_stem(w) for w in re.split(r"\W+", _norm(text)) if len(w) > 2}
-
-
 def entry_text(entry: dict[str, Any]) -> str:
     """Todo lo que describe una tarea del catalogo (con lo que se mide cuanto se parece a una consulta)."""
     return f"{' '.join(entry['keywords'])} {entry['task']} {entry['domain']} {entry['tool'] or ''} {entry['hint'] or ''}"
@@ -247,7 +218,7 @@ def find_tool_for_task(
     Puntuación: cada palabra de la consulta suma 3 si coincide con una palabra clave de la
     entrada, 2 si coincide con el título de la tarea y 1 con dominio/tool; además +4 por
     cada frase clave completa contenida en la consulta."""
-    q_norm = _norm(query)
+    q_norm = fold(query)
     q_tokens = search_tokens(query)
     if not q_tokens:
         return []
@@ -266,7 +237,7 @@ def find_tool_for_task(
                 score += 2
             elif t in other_tokens:
                 score += 1
-        score += 4 * sum(1 for k in e["keywords"] if _norm(k) in q_norm)
+        score += 4 * sum(1 for k in e["keywords"] if fold(k) in q_norm)
         if score:
             scored.append((score, e))
     scored.sort(key=lambda p: (-p[0], p[1]["status"] != "available"))

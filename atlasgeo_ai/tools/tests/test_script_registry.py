@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: tools_script_registry_estilo_tests
-# DESCRIPTION: Solo se guardan scripts de procesamiento; los de estilo/simbologia/vista se descartan.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "style_only_reason"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Solo se guardan scripts de procesamiento; los de estilo/simbologia/vista se descartan."""
 
 from __future__ import annotations
 

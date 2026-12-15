@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: test_claude_code_client
-# DESCRIPTION: Claude Code es un cliente propio del instalador: escribe en ~/.claude.json
-#   (clave mcpServers) sin tocar el resto del archivo y sin la variable NO_DAEMON.
-# INPUTS: {"tmp_path": "carpeta temporal usada como HOME"}
-# OUTPUTS: {"asserts": "pytest"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Claude Code es un cliente propio del instalador: escribe en ~/.claude.json (clave mcpServers) sin tocar el
+resto del archivo y sin la variable NO_DAEMON."""
 
 import json
 

@@ -78,12 +78,28 @@ def test_usa_solo_lo_registrado_del_mismo_servidor(cerebro):
     assert _aristas(cerebro.write_store, "uses") == set()
 
 
-def test_reconciliar_marca_missing_y_devuelve_lo_nuevo(cerebro):
+def test_reconciliar_quita_lo_borrado_y_devuelve_lo_nuevo(cerebro):
     nid = refs.register(_tool("qgis"))
-    assert refs.reconcile("qgis", ["otra"]) == ["otra"]
-    assert cerebro.write_store.get_node(nid)["meta"]["missing"] is True
-    assert refs.lookup("area por clase de cobertura") is None                 # lo borrado por fuera no se ofrece
-    assert refs.reconcile("qgis", ["area_por_clase"]) == []
+    assert refs.reconcile("qgis", ["otra"]) == (["otra"], ["area_por_clase"])
+    assert cerebro.write_store.get_node(nid) is None                          # D11: sale, no queda `missing`
+    assert refs.lookup("area por clase de cobertura") is None
+    assert refs.reconcile("qgis", ["area_por_clase"]) == (["area_por_clase"], [])   # reaparece: se registra de nuevo
+
+
+def test_lo_aprendido_de_lo_borrado_queda_en_su_programa(cerebro):
+    nid = refs.register(_tool("qgis"))
+    error = refs.record_run("qgis", "area_por_clase", ok=False, error="capa sin CRS")
+    refs.reconcile("qgis", [])
+    store = cerebro.write_store
+    assert store.get_node(nid) is None and store.get_node(error) is not None
+    assert ("learned_from", "mcp:qgis") in {(e["rel"], e["dst"]) for e in store.edges() if e["src"] == error}
+
+
+def test_una_marca_missing_vieja_se_limpia_si_reaparece(cerebro):
+    nid = refs.register(_tool("qgis"))
+    node = cerebro.write_store.get_node(nid)
+    cerebro.write_store.upsert_node(type=node["type"], title=node["title"], node_id=nid, meta={"missing": True})
+    refs.reconcile("qgis", ["area_por_clase"])
     assert cerebro.write_store.get_node(nid)["meta"]["missing"] is False
 
 

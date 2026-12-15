@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: recipes_tests
-# DESCRIPTION: Recetas de AtlasGeo (.atlas.json): formato y validacion (llaves en ingles, tools prohibidas,
-#   confirmaciones, referencias), registro, guardado desde el LLM, resolucion de referencias y ejecucion en el
-#   gateway con un router simulado (encadenado de resultados, espera de jobs de Metashape, fallo y reanudacion,
-#   cancelacion, sobrescritura confirmada, receta dentro de receta) y su lectura por el vigilante.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/recipes.py, tools/recipe_runner.py y la rama atlas de workflow_run"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Recetas de AtlasGeo (.atlas.json): formato y validacion (llaves en ingles, tools prohibidas, confirmaciones,
+referencias), registro, guardado desde el LLM, resolucion de referencias y ejecucion en el gateway con un
+router simulado (encadenado de resultados, espera de jobs de Metashape, fallo y reanudacion, cancelacion,
+sobrescritura confirmada, receta dentro de receta) y su lectura por el vigilante."""
 
 from __future__ import annotations
 
@@ -18,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, recipe_runner, recipes, workflows
+from atlasgeo_ai.core import config_store
+from atlasgeo_ai.tools import recipe_runner, recipes, workflows
 
 RECIPE = {
     "atlasgeo_workflow": 1,
@@ -160,8 +154,9 @@ class Router:
 
 @pytest.fixture()
 def gateway(perfil, monkeypatch):
-    from atlasgeo_ai.gateway import local_tools, pathguard, workspace
+    from atlasgeo_ai.gateway import local_tools
     from atlasgeo_ai.tools import confirmaciones
+    from atlasgeo_ai.workspaces import pathguard, workspace
 
     ws = perfil / "ws"
     ws.mkdir()
@@ -299,23 +294,23 @@ def test_respuesta_con_aviso_antes_del_json():
 
 
 def test_respuestas_en_lista_quedan_en_items():
-    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.gateway import tool_results
 
     def res(*texts):
         return {"isError": False, "content": [{"type": "text", "text": t} for t in texts]}
 
-    assert local_tools._recipe_payload(res('[{"id": "S2A_1"}, {"id": "S2B_2"}]'))["items"][1]["id"] == "S2B_2"
-    assert local_tools._recipe_payload(res('{"id": "a"}', '{"id": "b"}'))["items"] == [{"id": "a"}, {"id": "b"}]
-    assert local_tools._recipe_payload(res("Resultado de ejecucion: UPDATE 3")) == {"text": "Resultado de ejecucion: UPDATE 3"}
-    assert local_tools._recipe_payload(res("AVISO de RustGIS.", '{"layersAdded": ["x"]}'))["layersAdded"] == ["x"]
+    assert tool_results.recipe_payload(res('[{"id": "S2A_1"}, {"id": "S2B_2"}]'))["items"][1]["id"] == "S2B_2"
+    assert tool_results.recipe_payload(res('{"id": "a"}', '{"id": "b"}'))["items"] == [{"id": "a"}, {"id": "b"}]
+    assert tool_results.recipe_payload(res("Resultado de ejecucion: UPDATE 3")) == {"text": "Resultado de ejecucion: UPDATE 3"}
+    assert tool_results.recipe_payload(res("AVISO de RustGIS.", '{"layersAdded": ["x"]}'))["layersAdded"] == ["x"]
 
 
 def test_rutas_pegadas_con_comillas_se_limpian():
-    receta = {"inputs": {"aoi": {"type": "path", "default": '"C:\datos\aoi.geojson"'},
+    receta = {"inputs": {"aoi": {"type": "path", "default": r'"C:\datos\aoi.geojson"'},
                          "dem": {"type": "path"}, "nombre": {"type": "string", "default": '"tal cual"'}}}
     values, problems = recipes.bind_inputs(receta, {"dem": "  'D:/dem.tif' "})
     assert not problems
-    assert values == {"aoi": "C:\datos\aoi.geojson", "dem": "D:/dem.tif", "nombre": '"tal cual"'}   # solo rutas
+    assert values == {"aoi": r"C:\datos\aoi.geojson", "dem": "D:/dem.tif", "nombre": '"tal cual"'}   # solo rutas
     assert recipes.clean_path('"a"') == "a" and recipes.clean_path('"a') == '"a' and recipes.clean_path(3) == 3
 
 
@@ -348,3 +343,30 @@ def test_receta_guardada_con_execute_code_se_lee_con_run_qgis_code(tmp_path):
     assert receta["steps"][0]["tool"] == "execute_code"                      # el original no se toca
     assert recipes.upgrade({"steps": [{"tool": "run_processing"}]}) == {"steps": [{"tool": "run_processing"}]}
     assert not [p for p in recipes.check(receta) if "execute_code" in p]     # tampoco al validarla sin cargarla
+
+
+def test_poda_los_jobs_terminados_viejos_y_conserva_la_ultima_corrida(tmp_path, monkeypatch):
+    """workflow_jobs y jobs.json no crecen sin fin: se borra lo terminado hace mas de 24 h, salvo la ultima corrida
+    de cada workflow (from_step la necesita) y lo que sigue corriendo."""
+    import json
+    import time
+
+    from atlasgeo_ai.tools import recipe_runner
+
+    monkeypatch.setattr(recipe_runner, "index_path", lambda: tmp_path / "jobs.json")
+    viejo = time.time() - 30 * 3600
+    jobs = {"a1": ("wf", "2026-01-01T00", "done", viejo), "a2": ("wf", "2026-01-02T00", "error", viejo),
+            "b1": ("otro", "2026-01-01T00", "done", viejo), "c1": ("wf", "2026-01-01T12", "done", time.time())}
+    idx = {}
+    for job_id, (wf, started, state, ended) in jobs.items():
+        folder = tmp_path / job_id
+        folder.mkdir()
+        (folder / "progress.json").write_text(json.dumps({"state": state, "ended_at": ended}))
+        idx[job_id] = {"dir": str(folder), "workflow": wf, "workspace": "ws", "started_at": started}
+    idx["perdido"] = {"dir": str(tmp_path / "no_existe"), "workflow": "wf", "workspace": "ws", "started_at": "2025"}
+    (tmp_path / "jobs.json").write_text(json.dumps(idx))
+
+    assert recipe_runner.prune_finished() == 2           # a1 (viejo) y la entrada sin carpeta
+    left = json.loads((tmp_path / "jobs.json").read_text())
+    assert sorted(left) == ["a2", "b1", "c1"]            # a2/b1 = ultima corrida de su workflow; c1 = reciente
+    assert not (tmp_path / "a1").exists()

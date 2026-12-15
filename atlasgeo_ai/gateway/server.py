@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_server
-# DESCRIPTION: Servidor MCP stdio del gateway construido con FastMCP. Expone el
-#   catálogo agregado de herramientas (list_tools) y despacha cada llamada
-#   (call_tool) al backend correcto vía el Router. Se subclasea FastMCP y se
-#   sobreescriben list_tools/call_tool para conservar los schemas JSON y el
-#   CallToolResult originales de cada MCP (passthrough fiel).
-# INPUTS: {"router": "Router"}
-# OUTPUTS: {"FastMCP": "Servidor MCP listo para run_stdio_async()"}
-# DEPENDENCIES: [mcp]
-# ==============================================================================
+"""Servidor MCP stdio del gateway construido con FastMCP. Expone el catálogo agregado de herramientas
+(list_tools) y despacha cada llamada (call_tool) al backend correcto vía el Router. Se subclasea FastMCP y se
+sobreescriben list_tools/call_tool para conservar los schemas JSON y el CallToolResult originales de cada MCP
+(passthrough fiel)."""
 
 from __future__ import annotations
 
@@ -21,13 +14,14 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, Tool
 
+from atlasgeo_ai import __version__
+from atlasgeo_ai.core import session as _session
 from atlasgeo_ai.gateway import lazy_catalog
-from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway.router import Router
 
-_LOG = logging.getLogger("atlasgeo.gateway")
+_LOG = logging.getLogger(__name__)
 GATEWAY_NAME = "atlasgeo-gateway"
-GATEWAY_VERSION = "0.1.0"
+GATEWAY_VERSION = __version__
 
 def _list_tools_wait_s() -> float:
     """Tope de espera de list_tools al arranque de los backends (ATLASGEO_LIST_TOOLS_WAIT_S, default 90)."""
@@ -160,7 +154,7 @@ class GatewayFastMCP(FastMCP):
         try:
             await session.send_tool_list_changed()
         except Exception:  # noqa: BLE001 - sesion cerrada o cliente sin soporte: no es un error
-            pass
+            _LOG.debug("sesion cerrada o cliente sin soporte: no es un error", exc_info=True)
 
     async def _note_client(self) -> None:
         """Registra UNA vez por sesion que cliente LLM esta conectado (clientInfo del initialize) para el Workflow.
@@ -180,14 +174,14 @@ class GatewayFastMCP(FastMCP):
             try:
                 await bus.publish("client_seen", {"session": info.id, "client": info.client})
             except Exception:  # noqa: BLE001 - la telemetria nunca rompe una peticion
-                pass
+                _LOG.debug("la telemetria nunca rompe una peticion", exc_info=True)
 
     async def list_tools(self) -> list[Tool]:
         await self._note_client()
         try:
             self._sessions.add(self._mcp_server.request_context.session)
         except Exception:  # noqa: BLE001 - sin contexto de peticion (tests): no hay a quien avisar
-            pass
+            _LOG.debug("sin contexto de peticion (tests): no hay a quien avisar", exc_info=True)
         # Un cliente que lista durante el arranque veria solo las tools locales y no volveria a listar.
         wait = getattr(self._router, "wait_backends_ready", None)
         if wait is not None and not await wait(_list_tools_wait_s()):

@@ -1,25 +1,14 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_sandbox
-# DESCRIPTION: Sandbox de validación de scripts (Fase 2). Ejecuta código Python
-#   en un directorio temporal aislado mediante un subproceso (asyncio), captura
-#   stdout/stderr con timeout (mata el árbol de procesos al expirar), usa un
-#   entorno limpio sin variables sensibles, lista los archivos producidos y
-#   limpia el directorio al final (REGLA 2.3). Fase 5.1: además aplica límites
-#   de recursos (CPU/memoria) al subproceso vía ``ResourceLimits`` — POSIX con
-#   ``resource.setrlimit`` en un ``preexec_fn``, Windows con un Job Object
-#   (ctypes), best-effort en ambos casos (nunca rompe el sandbox si falla).
-#
-#   IMPORTANTE - ALCANCE REAL: esto NO es aislamiento de IO ni de red. El script
-#   corre como el mismo usuario del SO: puede leer/escribir cualquier archivo que
-#   ese usuario pueda y abrir conexiones de red. Lo que SI hace: directorio de
-#   trabajo propio y temporal, entorno por lista blanca (sin credenciales ni
-#   HOME real ni PYTHONPATH del repo), timeout con matado del arbol de procesos,
-#   topes de CPU/memoria/salida y limpieza. Para aislamiento real habria que usar
-#   un contenedor/VM. La inspeccion AST previa es solo una barrera de mejor esfuerzo.
-# INPUTS: {"code": "str", "script_id": "str", "args": "list[str]", "timeout": "float", "env_extra": "dict", "limits": "ResourceLimits | None"}
-# OUTPUTS: {"SandboxResult": "exit_code, stdout, stderr, error, produced_files, ..."}
-# DEPENDENCIES: [asyncio, ctypes (Windows), resource (POSIX)]
-# ==============================================================================
+"""Sandbox de validación de scripts. Ejecuta código Python en un directorio temporal aislado mediante un
+subproceso (asyncio), captura stdout/stderr con timeout (mata el árbol de procesos al expirar), usa un entorno
+limpio sin variables sensibles, lista los archivos producidos y limpia el directorio al final (REGLA 2.3).
+Además aplica límites de recursos (CPU/memoria) al subproceso vía ``ResourceLimits`` — POSIX con
+``resource.setrlimit`` en un ``preexec_fn``, Windows con un Job Object (ctypes), best-effort en ambos casos
+(nunca rompe el sandbox si falla). IMPORTANTE - ALCANCE REAL: esto NO es aislamiento de IO ni de red. El
+script corre como el mismo usuario del SO: puede leer/escribir cualquier archivo que ese usuario pueda y abrir
+conexiones de red. Lo que SI hace: directorio de trabajo propio y temporal, entorno por lista blanca (sin
+credenciales ni HOME real ni PYTHONPATH del repo), timeout con matado del arbol de procesos, topes de
+CPU/memoria/salida y limpieza. Para aislamiento real habria que usar un contenedor/VM. La inspeccion AST
+previa es solo una barrera de mejor esfuerzo."""
 
 from __future__ import annotations
 
@@ -56,7 +45,7 @@ _ENV_ALLOWLIST = frozenset({
     "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432",
     "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TZ",
     # Datos de librerías geoespaciales / certificados (no contienen secretos).
-    "PROJ_LIB", "PROJ_DATA", "GDAL_DATA", "GDAL_DRIVER_PATH", "GDAL_HTTP_UNSAFESSL",
+    "PROJ_LIB", "PROJ_DATA", "GDAL_DATA", "GDAL_DRIVER_PATH",
     "PDAL_DRIVER_PATH", "GEOTIFF_CSV", "SSL_CERT_FILE", "SSL_CERT_DIR",
     "REQUESTS_CA_BUNDLE", "CONDA_PREFIX", "VIRTUAL_ENV",
 })
@@ -189,7 +178,7 @@ class SandboxResult:
 
 @dataclass
 class ResourceLimits:
-    """Límites de recursos aplicados al subproceso del Sandbox (Fase 5.1).
+    """Límites de recursos aplicados al subproceso del Sandbox.
 
     Best-effort en ambas plataformas: si el mecanismo nativo de límites no
     está disponible o falla al aplicarse, el sandbox degrada a "sin límite"
@@ -227,48 +216,10 @@ def _posix_preexec_fn(cpu_seconds: float, memory_mb: int):
 
 
 if os.name == "nt":  # pragma: no cover - específico de Windows
-    from ctypes import wintypes
+    from atlasgeo_ai.core import win_job
 
     _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
-    class _JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
-        _fields_ = [
-            ("PerProcessUserTimeLimit", ctypes.c_int64),
-            ("PerJobUserTimeLimit", ctypes.c_int64),
-            ("LimitFlags", wintypes.DWORD),
-            ("MinimumWorkingSetSize", ctypes.c_size_t),
-            ("MaximumWorkingSetSize", ctypes.c_size_t),
-            ("ActiveProcessLimit", wintypes.DWORD),
-            ("Affinity", ctypes.c_size_t),
-            ("PriorityClass", wintypes.DWORD),
-            ("SchedulingClass", wintypes.DWORD),
-        ]
-
-    class _IO_COUNTERS(ctypes.Structure):
-        _fields_ = [
-            ("ReadOperationCount", ctypes.c_uint64),
-            ("WriteOperationCount", ctypes.c_uint64),
-            ("OtherOperationCount", ctypes.c_uint64),
-            ("ReadTransferCount", ctypes.c_uint64),
-            ("WriteTransferCount", ctypes.c_uint64),
-            ("OtherTransferCount", ctypes.c_uint64),
-        ]
-
-    class _JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
-        _fields_ = [
-            ("BasicLimitInformation", _JOBOBJECT_BASIC_LIMIT_INFORMATION),
-            ("IoInfo", _IO_COUNTERS),
-            ("ProcessMemoryLimit", ctypes.c_size_t),
-            ("JobMemoryLimit", ctypes.c_size_t),
-            ("PeakProcessMemoryUsed", ctypes.c_size_t),
-            ("PeakJobMemoryUsed", ctypes.c_size_t),
-        ]
-
-    _JobObjectExtendedLimitInformation = 9
-    _JOB_OBJECT_LIMIT_PROCESS_TIME = 0x00000002
-    _JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
-    _JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
-    _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
     _CREATE_SUSPENDED = 0x00000004
     _PROCESS_ALL_ACCESS = 0x1F0FFF
 
@@ -283,14 +234,14 @@ if os.name == "nt":  # pragma: no cover - específico de Windows
             if not h_job:
                 raise ctypes.WinError(ctypes.get_last_error())
 
-            info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+            info = win_job.JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
             mem_bytes = max(1, memory_mb) * 1024 * 1024
             # KILL_ON_JOB_CLOSE: al cerrar el handle (fin normal, timeout o caída del
             # gateway) Windows mata TODO el árbol de procesos del script.
             info.BasicLimitInformation.LimitFlags = (
-                _JOB_OBJECT_LIMIT_PROCESS_MEMORY
-                | _JOB_OBJECT_LIMIT_JOB_MEMORY
-                | _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                win_job.JOB_OBJECT_LIMIT_PROCESS_MEMORY
+                | win_job.JOB_OBJECT_LIMIT_JOB_MEMORY
+                | win_job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             )
             info.ProcessMemoryLimit = ctypes.c_size_t(mem_bytes)
             info.JobMemoryLimit = ctypes.c_size_t(mem_bytes)
@@ -298,12 +249,12 @@ if os.name == "nt":  # pragma: no cover - específico de Windows
                 # PerProcessUserTimeLimit está en unidades de 100 ns. Si se
                 # excede, Windows termina el proceso automáticamente aunque
                 # no haya un puerto de finalización (completion port) asociado.
-                info.BasicLimitInformation.LimitFlags |= _JOB_OBJECT_LIMIT_PROCESS_TIME
+                info.BasicLimitInformation.LimitFlags |= win_job.JOB_OBJECT_LIMIT_PROCESS_TIME
                 info.BasicLimitInformation.PerProcessUserTimeLimit = int(cpu_seconds * 10_000_000)
 
             ok = _kernel32.SetInformationJobObject(
                 h_job,
-                _JobObjectExtendedLimitInformation,
+                win_job.JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
                 ctypes.byref(info),
                 ctypes.sizeof(info),
             )
@@ -457,6 +408,7 @@ class Sandbox:
         """
         timeout = self._effective_timeout(timeout)
         limits = limits or ResourceLimits()
+        owns_dir = workdir is None          # carpeta propia: si la llamada se cancela, la borra el sandbox
         session_dir = workdir or self.create_session_dir(script_id)
 
         extra_ok, extra_bad = validate_env_extra(env_extra)
@@ -576,6 +528,8 @@ class Sandbox:
                 self._kill_process_tree(proc)
                 for r in readers:
                     r.cancel()
+                if owns_dir:            # quien llama no recibe el resultado y no podria limpiarla
+                    self.clean_session_dir(session_dir)
                 raise
             except Exception as exc:  # noqa: BLE001
                 self._kill_process_tree(proc)

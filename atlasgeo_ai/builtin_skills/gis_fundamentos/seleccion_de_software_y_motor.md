@@ -2,8 +2,8 @@
 name: gis-seleccion-de-software-y-motor
 description: >
   Usar para decidir QUÉ programa o motor emplear en cada tarea geoespacial y cuándo conviene o no: escritorio SIG (ArcGIS Pro,
-  QGIS), análisis de imagen (ENVI), LiDAR (PDAL), fotogrametría (Metashape, OpenDroneMap) y bases de datos espaciales
-  (PostGIS, SpatiaLite). Activar cuando el usuario mencione: qué software uso, QGIS o ArcGIS, ENVI, Metashape u ODM, PostGIS o
+  QGIS), análisis de imagen (ENVI), LiDAR (PDAL), fotogrametría (Metashape) y bases de datos espaciales
+  (PostGIS, SpatiaLite). Activar cuando el usuario mencione: qué software uso, QGIS o ArcGIS, ENVI, Metashape, PostGIS o
   SpatiaLite, licencia, mejor herramienta para, comparar programas, qué motor.
 version: 2.0
 actualizado: 2026-10-10
@@ -43,8 +43,7 @@ repetir el proceso** (automatización) y **restricciones de licencia o de red**.
 | ENVI | Corrección atmosférica avanzada, calibración de sensores, análisis hiperespectral y desmezcla espectral; licencia comercial; sesión única | Edición vectorial fina o diseño de bases relacionales | [F5] |
 | PDAL (LiDAR) | Clasificación y filtrado de nubes de puntos, MDT/MDS, métricas forestales; sin licencia | Cuando solo hay fotos ópticas sin nube de elevación | [F6] |
 | Metashape | Fotogrametría comercial de alta gama con control terrestre y mallas texturizadas; licencia | Procesamiento masivo automatizado en servidores sin licencia | [F7] |
-| OpenDroneMap | Ortomosaicos, nubes y MDE automatizados en contenedores y servidores, sin costo de licencia | Modelos fotorrealistas de calidad cinematográfica | [F8] |
-| SpatiaLite / GeoPackage | Consultas SQL espaciales en proyectos locales de un solo archivo y pocos usuarios | Producción multiusuario o de alta concurrencia | [F9] |
+| SpatiaLite / GeoPackage | Consultas SQL espaciales en proyectos locales de un solo archivo y pocos usuarios | Producción multiusuario o de alta concurrencia | [F8] |
 | PostGIS | Datos masivos centralizados, muchos editores a la vez, índices espaciales avanzados | Análisis rápidos de un solo uso sin necesidad de servidor | [F10] |
 | Google Colab | Python pesado sin gastar el equipo del usuario: estadística espacial, entrenar modelos (GPU en la cuenta gratuita si hay cupo), Earth Engine en Python; máquina efímera de la cuenta del usuario | Datos locales muy grandes (hay que subirlos), trabajos de más de unas horas o que no toleran que la máquina se apague | [F11] |
 
@@ -87,7 +86,6 @@ Motor elegido y razón, alternativa, requisitos (licencia, instalación), si hay
 - [F5] NV5 Geospatial (vigente). ENVI: producto y capacidades de análisis de imagen e hiperespectral. https://www.nv5geospatialsoftware.com/Products/ENVI — verificado: 2026-10-10 — tipo: doc-oficial
 - [F6] PDAL (vigente). Documentación: lectura, filtros y escritura de nubes de puntos. https://pdal.io/en/stable/ — verificado: 2026-10-10 — tipo: doc-oficial
 - [F7] Agisoft (vigente). Metashape Professional: características. https://www.agisoft.com/features/professional-edition/ — verificado: 2026-10-10 — tipo: doc-oficial
-- [F8] OpenDroneMap (vigente). Documentación del proyecto. https://docs.opendronemap.org/ — verificado: 2026-10-10 — tipo: doc-oficial
-- [F9] SpatiaLite (vigente). Documentación: SQL espacial sobre SQLite. https://www.gaia-gis.it/fossil/libspatialite/index — verificado: 2026-10-10 — tipo: doc-oficial
+- [F8] SpatiaLite (vigente). Documentación: SQL espacial sobre SQLite. https://www.gaia-gis.it/fossil/libspatialite/index — verificado: 2026-10-10 — tipo: doc-oficial
 - [F10] PostGIS (vigente). Documentación: tipos, índices y rendimiento. https://postgis.net/docs/ — verificado: 2026-10-10 — tipo: doc-oficial
 - [F11] Google (vigente). Colaboratory: preguntas frecuentes (recursos, límites de uso y duración de las máquinas). https://research.google.com/colaboratory/faq.html — verificado: 2026-12-03 — tipo: doc-oficial

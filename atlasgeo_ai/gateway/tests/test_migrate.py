@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_migrate_tests
-# DESCRIPTION: Tests offline de gateway/migrate.py: saneo de nombres, WKB->EWKB, cabecera GeoPackage,
-#   mapeo de tipos, esquemas reservados y migracion GeoPackage -> PostGIS con un destino simulado
-#   (plan sin escribir, carga por lotes, if_exists, RLS, sin secretos en el reporte).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "plan, DDL, COPY, errores"}
-# DEPENDENCIES: [pytest, asyncpg, aiosqlite]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Tests offline de gateway/migrate.py: saneo de nombres, WKB->EWKB, cabecera GeoPackage, mapeo de tipos,
+esquemas reservados y migracion GeoPackage -> PostGIS con un destino simulado (plan sin escribir, carga por
+lotes, if_exists, RLS, sin secretos en el reporte)."""
 
 from __future__ import annotations
 
@@ -24,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 pytest.importorskip("asyncpg")
 pytest.importorskip("aiosqlite")
-from atlasgeo_ai.gateway import migrate, postgis, spatial  # noqa: E402
+from atlasgeo_ai.gateway import migrate
+from atlasgeo_ai.databases import postgis, spatial
 
 
 def wkb_point(x: float, y: float) -> bytes:
@@ -338,7 +332,7 @@ def _gpkg_origen(tmp_path):
 def test_exporta_a_geopackage_plan_real_y_modos(tmp_path, monkeypatch):
     import pyogrio
 
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: True)
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard.within_workspace", lambda p, allow_root=True: True)
     monkeypatch.setattr(migrate.spatial, "resolve_db_path", lambda name: str(name))
     src, out = _gpkg_origen(tmp_path), tmp_path / "salida" / "nuevo.gpkg"
 
@@ -369,7 +363,7 @@ def test_exporta_a_geopackage_plan_real_y_modos(tmp_path, monkeypatch):
 def test_exporta_solo_una_parte_con_where_y_columns(tmp_path, monkeypatch):
     import pyogrio
 
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: True)
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard.within_workspace", lambda p, allow_root=True: True)
     monkeypatch.setattr(migrate.spatial, "resolve_db_path", lambda name: str(name))
     src, out = _gpkg_origen(tmp_path), tmp_path / "parte.gpkg"
     rep = run(migrate.migrate(str(src), str(out), tables=["distritos"], where={"distritos": "pob > 6"},
@@ -380,7 +374,7 @@ def test_exporta_solo_una_parte_con_where_y_columns(tmp_path, monkeypatch):
 
 
 def test_exportar_fuera_de_un_workspace_se_rechaza(tmp_path, monkeypatch):
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: False)
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard.within_workspace", lambda p, allow_root=True: False)
     with pytest.raises(migrate.MigrationError, match="workspace"):
         run(migrate.migrate(str(_gpkg_origen(tmp_path)), str(tmp_path / "x.gpkg"), dry_run=False))
     assert not (tmp_path / "x.gpkg").exists()
@@ -463,7 +457,7 @@ def test_segunda_columna_geometrica_se_copia_como_wkt_y_no_como_hexadecimal():
 
 def test_geopackage_destino_en_cualquier_carpeta_si_esta_registrado_o_lo_pide_el_usuario(tmp_path, monkeypatch):
     """Una base de datos no tiene que vivir en un workspace: registrada, o pedida por el usuario (WebUI/CLI), vale."""
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: False)
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard.within_workspace", lambda p, allow_root=True: False)
     monkeypatch.setattr(migrate.spatial, "resolve_db_path", lambda name: str(name))
     monkeypatch.setattr(migrate.spatial, "registered_dbs", lambda: {})
     src = _gpkg_origen(tmp_path)
@@ -512,7 +506,8 @@ def test_la_herramienta_del_llm_no_activa_allow_any_path(monkeypatch):
 def test_llm_no_escribe_en_gpkg_global_existente_sin_confirmar(tmp_path, monkeypatch):
     import sqlite3
 
-    from atlasgeo_ai.gateway import migrate, pathguard
+    from atlasgeo_ai.gateway import migrate
+    from atlasgeo_ai.workspaces import pathguard
 
     destino = tmp_path / "global.gpkg"
     sqlite3.connect(destino).close()
@@ -522,3 +517,18 @@ def test_llm_no_escribe_en_gpkg_global_existente_sin_confirmar(tmp_path, monkeyp
         asyncio.run(migrate._export_gpkg(
             "src", str(destino), tables=None, where=None, columns=None, source_schema="public", if_exists="append",
             dry_run=False, confirm_replace=False, batch_rows=100, limit_rows=None))
+
+
+def test_connect_kwargs_resuelve_password_env_y_ssl_de_supabase(monkeypatch):
+    """El gateway, la migracion y Colab usan los mismos parametros: password_env y SSL de Supabase incluidos."""
+    from atlasgeo_ai.databases import postgis
+
+    monkeypatch.setenv("CLAVE_PG", "s3cr3t")
+    supa = {"host": "aws-0-us-east-1.pooler.supabase.com", "port": 5432, "user": "postgres.abc",
+            "password_env": "CLAVE_PG", "dbname": "postgres"}
+    kw = postgis.connect_kwargs(supa)
+    assert kw["password"] == "s3cr3t" and kw["ssl"] == "require"
+    local = {"host": "localhost", "port": 5432, "user": "postgres", "password": "x", "dbname": "gis"}
+    assert "ssl" not in postgis.connect_kwargs(local)
+    assert postgis.connect_kwargs({**local, "sslmode": "verify-full"})["ssl"] == "verify-full"
+    assert postgis.is_supabase_host("db.abc.supabase.co") and not postgis.is_supabase_host("supabase.co.evil.io")

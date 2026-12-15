@@ -50,7 +50,6 @@ def ws(monkeypatch, tmp_path):
     root = tmp_path / "ws"
     root.mkdir()
     monkeypatch.setenv("QGIS_MCP_ALLOWED_ROOTS", str(root))
-    monkeypatch.setattr(Q.outguard, "allowed_roots", lambda: [root.resolve()])
     return root
 
 

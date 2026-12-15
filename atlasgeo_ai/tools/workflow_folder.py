@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_folder
-# DESCRIPTION: Carpeta de workflows que elige el usuario: una subcarpeta por programa (atlas, qgis, arcgis,
-#   metashape, envi). Lo que se deja ahi se registra solo; el LLM guarda ahi sus recetas (subcarpeta atlas). Al
-#   elegirla se pueden mover los workflows que ya estaban registrados en la carpeta anterior o en el perfil. Abre
-#   una receta de AtlasGeo en el editor que eligio el usuario (VS Code, Antigravity, Cursor...), un workflow de un
-#   programa con su aplicacion asociada, o la carpeta en el explorador.
-# INPUTS: {"carpeta": "str ruta elegida por el usuario", "editor": "str comando o ejecutable"}
-# OUTPUTS: {"dict": "carpeta, movidos, registrados; resultado de abrir"}
-# DEPENDENCIES: [tools.workflows, shutil, subprocess]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Carpeta de workflows que elige el usuario: una subcarpeta por programa (atlas, qgis, arcgis, metashape, envi).
+Lo que se deja ahi se registra solo; el LLM guarda ahi sus recetas (subcarpeta atlas). Al elegirla se pueden
+mover los workflows que ya estaban registrados en la carpeta anterior o en el perfil. Abre una receta de
+AtlasGeo en el editor que eligio el usuario (VS Code, Antigravity, Cursor...), un workflow de un programa con
+su aplicacion asociada, o la carpeta en el explorador."""
 
 from __future__ import annotations
 
@@ -21,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.tools import workflows
-from atlasgeo_ai.tools.config_store import file_lock
+from atlasgeo_ai.core.config_store import file_lock
 
 # Editores que se ofrecen si estan instalados (comando en el PATH).
 KNOWN_EDITORS = {"code": "VS Code", "antigravity": "Antigravity", "cursor": "Cursor", "windsurf": "Windsurf",
@@ -78,34 +71,8 @@ def set_folder(carpeta: str, mover: bool = False) -> dict[str, Any]:
             item["path"] = str(dest.resolve())
             moved.append(nombre)
         workflows._save(reg)
-    return {"estado": "ok", "carpeta": str(path), "movidos": moved, "omitidos": skipped, "registrados": scan(),
+    return {"estado": "ok", "carpeta": str(path), "movidos": moved, "omitidos": skipped, "registrados": workflows.scan(),
             "subcarpetas": sorted(workflows.SOFTWARE_DIRS.values())}
-
-
-def scan() -> list[str]:
-    """Registra los workflows nuevos de las subcarpetas (no los ya registrados ni los que el usuario quito)."""
-    base = workflows.folder()
-    if base is None or not base.is_dir():
-        return []
-    reg = workflows._load()
-    known = {str(Path(w["path"]).resolve()) for w in reg["workflows"].values()}
-    ignored = set(reg.get("ignorados") or [])
-    added = []
-    for sub in workflows.SOFTWARE_DIRS.values():
-        folder = base / sub
-        if not folder.is_dir():
-            continue
-        for path in sorted(folder.iterdir()):
-            key = str(path.resolve())
-            if not path.is_file() or key in known or key in ignored or workflows.workflow_software(path) is None:
-                continue
-            software = workflows.workflow_software(path)
-            alias = workflows.free_alias(workflows._default_alias(path, workflows.read_steps(path, software)))
-            res = workflows.add(key, alias)
-            if res.get("estado") == "ok":
-                added.append(res["nombre"])
-                known.add(key)
-    return added
 
 
 def set_editor(editor: str) -> dict[str, Any]:
@@ -139,7 +106,7 @@ def _system_open(path: Path, reveal: bool = False) -> None:
         if reveal and path.is_file():
             _launch(["explorer", f"/select,{path}"])
         else:
-            os.startfile(str(path))  # noqa: S606 - ruta de un workflow registrado o de su carpeta
+            os.startfile(str(path))  # ruta de un workflow registrado o de su carpeta
     elif sys.platform == "darwin":
         _launch(["open", "-R", str(path)] if reveal else ["open", str(path)])
     else:

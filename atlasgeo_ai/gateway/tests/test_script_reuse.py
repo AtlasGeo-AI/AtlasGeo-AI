@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_script_reuse_tests
-# DESCRIPTION: Tests del ciclo de aprendizaje (F5): reutilizar un script guardado
-#   por su id sin reenviar el codigo (run_generated_script) en el sandbox real,
-#   registro unificado runtime + cerebros, versionado al reemplazar, deteccion de
-#   duplicados y metrica de uso. Perfil y rutas aislados en tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de tools.script_registry y run_generated_script"}
-# DEPENDENCIES: [pytest, gateway.local_tools, tools.script_registry, executor.sandbox]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del ciclo de aprendizaje (F5): reutilizar un script guardado por su id sin reenviar el codigo
+(run_generated_script) en el sandbox real, registro unificado runtime + cerebros, versionado al reemplazar,
+deteccion de duplicados y metrica de uso. Perfil y rutas aislados en tmp_path."""
 
 from __future__ import annotations
 
@@ -22,9 +14,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sandbox import Sandbox  # noqa: E402
-from atlasgeo_ai.gateway import local_tools  # noqa: E402
-from atlasgeo_ai.tools import script_registry as reg  # noqa: E402
+from atlasgeo_ai.executor.sandbox import Sandbox
+from atlasgeo_ai.gateway import local_tools
+from atlasgeo_ai.tools import script_registry as reg
 
 HEADER = """# ==============================================================================
 # SCRIPT_ID: {sid}
@@ -46,8 +38,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     runtime = tmp_path / "gen"
     (runtime / "executor").mkdir(parents=True)
-    monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(runtime))
-    monkeypatch.setattr(reg, "brain_script_dirs", lambda: [])
+    monkeypatch.setattr(local_tools.scripts, "_scripts_root", lambda: Path(runtime))
     return runtime
 
 
@@ -100,24 +91,6 @@ def test_fallo_del_script_cuenta_como_failure(env, tmp_path):
     assert payload["success"] is False
     rec = json.loads(reg.usage_path().read_text(encoding="utf-8"))["scripts"]["roto"]
     assert rec["runs"] == 1 and rec["failures"] == 1
-
-
-def test_registro_unifica_cerebros_con_prioridad_runtime(env, tmp_path, monkeypatch):
-    base = tmp_path / "base_scripts"
-    base.mkdir()
-    (base / "solo_base.py").write_text(_script("solo_base", "viene del BASE"), encoding="utf-8")
-    (base / "saludo.py").write_text(_script("saludo", "version base"), encoding="utf-8")
-    (env / "executor" / "saludo.py").write_text(_script("saludo", "version runtime"), encoding="utf-8")
-    monkeypatch.setattr(reg, "brain_script_dirs", lambda: [("base", base)])
-
-    entries = {e["script_id"]: e for e in reg.iter_scripts(env)}
-    assert entries["solo_base"]["origin"] == "base"
-    assert entries["saludo"]["origin"] == "runtime"          # gana el runtime
-    res, payload = _run(_sandbox(tmp_path), {"script_id": "solo_base"})  # se ejecuta el del BASE
-    assert payload["success"] and payload["reused_script"]["origin"] == "base"
-
-    listed = json.loads(asyncio.run(local_tools._handle_list_scripts({}))["content"][0]["text"])
-    assert {"executor", "brain"} <= set(listed)
 
 
 def test_versionado_al_reemplazar(env, tmp_path):
@@ -189,3 +162,19 @@ def test_ejecutar_plantilla_gee_indica_la_tool_a_usar(env, tmp_path):
     res, _ = _run(_sandbox(tmp_path), {"script_id": "gee_sentinel2_nbr"})
     msg = res["content"][0]["text"]
     assert res["isError"] and "gee_run_code" in msg
+
+
+def test_script_de_arcgis_corre_en_arcgis_y_no_en_el_sandbox(env, tmp_path):
+    """Un script guardado de un programa con tool de codigo (aqui ArcGIS Pro) se ejecuta en ese programa: el sandbox
+    local no tiene arcpy."""
+    (env / "arcgispro").mkdir()
+    (env / "arcgispro" / "conteo.py").write_text(_script("conteo", "Cuenta entidades", "import arcpy"), encoding="utf-8")
+    calls = []
+
+    class Router:
+        async def call_tool(self, name, args):
+            calls.append((name, set(args)))
+            return {"isError": False, "content": [{"type": "text", "text": "ok"}]}
+
+    res = asyncio.run(local_tools._handle_run_script(Router(), _sandbox(tmp_path), None, {"script_id": "conteo"}))
+    assert not res["isError"] and calls == [("run_arcpy_code", {"code", "reason"})]

@@ -17,8 +17,9 @@ from typing import Any
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, write_json
 from atlasgeo_ai.builtin_mcps.metashape.core import install
+from atlasgeo_ai.core.procs import kill_tree
 from atlasgeo_ai.paths import metashape_runtime_dir, publish_layout
-from atlasgeo_ai.tools.process_control import register_pid
+from atlasgeo_ai.tools.process_control import forget_pid, register_pid
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ def popen(cmd: list[str], **kw: Any) -> subprocess.Popen:
     OWN_PIDS.add(proc.pid)
     try:  # 'Matar programa' de la WebUI solo termina PIDs que AtlasGeo registro (nunca tu Metashape)
         register_pid("metashape", proc.pid, Path(cmd[0]).name)
-    except Exception:  # noqa: BLE001 - el registro es una ayuda, no debe impedir el trabajo
+    except Exception:
         log.warning("no se pudo registrar el PID %s de Metashape", proc.pid, exc_info=True)
     return proc
 
@@ -83,8 +84,13 @@ def run(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
         res = data if isinstance(data, dict) else {"ok": False, "error": f"Metashape termino sin respuesta "
                                                                      f"(rc={proc.returncode}): {tail}"}
     finally:
+        # Cualquier salida (tambien una excepcion o una cancelacion) cierra Metashape y limpia su pedido.
+        if proc.poll() is None:
+            kill(proc.pid)
         OWN_PIDS.discard(proc.pid)
-    shutil.rmtree(work, ignore_errors=True)
+        with contextlib.suppress(Exception):
+            forget_pid("metashape", proc.pid)
+        shutil.rmtree(work, ignore_errors=True)
     return res
 
 
@@ -105,10 +111,5 @@ def start(payload: dict[str, Any], job_dir: Path) -> subprocess.Popen | str:
 
 
 def kill(pid: int) -> None:
-    with contextlib.suppress(OSError):
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False,
-                           creationflags=subprocess.CREATE_NO_WINDOW)
-        else:
-            os.kill(pid, 15)
+    kill_tree(pid)
     OWN_PIDS.discard(pid)

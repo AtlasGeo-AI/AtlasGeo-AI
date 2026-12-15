@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: postgis_binding_tests
-# DESCRIPTION: El MCP de PostGIS (14 tools) arranca con la conexion registrada en la WebUI/CLI, sin editar .env.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "eleccion de la conexion, variables del proceso hijo, respeto al .env"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""El MCP de PostGIS (14 tools) arranca con la conexion registrada en la WebUI/CLI, sin editar .env."""
 
 from __future__ import annotations
 
@@ -29,7 +22,7 @@ class FakeCfg:
 def cfg(monkeypatch):
     for k in ("POSTGRES_DB", "POSTGRES_HOST", "ATLASGEO_POSTGIS_CONN"):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr("atlasgeo_ai.tools.config_store.AtlasConfig", FakeCfg)
+    monkeypatch.setattr("atlasgeo_ai.core.config_store.AtlasConfig", FakeCfg)
     FakeCfg.conns, FakeCfg.default = {}, ""
     return FakeCfg
 

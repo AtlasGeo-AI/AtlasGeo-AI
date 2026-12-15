@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: tools_tool_import
-# DESCRIPTION: Importar una tool (un .py que te pasaron o que escribiste) a la caja AtlasGeo-AI de su programa desde
-#   la CLI o la WebUI, sin el LLM: reconoce el programa por la forma del codigo, toma el nombre del archivo y lee los
-#   datos de prueba. El guardado lo hace el gateway con el mismo validate_script(save=true) que usa el LLM:
-#   inspeccion de seguridad, validacion en el programa con los datos de prueba, ficha, cerebro y recarga de la caja;
-#   si algo falla no se guarda nada.
-# INPUTS: {"code": "str codigo de la tool", "name": "str nombre (el del archivo)", "server": "str|None",
-#          "test_parameters": "dict"}
-# OUTPUTS: {"dict": "saved/tool_id/card/test_result o error"}
-# DEPENDENCIES: [gateway.local_tools (TOOLBOX_SERVERS), gateway.router]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Importar una tool (un .py que te pasaron o que escribiste) a la caja AtlasGeo-AI de su programa desde la CLI o
+la WebUI, sin el LLM: reconoce el programa por la forma del codigo, toma el nombre del archivo y lee los datos
+de prueba. El guardado lo hace el gateway con el mismo validate_script(save=true) que usa el LLM: inspeccion
+de seguridad, validacion en el programa con los datos de prueba, ficha, cerebro y recarga de la caja; si algo
+falla no se guarda nada."""
 
 from __future__ import annotations
 
@@ -21,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.tools import tool_parameters
+from atlasgeo_ai.tools.tool_registry import TOOLBOX_SERVERS
 
 NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{2,62}$")
 # Metashape y RustGIS comparten execute(self, ctx, params): RustGIS declara cada parametro con `kind`, Metashape con
@@ -33,20 +26,14 @@ TRUST_NOTICE = "Es codigo que correra en tu PC con tus permisos: importa solo to
 NO_GATEWAY = "El gateway no esta en marcha: inicialo con `atlasgeo gateway start` y repite."
 
 
-def toolbox_servers() -> dict[str, Any]:
-    from atlasgeo_ai.gateway.local_tools import TOOLBOX_SERVERS
-
-    return TOOLBOX_SERVERS
-
-
 def detect_server(code: str) -> tuple[str | None, str | None]:
     """(programa, None) por la forma del codigo; (None, motivo) si no es una tool o es ambigua."""
-    matches = [server for server, spec in toolbox_servers().items() if spec.tool_mark in code]
+    matches = [server for server, spec in TOOLBOX_SERVERS.items() if spec.tool_mark in code]
     if {"metashape", "rustgis"} <= set(matches):
         matches = [s for s in matches if s != ("metashape" if _RUSTGIS_KIND.search(code) else "rustgis")]
     if len(matches) == 1:
         return matches[0], None
-    shapes = "; ".join(f"{spec.label}: {spec.tool_shape}" for spec in toolbox_servers().values())
+    shapes = "; ".join(f"{spec.label}: {spec.tool_shape}" for spec in TOOLBOX_SERVERS.values())
     if not matches:
         return None, f"El archivo no tiene la forma de una tool de AtlasGeo-AI ({shapes}). Pidele a Atlas que lo convierta."
     return None, f"No se pudo saber de que programa es ({', '.join(matches)}): indicalo con --server."
@@ -103,8 +90,8 @@ def prepare(path: str | Path, server: str | None = None) -> dict[str, Any]:
         return {"error": problem}
     code = path.read_text(encoding="utf-8")
     if server not in (None, ""):
-        if server not in toolbox_servers():
-            return {"error": f"Programa no valido: {server!r} (usa {', '.join(toolbox_servers())})."}
+        if server not in TOOLBOX_SERVERS:
+            return {"error": f"Programa no valido: {server!r} (usa {', '.join(TOOLBOX_SERVERS)})."}
     else:
         server, problem = detect_server(code)
         if problem:
@@ -119,16 +106,16 @@ def prepare(path: str | Path, server: str | None = None) -> dict[str, Any]:
         parameters = tool_parameters.read(code, name)
     except tool_parameters.Unreadable:
         return {"error": tool_parameters.standard_problem(code, name, server)}
-    return {"path": str(path), "name": name, "server": server, "label": toolbox_servers()[server].label,
+    return {"path": str(path), "name": name, "server": server, "label": TOOLBOX_SERVERS[server].label,
             "code": code, **info, "parameters": parameters}
 
 
 async def request_import(name: str, code: str, server: str, test_parameters: dict[str, Any],
                          overwrite: bool) -> dict[str, Any] | None:
     """Pide al daemon del gateway que pruebe y guarde la tool; None si el gateway no esta en marcha."""
-    from atlasgeo_ai.gateway import daemon
+    from atlasgeo_ai.gateway import daemon_client
 
-    return await daemon.send_control_command(daemon.daemon_port(), {"cmd": "tool_import", "args": {
+    return await daemon_client.send_control_command(daemon_client.daemon_port(), {"cmd": "tool_import", "args": {
         "code": code, "name": name, "server": server, "test_parameters": test_parameters, "overwrite": overwrite}},
         timeout=IMPORT_TIMEOUT_S)
 
@@ -150,9 +137,9 @@ async def run(router: Any, args: dict[str, Any]) -> dict[str, Any]:
     """Importa la tool con el mismo guardado que validate_script(save=true) (lo lanza el usuario, no el LLM)."""
     code, name = str(args.get("code") or ""), str(args.get("name") or "")
     server = args.get("server") or detect_server(code)[0]
-    if server not in toolbox_servers():
+    if server not in TOOLBOX_SERVERS:
         return {"error": detect_server(code)[1] or f"Programa no valido: {server!r}."}
-    spec = toolbox_servers()[server]
+    spec = TOOLBOX_SERVERS[server]
     if spec.tool_mark not in code:
         return {"error": f"No es una tool de {spec.label} ({spec.tool_shape})."}
     res = await router.call_local("validate_script", {

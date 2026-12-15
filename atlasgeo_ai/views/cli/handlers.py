@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_handlers
-# DESCRIPTION: Handlers de comandos de la vista CLI de AtlasGeo AI (_cmd_*). Cada
-#   handler orquesta la logica de dominio de atlasgeo_ai/tools/ y presenta el
-#   resultado formateado con ux. Sin LLM.
-# INPUTS: {"argparse.Namespace": "argumentos del subcomando"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [json, tools.*, views.cli.common, views.cli.ux]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Handlers de comandos de la vista CLI de AtlasGeo AI (_cmd_*). Cada handler orquesta la logica de dominio de
+atlasgeo_ai/tools/ y presenta el resultado formateado con ux. Sin LLM."""
 
 from __future__ import annotations
 
@@ -18,11 +10,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from atlasgeo_ai.tools import projects, resources  # noqa: E402
-from atlasgeo_ai.tools.clients import autoconfigure, detect  # noqa: E402
-from atlasgeo_ai.tools.config_store import AtlasConfig  # noqa: E402
-from atlasgeo_ai.views.cli import ux  # noqa: E402
-from atlasgeo_ai.views.cli.common import _print  # noqa: E402
+from atlasgeo_ai.commands import gateway_reload
+from atlasgeo_ai.core import ux
+from atlasgeo_ai.tools import projects
+from atlasgeo_ai.tools.clients import autoconfigure, detect
+from atlasgeo_ai.views.cli.common import _print
 
 
 def _cmd_detect(_args) -> None:
@@ -75,14 +67,15 @@ def _print_install_report(rep: dict) -> None:
                 print(ux.warn(f"{key}: {value}"))
             else:
                 print(ux.dim(f"{key}: {value}"))
-    for key, comp in (("spatialite", "SpatiaLite"), ("postgis", "PostGIS")):
+    for key in ("spatialite", "postgis"):
         info = rep.get(key) or {}
         if not info:
             continue
         estado = info.get("estado", str(info))
         if estado in ("instalado", "detectado", "ya_instalado", "instalador_lanzado",
                       "configurado", "ya_configurado", "descargado"):
-            print(ux.ok(f"{key}: {estado} -> {info.get('ruta') or info.get('archivo') or info.get('token') or ''}".rstrip(" -> ")))
+            destino = info.get("ruta") or info.get("archivo") or info.get("token") or ""
+            print(ux.ok(f"{key}: {estado}" + (f" -> {destino}" if destino else "")))
         elif estado in ("omitido", "sin_token", "no_soportado", "solo_windows"):
             print(ux.warn(f"{key}: {estado}  {info.get('detalle', '')}"))
         else:
@@ -118,42 +111,47 @@ def _cmd_brains(args) -> None:
         if legacy:
             print(ux.warn("Las carpetas de notas 'conectadas' ya no se usan; se quitaron de tu configuracion:"))
             for ruta in legacy:
-                print(ux.dim(f'  {ruta}  ->  atlasgeo brains import-obsidian "{ruta}"'))
+                print(ux.dim(f'  {ruta}  ->  atlasgeo ingest "{ruta}"'))
         print()
         return
     if args.action == "list":
         from atlasgeo_ai.brain import references
 
-        nodes = sorted(references.nodes(include_missing=True),
+        nodes = sorted(references.nodes(),
                        key=lambda n: (n["meta"]["server"], n["meta"]["kind"], n["meta"]["ref"]))
         print(ux.rule("Reutilizables en el cerebro (referencias, sin codigo)"))
         if not nodes:
             print(ux.dim("  Todavia no hay tools, scripts, analisis ni workflows registrados."))
         for n in nodes:
             meta = n["meta"]
-            gone = ux.warn(" (ya no existe)") if meta.get("missing") else ""
-            print(f"  {meta['server']:<10} {meta['kind']:<9} {ux.bold(meta['ref'])}{gone}")
+            print(f"  {meta['server']:<10} {meta['kind']:<9} {ux.bold(meta['ref'])}")
             print(ux.dim(f"  {'':<20} {meta.get('run_with', '')}"))
-        print()
-        return
-    if args.action == "import-obsidian":
-        from atlasgeo_ai.brain.importer import import_markdown
-
-        rep = import_markdown(args.ruta, layer=args.capa)
-        if "error" in rep:
-            print(ux.err(rep["error"]))
-        else:
-            print(ux.ok(f"Importados {rep['nodos']} nodos y {rep['aristas']} enlaces a la capa {rep['layer']}"))
-            print(ux.dim("  " + ", ".join(f"{k}={v}" for k, v in sorted(rep["por_tipo"].items()))))
         print()
         return
     if args.action == "sync":
         from atlasgeo_ai.tools import brain_sync
 
         rep = brain_sync.sync_all()
-        print(ux.ok(f"Cerebro al dia: {rep['tools']['tools']} tools ({rep['tools']['missing']} ya no existen), "
-                    f"{rep['scripts']['scripts']} scripts y {rep['workflows']['workflows']} workflows."))
+        removed = rep["tools"]["removed"] + rep["scripts"]["removed"] + rep["workflows"]["removed"]
+        print(ux.ok(f"Cerebro al dia: {rep['tools']['tools']} tools, {rep['scripts']['scripts']} scripts y "
+                    f"{rep['workflows']['workflows']} workflows."))
+        if removed:
+            print(ux.dim(f"  {removed} borrado(s) por fuera de AtlasGeo salieron del cerebro (lo aprendido de ellos "
+                         "queda en su programa)."))
         print(ux.dim("  Earth Engine se mantiene con su rastreo: atlasgeo gee sync"))
+        print()
+        return
+    if args.action == "compact":
+        rep = knowledge.compact_brain(base=args.base)
+        if rep["estado"] == "solo_lectura":
+            print(ux.warn(f"El cerebro {rep['capa'].upper()} es de solo lectura aqui (solo se compacta desde un "
+                          "checkout del codigo)."))
+        elif not rep["archivos"]:
+            print(ux.dim(f"El cerebro {rep['capa'].upper()} esta vacio: nada que compactar."))
+        else:
+            print(ux.ok(f"Cerebro {rep['capa'].upper()} compactado:"))
+            for name, n in rep["archivos"].items():
+                print(f"  {name:<12} {n['before']} -> {n['after']} lineas")
         print()
         return
     if args.action == "reindex":
@@ -199,20 +197,22 @@ def _cmd_brains(args) -> None:
             print(ux.err(f"Origen no encontrado: {rep['path']}"))
         elif rep.get("estado") == "no_zip":
             print(ux.err(f"'{rep['path']}' no es un .zip de cerebro válido."))
+        elif rep.get("estado") == "rechazado":
+            print(ux.err(f"No se importó nada: {rep['motivo']}"))
         else:
             print(ux.ok(f"Cerebro BASE importado ({rep['archivos']} archivos) desde {rep['origen']}"))
-            print(ux.dim("  Fusionado en el cerebro BASE; en producción queda de solo lectura."))
+            print(ux.dim("  El grafo BASE se reemplazó por el del .zip; en producción queda de solo lectura."))
         print()
         return
 
 
 def _cmd_setup(args) -> None:
+    from atlasgeo_ai.paths import ensure_user_environment
     from atlasgeo_ai.tools.clients import (
         CLIENTS,
         build_client_payload,
         remove_client_config,
     )
-    from atlasgeo_ai.paths import ensure_user_environment
 
     ux.enable_ansi()
 
@@ -328,7 +328,7 @@ def _cmd_gee(args) -> None:
      "verify": gee_cmd.cmd_verify, "logout": gee_cmd.cmd_logout,
      "install-js": gee_cmd.cmd_install_js, "tools": gee_cmd.cmd_tools, "scripts": gee_cmd.cmd_scripts,
      "move": gee_cmd.cmd_move, "delete": gee_cmd.cmd_delete, "sync": gee_cmd.cmd_sync, "follow": gee_cmd.cmd_follow,
-     "unfollow": gee_cmd.cmd_unfollow}[args.action](args)
+     "unfollow": gee_cmd.cmd_unfollow, "assets": gee_cmd.cmd_assets, "aoi": gee_cmd.cmd_aoi}[args.action](args)
 
 
 def _cmd_colab(args) -> None:
@@ -499,8 +499,8 @@ def _cmd_workspace(args) -> None:
 
 
 def _workspace_config(args) -> None:
+    from atlasgeo_ai.core import ux
     from atlasgeo_ai.tools import automatizacion
-    from atlasgeo_ai.views.cli import ux
 
     vig = None if args.vigilante is None else args.vigilante == "on"
     cal = None if args.calibracion_fija is None else args.calibracion_fija == "on"
@@ -553,6 +553,8 @@ def _cmd_lidar(args) -> None:
         "models": lidar_cmd.lidar_models,
         "info": lidar_cmd.lidar_info,
         "dem": lidar_cmd.lidar_dem,
+        "commit": lidar_cmd.lidar_commit,
+        "discard": lidar_cmd.lidar_discard,
     }[args.action](args)
 
 
@@ -562,43 +564,34 @@ def _cmd_ui(args) -> None:
     run_server(port=args.port)
 
 
+# Alias cortos de `workspace ...`: llaman al MISMO comando (mismo origen creado/mapeado y la misma proteccion al quitar).
 def _cmd_add_workspace(args) -> None:
-    rep = resources.add_workspace(args.name, args.path, create=bool(getattr(args, "create", False)),
-                                  utm_zone=getattr(args, "utm", "") or "", require_utm=True)
-    if rep.get("estado") == "no_encontrado":
-        print(ux.err(f"Carpeta no encontrada: {rep['ruta']}"))
-        return
-    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
-        print(ux.err(rep.get("detalle") or "Datos de workspace no validos"))
-        return
-    print(ux.ok(f"Workspace '{rep['workspace']}' cargado -> {rep['path']}"))
-    print("  Catálogo: " + ", ".join(f"{k}={v}" for k, v in sorted(rep["counts"].items()) if v))
-    if rep.get("project"):
-        print(ux.ok(f"Proyecto registrado: .atlasgeo/ en {rep['project']['atlasgeo_dir']}"))
-    print()
+    """`add-workspace <nombre> <ruta>`: `workspace create` con --create, si no `workspace add`."""
+    from atlasgeo_ai.commands import workspace_cmd
+
+    if args.create:
+        workspace_cmd.workspace_create(argparse.Namespace(nombre=args.name, path=args.path, utm=args.utm))
+    else:
+        workspace_cmd.workspace_add(argparse.Namespace(ruta_local=args.path, alias=args.name, utm=args.utm))
 
 
 def _cmd_rescan_workspace(args) -> None:
-    rep = resources.rescan_workspace(args.name)
-    if rep.get("estado") == "no_registrado":
-        print(ux.err(f"Workspace '{args.name}': no registrado"))
-        return
-    print(ux.ok(f"Workspace '{rep['workspace']}' re-escaneado"))
-    print("  Catálogo: " + ", ".join(f"{k}={v}" for k, v in sorted(rep["counts"].items()) if v))
-    print()
+    from atlasgeo_ai.commands import workspace_cmd
+
+    workspace_cmd.workspace_rescan(argparse.Namespace(alias=args.name))
 
 
-def _cmd_list_workspaces(_args) -> None:
-    _print(resources.list_workspaces(AtlasConfig()))
+def _cmd_list_workspaces(args) -> None:
+    from atlasgeo_ai.commands import workspace_cmd
+
+    workspace_cmd.workspace_list(args)
 
 
 def _cmd_rm_workspace(args) -> None:
-    rep = resources.remove_workspace(args.name)
-    if rep.get("estado") == "no_registrado":
-        print(ux.warn(f"Workspace '{args.name}': no registrado"))
-        return
-    print(ux.ok(f"Workspace '{args.name}': {rep['estado']}"))
-    print()
+    """`rm-workspace <nombre>`: `workspace remove` sin --delete (solo des-registra)."""
+    from atlasgeo_ai.commands import workspace_cmd
+
+    workspace_cmd.workspace_remove(argparse.Namespace(alias=args.name, delete=False))
 
 
 def _cmd_project_list(_args) -> None:
@@ -663,10 +656,10 @@ def _cmd_memory_search(args) -> None:
 
     try:
         results = search_memory_sync(args.query, sources, args.limit)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(ux.err(f"Error buscando en memoria: {exc}"))
         print()
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
 
     ux.enable_ansi()
     print(ux.rule(f"Memoria — resultados para «{args.query}»"))
@@ -696,21 +689,27 @@ def _cmd_memory_save(args) -> None:
             raise SystemExit(1)
         node = brain.learn("lesson", topic, args.nota, about=about, tags=tags) if about else brain.note(
             topic, args.nota, tags=tags)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(ux.err(f"No se pudo guardar la nota: {exc}"))
         print()
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
     print(ux.ok(f"Nota guardada en el cerebro ({node['layer']}): {node['id']}"))
     print()
 
 
 def _cmd_gateway(args) -> None:
+    from atlasgeo_ai.commands import logs_cmd, processes_cmd
+
     {
         "status": _cmd_gateway_status,
         "stop": _cmd_gateway_stop,
         "start": _cmd_gateway_start,
         "restart": _cmd_gateway_restart,
         "reload": _cmd_gateway_reload,
+        "logs": logs_cmd.cmd_logs,
+        "running": processes_cmd.cmd_running,
+        "cancel": processes_cmd.cmd_cancel,
+        "kill": processes_cmd.cmd_kill,
     }[args.gateway_cmd](args)
 
 
@@ -739,8 +738,7 @@ def _cmd_gateway_status(_args) -> None:
     jobs y actividad reciente.
 
     El gateway (atlasgeo-gateway) corre en un proceso separado de esta CLI, sin
-    memoria compartida (ver obsidian/AtlasGeo AI/Memoria/errores_frecuentes.md) —
-    por eso la parte de backends/actividad LEE el JSONL de eventos
+    memoria compartida: por eso la parte de backends/actividad LEE el JSONL de eventos
     (core/activity_store.py); la parte de "daemon compartido" sí es una sonda
     en vivo (TCP local) porque para eso existe (ver gateway/daemon.py).
     """
@@ -874,20 +872,9 @@ def _install_procs_pids() -> list[int]:
 
 
 def _kill_tree(pid: int) -> bool:
-    import os
-    import subprocess
+    from atlasgeo_ai.core.procs import kill_tree
 
-    try:
-        if os.name == "nt":
-            r = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
-                               timeout=30, check=False)
-            return r.returncode == 0
-        import signal as _signal
-
-        os.kill(pid, _signal.SIGTERM)
-        return True
-    except (OSError, subprocess.SubprocessError):
-        return False
+    return kill_tree(pid)
 
 
 def _cmd_gateway_stop(args) -> None:
@@ -1018,49 +1005,11 @@ def _wait_daemon_down(port: int, timeout: float = 20.0) -> bool:
     return False
 
 
-def _request_reload(timeout: float = 180.0) -> dict | None:
-    """Pide al daemon compartido la recarga en caliente. None si no hay daemon (o no respondio)."""
-    import asyncio
-
-    from atlasgeo_ai.gateway import daemon as gw_daemon
-
-    async def _go():
-        return await gw_daemon.send_control_command(
-            gw_daemon.daemon_port(), {"cmd": "reload"}, timeout=timeout)
-
-    try:
-        return asyncio.run(_go())
-    except Exception:  # noqa: BLE001 - sin daemon / puerto cerrado
-        return None
-
-
-def _print_reload(resp: dict | None, *, announce_missing: bool = True) -> bool:
-    """Imprime el resultado de una recarga; True si el daemon la aplico."""
-    if not resp:
-        if announce_missing:
-            print(ux.warn("No hay daemon compartido vivo: nada que recargar. El próximo arranque del gateway "
-                          "(o 'atlasgeo gateway start') ya usará la configuración nueva."))
-        return False
-    if not resp.get("ok"):
-        print(ux.err(resp.get("error") or "El daemon rechazó la recarga."))
-        return False
-    rep = resp.get("reload") or {}
-    parts = []
-    for key, label in (("iniciados", "iniciados"), ("reiniciados", "reiniciados"), ("detenidos", "detenidos")):
-        if rep.get(key):
-            parts.append(f"{label}: {', '.join(rep[key])}")
-    print(ux.ok("Gateway recargado" + (" — " + " · ".join(parts) if parts else " — sin cambios en los backends")
-                + f" ({len(rep.get('mantenidos') or [])} sin tocar)."))
-    for err in rep.get("errores") or []:
-        print(ux.err(f"  backend con error: {err}"))
-    return True
-
-
 def _cmd_gateway_reload(_args) -> None:
     """Recarga en caliente: MCPs nuevos/quitados/cambiados y .env, SIN cortar las ventanas conectadas."""
     ux.enable_ansi()
     print(ux.rule("Gateway — recarga"))
-    ok = _print_reload(_request_reload())
+    ok = gateway_reload.print_reload(gateway_reload.request_reload())
     if ok:
         print(ux.dim("  Si tu cliente LLM no ve las tools nuevas, reconecta su MCP o abre una conversación nueva."))
     print()
@@ -1135,10 +1084,41 @@ def _cmd_capabilities(args) -> None:
     print()
 
 
+def _print_ingest_error(r: dict) -> None:
+    print(ux.err(f"{r['file']}: {r['error']}"))
+    for line in r.get("revision_lines") or []:
+        print(f"    {ux.dim(line)}")
+
+
+def _ingest_convert_or_distill(files: list, args) -> int:
+    """Modos `convertir` (Markdown en la Biblioteca > documentos) y `destilar` (solo lo relevante, al cerebro de
+    APRENDIZAJE): los mismos servicios que la pestaña Documentos de la WebUI. Devuelve cuantos fallaron."""
+    from atlasgeo_ai.paths import documents_dir
+    from atlasgeo_ai.tools.distill import distill_file
+    from atlasgeo_ai.tools.ingest import IngestError, convert_to_markdown, unique_names
+
+    allow_risky = bool(getattr(args, "allow_risky", False))
+    names = [args.nombre] if args.nombre and len(files) == 1 else unique_names(files)
+    failed = 0
+    for path, name in zip(files, names):
+        try:
+            if args.modo == "convertir":
+                r = convert_to_markdown(path, documents_dir(), name=name, allow_risky=allow_risky)
+                print(ux.ok(f"{r['file']} -> {r['path']}"))
+            else:
+                r = distill_file(path, focus=args.foco, allow_risky=allow_risky)
+                print(ux.ok(f"{r['file']} -> cerebro de APRENDIZAJE ({r['bloques_conservados']} de "
+                            f"{r['bloques_totales']} bloques conservados; original {r['caracteres']} caracteres)"))
+        except IngestError as exc:
+            _print_ingest_error({"file": path.name, "error": str(exc), "revision_lines": exc.revision_lines})
+            failed += 1
+    return failed
+
+
 def _cmd_ingest(args) -> None:
-    """Convierte documentos (o carpetas enteras) a Markdown localmente (MarkItDown) y los guarda según
-    su contenido: normas/teoría -> Docs del cerebro; procedimiento -> skill. Los [[enlaces]] entre ellos
-    quedan como conexiones del cerebro."""
+    """Convierte documentos (o carpetas enteras) a Markdown localmente (MarkItDown). Modo `cerebro` (default): los
+    guarda según su contenido (normas/teoría -> Docs del cerebro; procedimiento -> skill) y los [[enlaces]] entre
+    ellos quedan como conexiones. `convertir`: solo el Markdown. `destilar`: solo lo relevante, al cerebro."""
     from atlasgeo_ai.tools.ingest import expand_paths, ingest_many
 
     ux.enable_ansi()
@@ -1147,6 +1127,12 @@ def _cmd_ingest(args) -> None:
     if not files:
         print(ux.err("Ningún documento legible en las rutas indicadas"))
         raise SystemExit(1)
+    if args.modo != "cerebro":
+        failed = _ingest_convert_or_distill(files, args)
+        print()
+        if failed:
+            raise SystemExit(1)
+        return
     kw = {"destino": args.destino, "base": bool(getattr(args, "base", False)),
           "allow_risky": bool(getattr(args, "allow_risky", False))}
     if args.nombre and len(files) == 1:
@@ -1154,9 +1140,7 @@ def _cmd_ingest(args) -> None:
     failed = 0
     for r in ingest_many(files, **kw):
         if not r["ok"]:
-            print(ux.err(f"{r['file']}: {r['error']}"))
-            for line in r.get("revision_lines") or []:
-                print(f"    {ux.dim(line)}")
+            _print_ingest_error(r)
             failed += 1
             continue
         if r["destino"] == "skill":
@@ -1175,16 +1159,27 @@ def _cmd_ingest(args) -> None:
         raise SystemExit(1)
 
 
+def _cmd_limpiar(args) -> None:
+    """`atlasgeo limpiar [--horas N]`: borra los temporales de AtlasGeo y lo de la papelera con mas de N horas."""
+    from atlasgeo_ai.core import tempfiles
+
+    hours = max(0.0, float(args.horas))
+    rep = tempfiles.sweep(hours * 3600)
+    print(ux.ok(f"Limpieza: {rep['temporales']} temporales y {rep['papelera']} elementos de la papelera "
+                f"({rep['bytes'] / 1e6:.1f} MB liberados)."))
+    print(ux.dim(f"  Se conserva lo usado en las ultimas {hours:g} h; lo que estaba en uso se borra en la proxima."))
+    print()
+
+
 def _cmd_doctor(_args) -> None:
     import importlib.util
-    import logging as _logging
     import platform
     from pathlib import Path as _Path
 
     from atlasgeo_ai.gateway.config import get_server_registry
-    from atlasgeo_ai.gateway.spatial import spatialite_enabled
-    from atlasgeo_ai.gateway.vault import VaultManager
-    from atlasgeo_ai.paths import obsidian_vault_dir, repo_root
+    from atlasgeo_ai.databases.spatial import spatialite_enabled
+    from atlasgeo_ai.paths import is_development_repo, repo_root
+    from atlasgeo_ai.tools import knowledge
 
     ux.enable_ansi()
     print(ux.rule("AtlasGeo AI — Diagnóstico del sistema"))
@@ -1210,13 +1205,13 @@ def _cmd_doctor(_args) -> None:
     print(f"\n  {ux.bold('Entorno Python')}")
     print(ux.ok(f"versión {platform.python_version()}"))
     print(f"    {ux.dim('ejecutable')} {sys.executable}")
-    venv_dir = (repo_root() / ".venv").resolve()
-    current_prefix = _Path(sys.prefix).resolve()
-    in_repo_venv = current_prefix == venv_dir or venv_dir in current_prefix.parents
-    if in_repo_venv:
-        print(ux.ok("es el .venv del proyecto"))
-    else:
-        print(ux.warn(f"no parece ser el .venv del proyecto ({venv_dir})"))
+    if is_development_repo():   # en una instalacion del paquete no hay .venv del proyecto que comparar
+        venv_dir = (repo_root() / ".venv").resolve()
+        current_prefix = _Path(sys.prefix).resolve()
+        if current_prefix == venv_dir or venv_dir in current_prefix.parents:
+            print(ux.ok("es el .venv del proyecto"))
+        else:
+            print(ux.warn(f"no parece ser el .venv del proyecto ({venv_dir})"))
 
     # --- Dependencias opcionales ---
     print(f"\n  {ux.bold('Dependencias opcionales')}")
@@ -1250,20 +1245,18 @@ def _cmd_doctor(_args) -> None:
         line = f"{label:<18} {detail}"
         print({"ok": ux.ok, "warn": ux.warn, "err": ux.err}[level](line))
 
-    # --- Vault (Obsidian) ---
-    print(f"\n  {ux.bold('Vault (Obsidian)')}")
+    # --- Cerebro ---
+    print(f"\n  {ux.bold('Cerebro')}")
     try:
-        vault_root = obsidian_vault_dir()
-        vm = VaultManager(_logging.getLogger("atlasgeo.cli.doctor"), str(vault_root))
-        print(ux.ok(f"raíz  {vault_root}") if vault_root.is_dir()
-              else ux.err(f"raíz no existe: {vault_root}"))
-        for label, d in (
-            ("Logs", vm.logs_dir), ("Memoria", vm.memoria_dir),
-            ("Scripts", vm.scripts_dir), ("Docs", vm.docs_dir),
-        ):
-            print(ux.ok(f"{label:<10} {d}") if d.is_dir() else ux.warn(f"{label:<10} falta: {d}"))
-    except Exception as exc:  # noqa: BLE001
-        print(ux.err(f"Error verificando vault: {exc}"))
+        st = knowledge.status()
+        learning = st["learning"]
+        print(ux.ok(f"aprendizaje  {learning['dir']}") if learning["existe"]
+              else ux.warn(f"aprendizaje  falta: {learning['dir']}"))
+        nodes = st.get("grafo") or {}
+        if nodes:
+            print(f"    {ux.dim('nodos')} aprendizaje={nodes.get('aprendizaje', 0)}  base={nodes.get('base', 0)}")
+    except Exception as exc:  # noqa: BLE001 - el diagnostico informa el fallo y sigue
+        print(ux.err(f"Error verificando el cerebro: {exc}"))
 
     print()
 

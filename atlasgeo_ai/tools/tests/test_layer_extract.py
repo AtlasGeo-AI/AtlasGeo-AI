@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: layer_extract_tests
-# DESCRIPTION: Extraccion de un subconjunto de una base registrada a un GeoPackage del workspace (filtro por atributo
-#   y espacial, nombre de salida, UTM del workspace) por el modulo, la tool `db_extract_layer` y la CLI; y lectura de
-#   la firma de los comandos de RustGIS para el formulario del editor de workflows.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/layer_extract.py, gateway db_extract_layer, CLI extract, workflow_catalog"}
-# DEPENDENCIES: [pytest, geopandas, shapely]
-# EPSG_TARGET: 4326 (datos) -> 32718 (workspace)
-# ==============================================================================
+"""Extraccion de un subconjunto de una base registrada a un GeoPackage del workspace (filtro por atributo y
+espacial, nombre de salida, UTM del workspace) por el modulo, la tool `db_extract_layer` y la CLI; y lectura
+de la firma de los comandos de RustGIS para el formulario del editor de workflows."""
 
 from __future__ import annotations
 
@@ -25,7 +18,7 @@ from atlasgeo_ai.tools import layer_extract
 
 @pytest.fixture()
 def base(tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
 
     db = tmp_path / "global.gpkg"
     gpd.GeoDataFrame({"distrito": ["Oxapampa", "Villa Rica", "Huancabamba"]},
@@ -53,6 +46,16 @@ def test_filtro_por_atributo_y_espacial(base, tmp_path):
         asyncio.run(layer_extract.extract("otra", "global", "distritos", base))
 
 
+def test_no_reemplaza_una_extraccion_anterior_sin_confirmar(base):
+    """Una segunda extraccion con otro filtro no pisa en silencio la anterior: hace falta replace=True."""
+    first = asyncio.run(layer_extract.extract("spatial_db", "global", "distritos", base, where="distrito = 'Oxapampa'"))
+    with pytest.raises(layer_extract.ExtractError, match="ya existe"):
+        asyncio.run(layer_extract.extract("spatial_db", "global", "distritos", base))
+    assert gpd.read_file(first["path"])["distrito"].tolist() == ["Oxapampa"]
+    res = asyncio.run(layer_extract.extract("spatial_db", "global", "distritos", base, replace=True))
+    assert res["features"] == 3
+
+
 
 def test_vista_previa_para_el_mapa_solo_lo_visible_y_con_limite(base, tmp_path):
     res = asyncio.run(layer_extract.preview("spatial_db", "global", "distritos", bbox=[-75.55, -10.55, -75.35, -10.45]))
@@ -66,7 +69,8 @@ def test_vista_previa_para_el_mapa_solo_lo_visible_y_con_limite(base, tmp_path):
 
 def test_tool_del_gateway_y_cli(base, monkeypatch, capsys):
     from atlasgeo_ai.commands import db_cmd
-    from atlasgeo_ai.gateway import local_tools, pathguard, workspace
+    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.workspaces import pathguard, workspace
 
     monkeypatch.setattr(workspace, "focus_workspace", lambda: "ws1")
     monkeypatch.setattr(pathguard, "workspace_roots", lambda: {"ws1": Path(base["path"])})
@@ -77,11 +81,11 @@ def test_tool_del_gateway_y_cli(base, monkeypatch, capsys):
     data = json.loads(res["content"][0]["text"])
     assert data["features"] == 1 and Path(data["path"]).name == "villa_rica.gpkg" and data["epsg"] == 32718
     db_cmd.spatialite_extract(SimpleNamespace(alias="global", tabla="distritos", where="", intersects="",
-                                              workspace="ws1", nombre=""))
+                                              workspace="ws1", nombre="", reemplazar=False))
     assert "3 entidades" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="no existe el workspace"):
         db_cmd.spatialite_extract(SimpleNamespace(alias="global", tabla="distritos", where="", intersects="",
-                                                  workspace="otro", nombre=""))
+                                                  workspace="otro", nombre="", reemplazar=False))
 
 
 def test_firma_de_comandos_de_rustgis():

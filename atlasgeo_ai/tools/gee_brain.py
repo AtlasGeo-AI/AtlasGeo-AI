@@ -1,17 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_brain
-# DESCRIPTION: Referencias de Earth Engine en el cerebro de APRENDIZAJE: un nodo `script` por tool del repositorio de
-#   tools de AtlasGeo-AI y por analisis de los demas repositorios del usuario y de los que sigue, con su ruta
-#   (<repo>/<carpeta>/<nombre> o users/<u>/<repo>:<ruta>), si es tool o analisis, una descripcion, palabras clave
-#   (las del usuario y las deducidas del codigo), sus PARAMS, sus salidas (claves de EXPORT) y las tools que importa
-#   (enlace `uses`); nunca el codigo, que vive en el Code Editor. Asi find_tool_for_task responde que existe un script
-#   que sirve sin listar cada repositorio (brain.references.lookup). Se actualiza al guardar, mover, borrar, listar y con el rastreo automatico
-#   (gee_tracker); lo que ya no esta en el Code Editor queda marcado `missing`.
-# INPUTS: {"ref": "str <repo>/<carpeta>/<nombre>", "code": "str script JS"}
-# OUTPUTS: {"nodo": "script:<ref> en el cerebro de aprendizaje"}
-# DEPENDENCIES: [brain.references, tools.gee_recipes, tools.gee_lib, tools.gee_keywords]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Referencias de Earth Engine en el cerebro de APRENDIZAJE: un nodo `script` por tool del repositorio de tools
+de AtlasGeo-AI y por analisis de los demas repositorios del usuario y de los que sigue, con su ruta
+(<repo>/<carpeta>/<nombre> o users/<u>/<repo>:<ruta>), si es tool o analisis, una descripcion, palabras clave
+(las del usuario y las deducidas del codigo), sus PARAMS, sus salidas (claves de EXPORT) y las tools que
+importa (enlace `uses`); nunca el codigo, que vive en el Code Editor. Asi find_tool_for_task responde que
+existe un script que sirve sin listar cada repositorio (brain.references.lookup). Se actualiza al guardar,
+mover, borrar, listar y con el rastreo automatico (gee_tracker); lo que ya no esta en el Code Editor queda
+marcado `missing`."""
 
 from __future__ import annotations
 
@@ -21,6 +15,7 @@ from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
+from atlasgeo_ai.tools import gee_refs
 
 SERVER = "gee"
 _SKIP_LINE = re.compile(r"^(Valores para el Code Editor|Dibuja tu area|Uso:|\s*var |\s*$|(tags|palabras clave|keywords)\s*:)",
@@ -85,12 +80,10 @@ _ROLES = {"tools": "Repositorio de tools de AtlasGeo-AI", "analisis": "Repositor
 
 
 def _role(ref: str) -> str:
-    from atlasgeo_ai.tools import gee_scripts_repo
-
     repo = split_ref(ref)[0]
     if repo.startswith("users/"):
         return "seguido"
-    tools = gee_scripts_repo.tools_repo()
+    tools = gee_refs.tools_repo()
     return "tools" if tools and repo == tools.rsplit("/", 1)[1] else "analisis"
 
 
@@ -110,11 +103,9 @@ def _folders(ref: str, tools: bool) -> tuple[Folder, ...]:
 
 def _used_ref(path: str) -> str:
     """Referencia de un require: `<repo>/<ruta>` si el modulo es del usuario, completa si es de otro usuario."""
-    from atlasgeo_ai.tools import gee_scripts_repo
-
     repo, _, rel = path.partition(":")
     try:
-        return gee_scripts_repo.ref_of(repo, rel)
+        return gee_refs.ref_of(repo, rel)
     except Exception:  # noqa: BLE001 - sin repositorio de tools configurado no se sabe el dueño: forma completa
         return f"{repo}:{rel}"
 
@@ -129,8 +120,8 @@ def register(ref: str, code: str, *, tool: bool, repo: str = "") -> None:
     """Crea o actualiza la referencia del script/tool `ref` en su repositorio y carpeta, y la enlaza (`uses`) solo a
     las tools que importa con require. La descripcion y las palabras clave las da el usuario en el encabezado; lo que
     falte se deduce del codigo (sin LLM)."""
-    from atlasgeo_ai.tools import gee_keywords, gee_lib
-    from atlasgeo_ai.tools.gee_recipes import export_dict_keys, recipe_params
+    from atlasgeo_ai.tools import gee_keywords
+    from atlasgeo_ai.tools.gee_inputs import export_dict_keys, recipe_params
 
     words = gee_keywords.keywords(code)
     written = describe(code)
@@ -140,7 +131,7 @@ def register(ref: str, code: str, *, tool: bool, repo: str = "") -> None:
         server=SERVER, ref=ref, kind="tool" if tool else "analisis", summary=summary,
         run_with=run_with(ref, tool=tool, repo=repo), runnable=not tool,
         params=tuple(p["name"] for p in recipe_params(code)), outputs=tuple(export_dict_keys(code)) or ("EXPORT",),
-        keywords=tuple(words), uses=tuple(_used_ref(path) for path in gee_lib.required(code)),
+        keywords=tuple(words), uses=tuple(_used_ref(path) for path in gee_refs.required(code)),
         folders=_folders(ref, tool), source=ref,
         meta={"read": True, "description": "usuario" if written else "deducida del codigo"}))
 
@@ -191,7 +182,8 @@ def reconcile(repo_label: str, present: list[str], *, tools: bool) -> None:
     """Al listar un repositorio: lo que ya no esta (borrado en el Code Editor) sale del cerebro con las carpetas que
     quedan vacias; lo nuevo (agregado a mano) se registra con su ruta y sin leer (el rastreo automatico lee su
     descripcion y palabras clave)."""
-    for ref in references.reconcile(SERVER, present, where=_in_repo(repo_label), prune=True):
+    new, _removed = references.reconcile(SERVER, present, where=_in_repo(repo_label))
+    for ref in new:
         what = "Tool" if tools else "Analisis"
         references.register(Reference(
             server=SERVER, ref=ref, kind="tool" if tools else "analisis", runnable=False,

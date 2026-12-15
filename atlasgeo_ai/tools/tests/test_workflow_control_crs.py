@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_control_crs_tests
-# DESCRIPTION: Control de flujo y datos de las recetas de AtlasGeo: condiciones escritas como texto, bloques
-#   Notify y Stop, condicion sin rama "no" que detiene la receta, avisos para la WebUI (events_since),
-#   entradas de tipo capa (subconjunto de una base extraido al workspace), CRS por paso con reproyeccion automatica
-#   y buscador de algoritmos por herramienta (normalizacion y copia guardada de la WebUI).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/recipes.py, tools/recipe_runner.py, tools/recipe_data.py, gateway/workflow_catalog.py"}
-# DEPENDENCIES: [pytest, geopandas, shapely, rasterio]
-# EPSG_TARGET: 4326 / 32718 (datos de prueba)
-# ==============================================================================
+"""Control de flujo y datos de las recetas de AtlasGeo: condiciones escritas como texto, bloques Notify y Stop,
+condicion sin rama "no" que detiene la receta, avisos para la WebUI (events_since), entradas de tipo capa
+(subconjunto de una base extraido al workspace), CRS por paso con reproyeccion automatica y buscador de
+algoritmos por herramienta (normalizacion y copia guardada de la WebUI)."""
 
 from __future__ import annotations
 
@@ -19,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, recipe_data, recipe_runner, recipes, timer_step
+from atlasgeo_ai.tools import recipe_data, recipe_runner, recipes, timer_step
+from atlasgeo_ai.core import config_store
 
 
 @pytest.fixture()
@@ -241,7 +235,7 @@ def test_entrada_desde_una_base_se_extrae_al_workspace(perfil, monkeypatch):
     import geopandas as gpd
     from shapely.geometry import box
 
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
 
     db = Path(perfil["path"]).parent / "global.gpkg"
     gpd.GeoDataFrame({"distrito": ["Yanacancha", "Chaupimarca"]},

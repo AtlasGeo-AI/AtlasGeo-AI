@@ -13,11 +13,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+from atlasgeo_ai.core.procs import communicate_or_kill
+
+log = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 300.0
 _ARCGISPRO_DIR = Path(__file__).resolve().parent.parent  # .../arcgispro (padre de arcgis_mcp/)
@@ -111,26 +115,6 @@ def _worker_env(python_exe: str | None = None) -> dict[str, str]:
     return env
 
 
-async def _terminate(proc: "asyncio.subprocess.Process") -> None:
-    """Mata el worker y su arbol (arcpy lanza hijos). Seguro de llamar durante una cancelacion."""
-    if proc.returncode is None and sys.platform.startswith("win") and proc.pid:
-        try:
-            subprocess.run(
-                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                capture_output=True, timeout=10, check=False,
-            )
-        except Exception:  # noqa: BLE001 - se intenta proc.kill() despues
-            pass
-    try:
-        proc.kill()
-    except (ProcessLookupError, OSError):
-        pass
-    try:
-        await asyncio.wait_for(proc.wait(), timeout=5)
-    except BaseException:  # noqa: BLE001 - best-effort: nunca debe tapar la excepcion original
-        pass
-
-
 def _last_json_line(text: str) -> str | None:
     for line in reversed(text.strip().splitlines()):
         line = line.strip()
@@ -168,19 +152,12 @@ async def run_job(
         env=_worker_env(python_exe),
     )
 
-    try:
-        stdout_data, stderr_data = await asyncio.wait_for(
-            proc.communicate(payload), timeout=timeout
-        )
+    try:   # al vencer o cancelarse la llamada, el worker y sus hijos de arcpy no quedan huerfanos
+        stdout_data, stderr_data = await communicate_or_kill(proc, payload, timeout)
     except asyncio.TimeoutError as exc:
-        await _terminate(proc)
         raise WorkerTimeoutError(
             f"El worker de arcpy no respondio en {timeout}s (accion={action!r})."
         ) from exc
-    except BaseException:
-        # CancelledError (el cliente MCP cancelo la llamada), KeyboardInterrupt...: no dejar arcpy huerfano.
-        await _terminate(proc)
-        raise
 
     stdout_text = stdout_data.decode("utf-8", "replace")
     stderr_text = stderr_data.decode("utf-8", "replace")

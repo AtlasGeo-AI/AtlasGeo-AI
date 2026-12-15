@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: envi_bridge_tests
-# DESCRIPTION: Tests del puente con ENVI (extension AtlasGeo Bridge) sin ENVI real: plantilla IDL, descubrimiento
-#   por latido, eleccion de sesion (conectado / lanzado / otra instancia), timeout que no mata tu ENVI,
-#   envi_close_session y el comando `atlasgeo envi`.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "AtlasGeo usa tu ventana de ENVI y nunca la cierra"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del puente con ENVI (extension AtlasGeo Bridge) sin ENVI real: plantilla IDL, descubrimiento por latido,
+eleccion de sesion (conectado / lanzado / otra instancia), timeout que no mata tu ENVI, envi_close_session y
+el comando `atlasgeo envi`."""
 
 from __future__ import annotations
 
@@ -21,8 +14,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.envi.ops import session_ops  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager, procs  # noqa: E402
+from atlasgeo_ai.builtin_mcps.envi.ops import session_ops
+from atlasgeo_ai.builtin_mcps.desktop_bridge import session as bridge_session
+from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager
+from atlasgeo_ai.core import procs as core_procs
 
 
 @pytest.fixture()
@@ -97,14 +92,14 @@ def test_bridge_json_sin_latido_es_stale(buzon):
 
 def _sin_lanzar(monkeypatch):
     lanzados = []
-    monkeypatch.setattr(manager.Session, "_launch", lambda self, exe, t: lanzados.append(exe) or None)
+    monkeypatch.setattr(manager.Session, "_launch", lambda self, exe, *a: lanzados.append(exe) or None)
     return lanzados
 
 
 def test_con_tu_envi_conectado_no_se_abre_otro(buzon, monkeypatch):
     _anunciar(buzon)
     lanzados = _sin_lanzar(monkeypatch)
-    monkeypatch.setattr(procs, "running", lambda names=procs.ENVI_PROCS, exclude=None: [{"name": "idlrt.exe", "pid": 8}])
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [{"name": "idlrt.exe", "pid": 8}])
     s = manager.Session()
     assert s.ensure(Path("idlrt.exe")) is None and lanzados == []
     assert s.mode() == "conectado"
@@ -114,14 +109,14 @@ def test_latido_fresco_sin_envi_corriendo_no_cuenta(buzon, monkeypatch):
     """ENVI recien cerrado (o matado): su ultimo latido aun es reciente, pero no queda ningun IDL -> se abre otro."""
     _anunciar(buzon)
     lanzados = _sin_lanzar(monkeypatch)
-    monkeypatch.setattr(procs, "running", lambda names=procs.ENVI_PROCS, exclude=None: [])
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [])
     assert manager.Session().ensure(Path("idlrt.exe")) is None
     assert lanzados == [Path("idlrt.exe")] and bridge.state()["state"] == "none"
 
 
 def test_envi_abierto_sin_puente_pide_instalar_la_extension(buzon, monkeypatch):
     lanzados = _sin_lanzar(monkeypatch)
-    monkeypatch.setattr(procs, "running", lambda names=procs.ENVI_PROCS, exclude=None: [{"name": "idlrt.exe", "pid": 77}])
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [{"name": "idlrt.exe", "pid": 77}])
     err = manager.Session().ensure(Path("idlrt.exe"))
     assert err and "sin AtlasGeo Bridge" in err and "install-extension" in err and "77" in err
     assert lanzados == []
@@ -130,7 +125,7 @@ def test_envi_abierto_sin_puente_pide_instalar_la_extension(buzon, monkeypatch):
 def test_envi_con_puente_ocupado_no_abre_otro(buzon, monkeypatch):
     _anunciar(buzon, age=60)
     lanzados = _sin_lanzar(monkeypatch)
-    monkeypatch.setattr(procs, "running", lambda names=procs.ENVI_PROCS, exclude=None: [{"name": "idlrt.exe", "pid": 5}])
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [{"name": "idlrt.exe", "pid": 5}])
     err = manager.Session().ensure(Path("idlrt.exe"))
     assert err and "ocupado" in err and lanzados == []
 
@@ -138,7 +133,7 @@ def test_envi_con_puente_ocupado_no_abre_otro(buzon, monkeypatch):
 def test_sin_envi_abierto_se_lanza_uno(buzon, monkeypatch):
     _anunciar(buzon, age=600)        # anuncio viejo de una sesion ya cerrada
     lanzados = _sin_lanzar(monkeypatch)
-    monkeypatch.setattr(procs, "running", lambda names=procs.ENVI_PROCS, exclude=None: [])
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [])
     assert manager.Session().ensure(Path("idlrt.exe")) is None
     assert lanzados == [Path("idlrt.exe")]
 
@@ -164,8 +159,8 @@ def test_pedido_devuelve_lineas_del_out(buzon, monkeypatch):
 def test_timeout_en_tu_envi_no_lo_mata_y_marca_el_pedido(buzon, monkeypatch):
     _anunciar(buzon)
     matados = []
-    monkeypatch.setattr(procs, "kill_tree", lambda p: matados.append(p))
-    monkeypatch.setattr(procs, "running", lambda names=procs.ENVI_PROCS, exclude=None: [{"name": "idlrt.exe", "pid": 3}])
+    monkeypatch.setattr(core_procs, "kill_popen", lambda p: matados.append(p))
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [{"name": "idlrt.exe", "pid": 3}])
     res = manager.Session().request("req_b", "pro req_b, e, u\nend\n", 0.3)
     assert isinstance(res, str) and "sigue ocupado" in res and "no se cerro" in res
     assert (buzon / "box" / "req_b.cancel").is_file() and matados == []
@@ -181,8 +176,8 @@ def test_resultado_tardio_de_un_pedido_abandonado_se_descarta(buzon):
 
 
 def test_tu_envi_cerrado_durante_el_pedido(buzon, monkeypatch):
-    monkeypatch.setattr(manager, "_CLOSED_CHECK_S", 0.0)
-    monkeypatch.setattr(procs, "running", lambda names=procs.ENVI_PROCS, exclude=None: [])
+    monkeypatch.setattr(bridge_session, "CLOSED_CHECK_S", 0.0)
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [])
     assert manager.Session().request("req_d", "pro req_d, e, u\nend\n", 5.0) == manager.CLOSED_MSG
 
 
@@ -190,6 +185,7 @@ def test_tu_envi_cerrado_durante_el_pedido(buzon, monkeypatch):
 
 def test_close_session_no_cierra_tu_envi(buzon, monkeypatch):
     _anunciar(buzon)
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [{"name": "idlrt.exe", "pid": 4}])
     monkeypatch.setattr(manager, "SESSION", manager.Session())
     res = session_ops.close_session_impl()
     assert res["closed"] is False and res["session_mode"] == "conectado" and "no la cierra" in res["note"]
@@ -206,7 +202,7 @@ def test_close_session_cierra_el_envi_que_abrio_atlasgeo(buzon, monkeypatch):
             return None
 
     matados = []
-    monkeypatch.setattr(procs, "kill_tree", lambda p: matados.append(p.pid))
+    monkeypatch.setattr(core_procs, "kill_popen", lambda p: matados.append(p.pid))
     s = manager.Session()
     s.proc = P()  # type: ignore[assignment]
     monkeypatch.setattr(manager, "SESSION", s)
@@ -230,31 +226,31 @@ def envi_falso(tmp_path, monkeypatch, buzon):
 
 
 def test_install_status_uninstall_extension(envi_falso, buzon):
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
     envi_falso.mkdir(parents=True)
     (envi_falso / "atlasgeo_bridge.pro").write_text("; v1\n", encoding="utf-8")   # version .pro antigua
-    r = envi_cmd.install()
+    r = envi_bridge.install()
     assert r["ok"] and Path(r["installed_to"]) == envi_falso / "atlasgeo_bridge.sav"
     assert (envi_falso / "atlasgeo_bridge.sav").read_bytes() == bridge.SAV.read_bytes()
     assert not (envi_falso / "atlasgeo_bridge.pro").exists() and (buzon / "box").is_dir()
 
-    st = envi_cmd.status()
+    st = envi_bridge.status()
     assert st["extension_installed"] and st["extension_current"] and "extension_hint" not in st
     assert st["envi_version"] == "5.6" and st["bridge_alive"] is False
     _anunciar(buzon)
-    assert envi_cmd.status()["bridge_alive"] is True
+    assert envi_bridge.status()["bridge_alive"] is True
 
-    assert envi_cmd.uninstall()["removed"] is True
-    assert envi_cmd.uninstall()["removed"] is False
+    assert envi_bridge.uninstall()["removed"] is True
+    assert envi_bridge.uninstall()["removed"] is False
 
 
 def test_status_avisa_si_la_extension_es_de_otra_version(envi_falso):
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
     envi_falso.mkdir(parents=True)
     (envi_falso / "atlasgeo_bridge.sav").write_bytes(b"SR viejo")
-    st = envi_cmd.status()
+    st = envi_bridge.status()
     assert st["extension_current"] is False and "install-extension" in st["extension_hint"]
 
 

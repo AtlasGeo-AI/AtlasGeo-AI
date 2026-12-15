@@ -1,15 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_supabase
-# DESCRIPTION: Endpoint de migracion de la pestana Supabase: plan (dry_run) o migracion real de una BD espacial
-#   registrada (SpatiaLite/GeoPackage/PostGIS) a una conexion PostGIS registrada. Mismo motor que la tool
-#   `db_migrate` y que `atlasgeo migrate`. Origen y destino van por NOMBRE: la WebUI nunca recibe ni devuelve
-#   contrasenas.
-# INPUTS: {"source": "str", "target": "str", "tables": "list[str]|str", "schema": "str", "if_exists": "str",
-#          "dry_run": "bool", "confirm_replace": "bool"}
-# OUTPUTS: {"report": "dict"}
-# DEPENDENCIES: [fastapi, gateway.migrate]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Endpoint de migracion de la pestana Supabase: plan (dry_run) o migracion real de una BD espacial registrada
+(SpatiaLite/GeoPackage/PostGIS) a una conexion PostGIS registrada. Mismo motor que la tool `db_migrate` y que
+`atlasgeo migrate`. Origen y destino van por NOMBRE: la WebUI nunca recibe ni devuelve contrasenas."""
 
 from __future__ import annotations
 
@@ -46,21 +37,15 @@ def _subset(value: Any, as_list: bool) -> dict[str, Any] | None:
 
 def _reload_daemon_quiet() -> bool:
     """Recarga en caliente del daemon (si hay uno vivo) para que el backend aparezca/desaparezca sin reiniciar."""
-    from atlasgeo_ai.gateway import daemon
+    from atlasgeo_ai.gateway import daemon_client
 
-    async def _go():
-        return await daemon.send_control_command(daemon.daemon_port(), {"cmd": "reload"}, timeout=120.0)
-
-    try:
-        resp = asyncio.run(_go())
-    except Exception:  # noqa: BLE001
-        return False
+    resp = daemon_client.request_reload()
     return bool(resp and resp.get("ok"))
 
 
 @router.get("/api/supabase-mcp")
 async def api_supabase_mcp() -> JSONResponse:
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     return JSONResponse(AtlasConfig().get_supabase_mcp_public())
 
@@ -69,7 +54,7 @@ async def api_supabase_mcp() -> JSONResponse:
 async def api_supabase_mcp_save(payload: dict[str, Any]) -> JSONResponse:
     """Guarda token (opcional si ya hay uno), proyecto y permiso de escritura. El token no se devuelve."""
     from atlasgeo_ai.tools import supabase_mcp as sm
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     ref = str(payload.get("project_ref") or "").strip()
     if not sm._REF_RE.match(ref):
@@ -99,7 +84,7 @@ async def api_supabase_mcp_save(payload: dict[str, Any]) -> JSONResponse:
 @router.post("/api/supabase-mcp/test")
 async def api_supabase_mcp_test() -> JSONResponse:
     from atlasgeo_ai.tools import supabase_mcp as sm
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     c = AtlasConfig().get_supabase_mcp()
     s = sm.Settings(token=c["token"], project_ref=c["project_ref"], allow_write=c["allow_write"],
@@ -114,7 +99,7 @@ async def api_supabase_mcp_test() -> JSONResponse:
 
 @router.post("/api/supabase-mcp/clear")
 async def api_supabase_mcp_clear() -> JSONResponse:
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     had = await asyncio.to_thread(AtlasConfig().clear_supabase_mcp)
     reloaded = await asyncio.to_thread(_reload_daemon_quiet)
@@ -135,7 +120,7 @@ async def api_mcp_clients() -> JSONResponse:
 @router.get("/api/mcp-connections")
 async def api_mcp_connections() -> JSONResponse:
     """Conexiones MCP guardadas en atlasgeo_config.json, con los secretos enmascarados."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     return JSONResponse({"connections": AtlasConfig().list_mcp_connections_public()})
 

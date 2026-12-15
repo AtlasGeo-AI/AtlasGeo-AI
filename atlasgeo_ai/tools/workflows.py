@@ -1,18 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: workflows
-# DESCRIPTION: Registro de workflows (recetas de procesamiento) independiente de la Biblioteca y de los
-#   workspaces: el usuario registra el archivo de su receta (Batch Process de Metashape `.xml`, modelo de QGIS
-#   `.model3`, receta propia de AtlasGeo `.atlas.json`...) con un alias; el archivo SIGUE en su lugar y se edita en
-#   su programa. Con una CARPETA DE WORKFLOWS (la elige el usuario, ver tools/workflow_folder.py) lo que se deja en
-#   sus subcarpetas por programa se registra solo y ahi guarda el LLM sus recetas. AtlasGeo guarda el software,
-#   los pasos leidos y un hash: si el archivo cambia, lo vuelve a leer y sube la version. Valida orden y
-#   dependencias antes de ejecutar y mantiene un nodo por flujo en el cerebro (que hace, que necesita, que
-#   produce, pasos y ultima corrida), sin nodos por paso ni por corrida.
-# INPUTS: {"archivo": "str ruta del workflow", "nombre": "str alias"}
-# OUTPUTS: {"dict": "registro, pasos del workflow"}
-# DEPENDENCIES: [tools.config_store, brain.references, xml.etree]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Registro de workflows (recetas de procesamiento) independiente de la Biblioteca y de los workspaces: el
+usuario registra el archivo de su receta (Batch Process de Metashape `.xml`, modelo de QGIS `.model3`, receta
+propia de AtlasGeo `.atlas.json`...) con un alias; el archivo SIGUE en su lugar y se edita en su programa. Con
+una CARPETA DE WORKFLOWS (la elige el usuario, ver tools/workflow_folder.py) lo que se deja en sus subcarpetas
+por programa se registra solo y ahi guarda el LLM sus recetas. AtlasGeo guarda el software, los pasos leidos y
+un hash: si el archivo cambia, lo vuelve a leer y sube la version. Valida orden y dependencias antes de
+ejecutar y mantiene un nodo por flujo en el cerebro (que hace, que necesita, que produce, pasos y ultima
+corrida), sin nodos por paso ni por corrida."""
 
 from __future__ import annotations
 
@@ -26,10 +19,11 @@ from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
-from atlasgeo_ai.paths import workflows_dir
+from atlasgeo_ai.paths import legacy_recipes_dir as _legacy_recipes_dir
+from atlasgeo_ai.paths import workflows_registry_path
 from atlasgeo_ai.tools import recipes
 from atlasgeo_ai.tools import workflow_formats as formats
-from atlasgeo_ai.tools.config_store import file_lock, read_json_or_quarantine, write_json
+from atlasgeo_ai.core.config_store import file_lock, read_json_or_quarantine, write_json
 
 WORKFLOW_EXTS = formats.WORKFLOW_EXTS
 SOFTWARE = formats.SOFTWARE
@@ -41,7 +35,7 @@ SOFTWARE_NAMES = {"metashape": "Metashape", "qgis": "QGIS", "arcgis": "ArcGIS Pr
 
 
 def registro_path() -> Path:
-    return workflows_dir() / "registro.json"
+    return workflows_registry_path()
 
 
 # Subcarpeta de la carpeta de workflows para cada programa.
@@ -52,7 +46,7 @@ NO_FOLDER = ("Aun no hay carpeta de workflows: pidele al usuario que la elija (W
 
 def legacy_recipes_dir() -> Path:
     """Donde guardaba el LLM sus recetas antes de existir la carpeta de workflows (se mueven al elegirla)."""
-    return workflows_dir() / "recipes"
+    return _legacy_recipes_dir()
 
 
 def folder() -> Path | None:
@@ -198,10 +192,34 @@ def registered_paths(software: str | None = None) -> list[str]:
     return [w["path"] for w in _load()["workflows"].values() if not software or w.get("software") == software]
 
 
-def listing(software: str | None = None, texto: str = "") -> list[dict[str, Any]]:
-    from atlasgeo_ai.tools import workflow_folder
+def scan() -> list[str]:
+    """Registra los workflows nuevos de las subcarpetas (no los ya registrados ni los que el usuario quito)."""
+    base = folder()
+    if base is None or not base.is_dir():
+        return []
+    reg = _load()
+    known = {str(Path(w["path"]).resolve()) for w in reg["workflows"].values()}
+    ignored = set(reg.get("ignorados") or [])
+    added = []
+    for sub in SOFTWARE_DIRS.values():
+        subdir = base / sub
+        if not subdir.is_dir():
+            continue
+        for path in sorted(subdir.iterdir()):
+            key = str(path.resolve())
+            if not path.is_file() or key in known or key in ignored or workflow_software(path) is None:
+                continue
+            software = workflow_software(path)
+            alias = free_alias(_default_alias(path, read_steps(path, software)))
+            res = add(key, alias)
+            if res.get("estado") == "ok":
+                added.append(res["nombre"])
+                known.add(key)
+    return added
 
-    workflow_folder.scan()                 # lo nuevo en la carpeta de workflows se registra solo
+
+def listing(software: str | None = None, texto: str = "") -> list[dict[str, Any]]:
+    scan()                 # lo nuevo en la carpeta de workflows se registra solo
     words = [w for w in (texto or "").lower().split() if w]
     out = []
     for nombre, item in sorted(_load()["workflows"].items()):
@@ -494,22 +512,42 @@ def sync_brain(nombre: str) -> str | None:
 
 
 def sync_all_brain() -> dict[str, Any]:
-    """Pone el cerebro al dia con el registro: registra los flujos y marca `missing` los que perdieron su archivo."""
+    """Pone el cerebro al dia con el registro: registra los flujos y quita del cerebro los que perdieron su archivo
+    (vuelven al reaparecer el archivo)."""
     present = []
     for nombre, item in _load()["workflows"].items():
         if Path(item["path"]).is_file():
             references.register(brain_reference(nombre, item))
             present.append(nombre)
-    references.reconcile(BRAIN_SERVER, present)
-    return {"workflows": len(present)}
+    _new, removed = references.reconcile(BRAIN_SERVER, present)
+    return {"workflows": len(present), "removed": len(removed)}
 
 
 def record_run(nombre: str, job: dict[str, Any]) -> str | None:
-    """Guarda la ultima corrida en el registro y en el nodo del flujo. No crea nodos: el linaje de cada corrida ya
-    queda en el registro del workflow y en la carpeta de su job."""
-    set_last_run(nombre, {"job_id": job.get("job_id"), "estado": job.get("state"), "error": job.get("error"),
+    """Guarda la ultima corrida en el registro y en el nodo del flujo, y la anota en el linaje (Regla 3.1): parametros,
+    duracion y estado. Si fallo, su error va al cerebro conectado al workflow, como el de una tool."""
+    state = job.get("state")
+    set_last_run(nombre, {"job_id": job.get("job_id"), "estado": state, "error": job.get("error"),
                           "paso_fallido": job.get("paso_fallido"), "project": job.get("project")})
-    return sync_brain(nombre)
+    node = sync_brain(nombre)
+    with contextlib.suppress(Exception):   # el linaje es bitacora: nunca rompe el cierre de la corrida
+        _record_lineage(nombre, job)
+    return node
+
+
+def _record_lineage(nombre: str, job: dict[str, Any]) -> None:
+    state = str(job.get("state") or "")
+    error = job.get("error")
+    if job.get("paso_fallido"):
+        error = f"paso {job['paso_fallido']}: {error or 'sin detalle'}"
+    if state in ("done", "error"):
+        references.record_run(BRAIN_SERVER, nombre, ok=state == "done", params=job.get("params"), error=error,
+                              duration_s=job.get("duration_s"), kind="workflow")
+        return
+    from atlasgeo_ai.brain import lineage  # cancelado/detenido: solo bitacora, no es un error que aprender
+
+    lineage.record(nombre, state or "desconocido", server=BRAIN_SERVER, params=job.get("params") or {},
+                   duration_s=job.get("duration_s"))
 
 
 def remove(nombre: str) -> dict[str, Any]:

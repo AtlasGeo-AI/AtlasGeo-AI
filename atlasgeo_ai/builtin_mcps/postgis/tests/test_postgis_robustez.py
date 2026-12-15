@@ -1,43 +1,15 @@
-# ==============================================================================
-# SCRIPT_ID: postgis_robustez_tests
-# DESCRIPTION: Auditoria de seguridad del MCP PostGIS sin base real: SQL hostil
-#   en lectura/escritura (nunca debe llegar a pg_execute), identificadores
-#   inyectados, contrasenas fuera de logs/errores y pool ante fallos de red.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ningun SQL hostil se ejecuta; nada sensible en logs"}
-# DEPENDENCIES: [pytest, asyncpg]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad del MCP PostGIS sin base real: SQL hostil en lectura/escritura (nunca debe llegar a
+pg_execute), identificadores inyectados, contrasenas fuera de logs/errores y pool ante fallos de red."""
 
 from __future__ import annotations
 
 import asyncio
-import importlib
 import logging
-import sys
-from pathlib import Path
 
 import pytest
 
-PG_DIR = Path(__file__).resolve().parents[1]
-
-
-def _load_isolated(pkg_dir: Path, modname: str):
-    saved = {k: v for k, v in sys.modules.items() if k == "src" or k.startswith("src.")}
-    for k in saved:
-        del sys.modules[k]
-    sys.path.insert(0, str(pkg_dir))
-    try:
-        return importlib.import_module(modname)
-    finally:
-        sys.path.remove(str(pkg_dir))
-        for k in [k for k in sys.modules if k == "src" or k.startswith("src.")]:
-            del sys.modules[k]
-        sys.modules.update(saved)
-
-
 try:
-    pg = _load_isolated(PG_DIR, "src.postgis.server")
+    from atlasgeo_ai.builtin_mcps.postgis import server as pg
 except ImportError as exc:  # pragma: no cover
     pytest.skip(f"asyncpg/mcp no disponibles: {exc}", allow_module_level=True)
 

@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_editor_tests
-# DESCRIPTION: Editor visual de workflows: lista de herramientas de procesamiento coherente con HERRAMIENTAS.md,
-#   catalogo del gateway (esquemas, campos que devuelven, sin las prohibidas), llave `layout` de la receta, leer y
-#   guardar una receta desde el editor (nueva en la carpeta de workflows, existente en su mismo archivo) y la API de
-#   la WebUI (/api/wfe/*) con el gateway apagado.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/tool_outputs.py, gateway/workflow_catalog.py, workflows.read/write_recipe, rutas"}
-# DEPENDENCIES: [pytest, fastapi.testclient]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Editor visual de workflows: lista de herramientas de procesamiento coherente con HERRAMIENTAS.md, catalogo del
+gateway (esquemas, campos que devuelven, sin las prohibidas), llave `layout` de la receta, leer y guardar una
+receta desde el editor (nueva en la carpeta de workflows, existente en su mismo archivo) y la API de la WebUI
+(/api/wfe/*) con el gateway apagado."""
 
 from __future__ import annotations
 
@@ -19,7 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, recipes, workflow_folder, workflows
+from atlasgeo_ai.tools import recipes, workflow_folder, workflows
+from atlasgeo_ai.core import config_store
 from atlasgeo_ai.tools.tool_outputs import PROCESSING_TOOLS
 
 REPO = Path(__file__).resolve().parents[3]
@@ -133,3 +127,24 @@ def test_api_de_la_webui(perfil, monkeypatch):
         assert piece in html, piece
     assert "wf-mode" not in html and 'class="card"' not in html and "<aside" not in html   # vista limpia
     assert 'data-wfe-open="Pendiente"' in html                                       # boton Editar de la receta
+
+
+def test_copia_guardada_del_catalogo_sin_servidores_retirados(perfil, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from atlasgeo_ai.tools import gateway_activity
+    from atlasgeo_ai.views.webui import server
+    from atlasgeo_ai.views.webui.routes import workflow_editor
+
+    async def sin_gateway():
+        return None
+
+    monkeypatch.setattr(workflow_editor, "_daemon_catalog", sin_gateway)
+    monkeypatch.setattr(gateway_activity, "_catalog_cache", None)
+    cache = workflow_editor._cache_path()
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"servers": [{"server": "lidar", "tools": [{"name": "las_info"}]},
+                                             {"server": "servidor_retirado", "tools": [{"name": "x"}, {"name": "y"}]}],
+                                 "total": 3}), encoding="utf-8")
+    r = TestClient(server.app).get("/api/wfe/catalog").json()
+    assert [s["server"] for s in r["servers"]] == ["lidar"] and r["total"] == 1

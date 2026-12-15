@@ -1,19 +1,12 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_mcp_server
-# DESCRIPTION: Servidor MCP de sensores remotos sobre catálogos STAC públicos
-#   (Earth Search, Planetary Computer o cualquier URL STAC): búsqueda, descarga
-#   recortada o de la escena completa con metadatos, máscaras de nubes, recorte
-#   y mosaico. Los índices y el análisis los hace el GIS del usuario. Si faltan las
-#   librerías el servidor arranca igual y cada tool devuelve un error accionable.
-# INPUTS: {"bbox": "list[float] [minx,miny,maxx,maxy] WGS84", "bands": "dict[str, str] ruta o URL COG"}
-# OUTPUTS: {"list[dict]/dict": "items STAC, rutas de los GeoTIFF generados y sus estadísticas"}
-# DEPENDENCIES: [pystac-client>=0.8.0, rasterio>=1.3.0, numpy>=1.26.0]
-# EPSG_TARGET: dynamic (WGS84 para el bbox de búsqueda; el CRS de las bandas para el resto)
-# ==============================================================================
 """Servidor MCP de sensores remotos: solo FastMCP y las tools que ve el LLM.
 
 La lógica vive en `catalog.py` (red: STAC, firma de URLs, escenas completas) y `raster.py` (procesamiento local).
 Cada tool delega en una función `_xxx_impl` síncrona, que se prueba sin levantar el servidor.
+
+Servidor MCP de sensores remotos sobre catálogos STAC públicos (Earth Search, Planetary Computer o cualquier
+URL STAC): búsqueda, descarga recortada o de la escena completa con metadatos, máscaras de nubes, recorte y
+mosaico. Los índices y el análisis los hace el GIS del usuario. Si faltan las librerías el servidor arranca
+igual y cada tool devuelve un error accionable.
 """
 
 from __future__ import annotations

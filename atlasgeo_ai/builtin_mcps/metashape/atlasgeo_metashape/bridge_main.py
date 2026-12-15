@@ -8,6 +8,7 @@ Menu "AtlasGeo-AI": Conectar / Desconectar / Estado y el submenu Tools (una entr
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 from pathlib import Path
@@ -91,8 +92,9 @@ class Bridge:
         except OSError:
             return
         if cancel.exists():
-            cancel.unlink()
-            run_path.unlink()
+            with contextlib.suppress(OSError):   # un antivirus puede bloquearlos un instante: no corta el tick
+                cancel.unlink()
+                run_path.unlink()
             return
         self.busy = True
         try:

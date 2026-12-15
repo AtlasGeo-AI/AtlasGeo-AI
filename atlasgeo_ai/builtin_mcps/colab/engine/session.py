@@ -1,16 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: colab_session
-# DESCRIPTION: Sesion de Colab compartida por el usuario (WebUI, CLI) y el LLM (MCP): UNA maquina y UN kernel por
-#   usuario, con su estado en ~/.atlasgeo/gateway/colab/session.json (archivo privado, bloqueo entre procesos). Conecta o
-#   reutiliza la maquina, prepara cada kernel nuevo (bootstrap + Earth Engine), renueva el token del proxy, ejecuta
-#   codigo dejando cada ejecucion en ~/.atlasgeo/gateway/colab/executions/<id>/ (la WebUI la ve en vivo, sea de quien sea),
-#   interrumpe, reinicia y apaga la maquina por inactividad o a pedido.
-# INPUTS: {"code": "Python", "accelerator": "CPU | T4 | V5E1 ...", "source": "user | llm | workflow"}
-# OUTPUTS: {"dict": "estado de la sesion o registro de una ejecucion"}
-# DEPENDENCIES: [google-colab-cli, filelock]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Sesion compartida de Colab: maquina, kernel y ejecuciones."""
+"""Sesion compartida de Colab: maquina, kernel y ejecuciones.
+
+Sesion de Colab compartida por el usuario (WebUI, CLI) y el LLM (MCP): UNA maquina y UN kernel por usuario,
+con su estado en ~/.atlasgeo/gateway/colab/session.json (archivo privado, bloqueo entre procesos). Conecta o
+reutiliza la maquina, prepara cada kernel nuevo (bootstrap + Earth Engine), renueva el token del proxy,
+ejecuta codigo dejando cada ejecucion en ~/.atlasgeo/gateway/colab/executions/<id>/ (la WebUI la ve en vivo,
+sea de quien sea), interrumpe, reinicia y apaga la maquina por inactividad o a pedido.
+"""
 
 from __future__ import annotations
 
@@ -312,6 +307,12 @@ class ColabSession:
         self._ensure_kernel()
         state = self._read()
         return Contents(state["url"], state["token"])
+
+    def download_to_workspace(self, remote: str, roots: dict[str, Path], workspace: str) -> dict[str, Any]:
+        """Baja un archivo de la maquina a <workspace>/outputs/colab/ (sin sobrescribir). `roots` son los workspaces
+        que puede usar quien llama (el gateway, la WebUI o la CLI)."""
+        root = settings.workspace_root(roots, workspace)
+        return self.contents().download(remote, settings.download_dest(root, remote))
 
     # ------------------------------------------------------------------ ejecucion
     def run(self, code: str, *, source: str = "user", idle_timeout: float | None = None,

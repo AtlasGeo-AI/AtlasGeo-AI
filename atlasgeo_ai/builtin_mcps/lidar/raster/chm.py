@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_raster_chm
-# DESCRIPTION: Modelo de altura del dosel (CHM = DSM - MDT) desde la nube o desde rasters ya generados.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Modelo de altura del dosel (CHM = DSM - MDT) desde la nube o desde rasters ya generados."""
 
 from __future__ import annotations
@@ -15,17 +7,17 @@ from typing import Any
 
 import numpy as np
 
-from atlasgeo_ai.builtin_mcps.lidar.core.deps import NODATA, _RASTERIO_AVAILABLE, _RASTERIO_ERROR, _missing_deps, from_origin, log, rasterio
+from atlasgeo_ai.builtin_mcps.lidar.core.deps import NODATA, RASTERIO_AVAILABLE, RASTERIO_ERROR, _missing_deps, from_origin, log, rasterio
 from atlasgeo_ai.builtin_mcps.lidar.core.io import _SAME_FILE_ERROR, _atomic_out, _ensure_parent, _grid_cells_error, _header_cells, _pos, _ram_error, _read_las, _same_file
 from atlasgeo_ai.builtin_mcps.lidar.core.spatial import _fill_nodata_nearest
 
 
-def _chm_from_rasters_impl(dsm_path: str, mdt_path: str, output_path: str, max_height: float = 120.0,
+def chm_from_rasters_impl(dsm_path: str, mdt_path: str, output_path: str, max_height: float = 120.0,
                            vegetation_threshold: float = 2.0) -> dict[str, Any]:
     """CHM = DSM - MDT a partir de los GeoTIFF que ya generó el flujo por zonas (misma rejilla global y resolución):
     no relee la nube. Usa la intersección de ambas extensiones; si las rejillas no coinciden, devuelve error."""
-    if not _RASTERIO_AVAILABLE:
-        return {"error": "No se puede generar el CHM (GeoTIFF). " + _RASTERIO_ERROR}
+    if not RASTERIO_AVAILABLE:
+        return {"error": "No se puede generar el CHM (GeoTIFF). " + RASTERIO_ERROR}
     try:
         from rasterio.windows import Window
 
@@ -65,7 +57,7 @@ def _chm_from_rasters_impl(dsm_path: str, mdt_path: str, output_path: str, max_h
         return {"error": f"Falló el CHM desde MDT/DSM: {exc}"}
 
 
-def _canopy_height_impl(
+def canopy_height_impl(
     input_path: str,
     output_path: str,
     resolution: float = 1.0,
@@ -76,8 +68,8 @@ def _canopy_height_impl(
     missing = _missing_deps()
     if missing:
         return {"error": "No se puede generar el CHM. " + " ".join(missing)}
-    if not _RASTERIO_AVAILABLE:
-        return {"error": "No se puede generar el CHM (GeoTIFF). " + _RASTERIO_ERROR}
+    if not RASTERIO_AVAILABLE:
+        return {"error": "No se puede generar el CHM (GeoTIFF). " + RASTERIO_ERROR}
     if not os.path.isfile(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
     if not _pos(resolution):

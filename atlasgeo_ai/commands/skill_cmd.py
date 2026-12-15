@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: commands_skill_cmd
-# DESCRIPTION: Comandos CLI de skills (FASE 3). Subcomandos de `atlasgeo skill`:
-#   list                     -> muestra skills de fábrica y personalizadas.
-#   remove <nombre>          -> quita la skill del perfil y del cerebro.
-#   validate / sync-brain    -> skills de fábrica (desarrollador).
-#   Una skill del usuario se agrega como documento: `atlasgeo ingest <archivo.md> --destino skill`.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [rich, tools.resources, paths]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Comandos CLI de skills (FASE 3). Subcomandos de `atlasgeo skill`: list -> muestra skills de fábrica y
+personalizadas. remove <nombre> -> quita la skill del perfil y del cerebro. validate / sync-brain -> skills de
+fábrica (desarrollador). Una skill del usuario se agrega como documento: `atlasgeo ingest <archivo.md>
+--destino skill`."""
 
 from __future__ import annotations
 
@@ -17,34 +9,8 @@ from pathlib import Path
 
 from atlasgeo_ai.paths import builtin_skills_dir
 from atlasgeo_ai.tools import resources
-from atlasgeo_ai.tools.config_store import AtlasConfig
-
-try:  # rich es opcional (fallback a texto plano)
-    from rich.console import Console
-    from rich.table import Table
-    from rich.text import Text
-
-    _HAS_RICH = True
-except Exception:  # noqa: BLE001
-    _HAS_RICH = False
-
-
-def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
-    if _HAS_RICH:
-        table = Table(title=Text(title), title_justify="left")
-        for col in columns:
-            table.add_column(col)
-        for row in rows:
-            # Text(...) evita que Rich interprete "[...]" de rutas/alias como markup
-            # (un "[/x]" suelto lanza MarkupError y tumbaba el comando).
-            table.add_row(*(Text(str(cell)) for cell in row))
-        Console().print(table)
-    else:
-        print(title)
-        print("  " + " | ".join(columns))
-        for row in rows:
-            print("  " + " | ".join(row))
-    print()
+from atlasgeo_ai.core.config_store import AtlasConfig
+from atlasgeo_ai.core.ux import data_table as _table
 
 
 def _builtin_skills() -> list[str]:
@@ -108,6 +74,10 @@ def cmd_sync_brain(args) -> None:
     from atlasgeo_ai.tools import skill_kb
 
     rep = skill_kb.sync_to_brain(builtin_skills_dir())
+    if rep.get("read_only"):
+        print("El cerebro BASE es de solo lectura en una instalacion del paquete y ya trae las skills de fabrica: "
+              "nada que sincronizar (sync-brain es para el desarrollador, desde un checkout del codigo).")
+        return
     for name in rep["synced"]:
         print(f"  + {name}")
     for s in rep["skipped"]:

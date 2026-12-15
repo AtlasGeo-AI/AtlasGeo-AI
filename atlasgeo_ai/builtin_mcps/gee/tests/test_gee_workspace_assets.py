@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gee_workspace_assets_tests
-# DESCRIPTION: Salida del GeoTIFF en el workspace, seleccion de una sola escena, serie de tiempo con una fila
-#   por fecha y listado de assets del usuario (con un `ee` simulado, sin red).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "el resultado cae en <workspace>/outputs/gee y no hay fechas duplicadas"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Salida del GeoTIFF en el workspace, seleccion de una sola escena, serie de tiempo con una fila por fecha y
+listado de assets del usuario (con un `ee` simulado, sin red)."""
 
 from __future__ import annotations
 
@@ -20,16 +13,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, op_search, regions  # noqa: E402
-from atlasgeo_ai.tools import gee_assets  # noqa: E402
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, op_search, regions
+from atlasgeo_ai.tools import gee_assets
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
 
 def test_workspace_target_usa_el_de_la_sesion_y_nunca_uno_global(tmp_path, monkeypatch):
     root = tmp_path / "Prueba2"
     (root / "aoi").mkdir(parents=True)
     aoi = root / "aoi" / "a.geojson"
     aoi.write_text("{}")
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     monkeypatch.setattr(AtlasConfig, "list_workspaces", lambda self: {"Prueba2": {"path": str(root)}})
     assert regions._workspace_target(str(aoi)) == ("Prueba2", root)             # sin sesion: el que contiene el AOI
@@ -42,10 +35,10 @@ class _Data:
     def __init__(self, tree):
         self.tree = tree
 
-    def getAssetRoots(self):  # noqa: N802
+    def getAssetRoots(self):
         return []
 
-    def listAssets(self, params):  # noqa: N802
+    def listAssets(self, params):
         if params["parent"] == "boom":
             raise RuntimeError("sin permiso")
         return {"assets": self.tree.get(params["parent"], [])}
@@ -82,7 +75,7 @@ class _Res:
     def __init__(self, v):
         self.v = v
 
-    def getInfo(self):  # noqa: N802 - API de ee
+    def getInfo(self):  # API de ee
         return self.v
 
 
@@ -99,7 +92,7 @@ class _SearchCol:
     def limit(self, _n):
         return self
 
-    def toList(self, _n):  # noqa: N802
+    def toList(self, _n):
         return self
 
     def map(self, _f):

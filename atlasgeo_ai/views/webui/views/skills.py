@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_skills
-# DESCRIPTION: Vista Skills de la WebUI: lista las skills del usuario y las
-#   quita (del perfil y del cerebro). Se agregan desde Documentos. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.helpers, registry]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Vista Skills de la WebUI: lista las skills del usuario y las quita (del perfil y del cerebro). Se agregan
+desde Documentos. Sin LLM."""
 
 from __future__ import annotations
 

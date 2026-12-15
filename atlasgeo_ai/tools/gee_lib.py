@@ -1,16 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_lib
-# DESCRIPTION: Tools JavaScript de AtlasGeo-AI para Earth Engine, en el repositorio de tools del Code Editor, agrupadas
-#   en carpetas de primer nivel (preproceso/nubes: mascara por sensor; escenas/buscar: escenas por nubes de la escena
-#   o sobre el area; mosaicos/cobertura: mosaico de una fecha que completa el area, o mediana). Las de AtlasGeo viven
-#   versionadas en builtin_mcps/gee/lib y se suben al repositorio de tools; las que el usuario agregue ahi tambien se
-#   usan. Los scripts las importan con require y corren igual en AtlasGeo y en el Code Editor. Aqui se resuelven los
-#   require de un script (las tools de AtlasGeo desde su version vigente, todo lo demas desde el repositorio).
-# INPUTS: {"code": "str script JS", "repo": "str users/<usuario>/<repo de tools>"}
-# OUTPUTS: {"dict": "{ruta de require: codigo del modulo}, tools disponibles y como importarlas"}
-# DEPENDENCIES: [tools.gee_scripts_repo]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tools JavaScript de AtlasGeo-AI para Earth Engine, en el repositorio de tools del Code Editor, agrupadas en
+carpetas de primer nivel (preproceso/nubes: mascara por sensor; escenas/buscar: escenas por nubes de la escena
+o sobre el area; mosaicos/cobertura: mosaico de una fecha que completa el area, o mediana). Las de AtlasGeo
+viven versionadas en builtin_mcps/gee/lib y se suben al repositorio de tools; las que el usuario agregue ahi
+tambien se usan. Los scripts las importan con require y corren igual en AtlasGeo y en el Code Editor. Aqui se
+resuelven los require de un script (las tools de AtlasGeo desde su version vigente, todo lo demas desde el
+repositorio)."""
 
 from __future__ import annotations
 
@@ -19,14 +13,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.tools import gee_scripts_repo
+from atlasgeo_ai.tools import gee_brain, gee_scripts_repo
+from atlasgeo_ai.tools.gee_refs import USER_HINT, required
 
 LIB_SOURCE = Path(__file__).resolve().parents[1] / "builtin_mcps" / "gee" / "lib"
 MAX_MODULES = 20                            # require encadenados que se resuelven en una corrida
 SENSORS_MODULE = "preproceso/nubes"
-_COMMENT_BLOCK = re.compile(r"/\*.*?\*/", re.DOTALL)
 _SENSOR = re.compile(r"^exports\.(\w+) = sensor\(", re.MULTILINE)
-_REQUIRE = re.compile(r"""\brequire\(\s*['"]([^'"]+)['"]\s*\)""")
 
 
 def modules() -> dict[str, str]:
@@ -43,13 +36,6 @@ def sensors() -> list[str]:
 def require_paths(repo: str, tools: list[str] | None = None) -> dict[str, str]:
     """{<grupo>/<tool>: ruta para require} de las tools (las de AtlasGeo o la lista `tools` del repositorio)."""
     return {key: f"{repo}:{key}" for key in (tools if tools is not None else modules())}
-
-
-def required(code: str) -> list[str]:
-    """Rutas que importa el codigo con require (sin contar los ejemplos en comentarios)."""
-    code = _COMMENT_BLOCK.sub("", code or "")
-    lines = [line for line in code.splitlines() if not line.lstrip().startswith("//")]
-    return list(dict.fromkeys(_REQUIRE.findall("\n".join(lines))))
 
 
 def _atlas_tool(path: str) -> str | None:
@@ -92,8 +78,6 @@ def resolve(code: str, read_remote: Callable[[str, str], str | None]) -> tuple[d
 def sync(ee: Any, repo: str = "", delete: tuple[str, ...] = ()) -> dict[str, Any]:
     """Sube (o actualiza) las tools de AtlasGeo al repositorio de tools en un commit; no toca nada si estan al dia.
     `delete`: rutas viejas a quitar en el mismo commit."""
-    from atlasgeo_ai.tools import gee_brain
-
     repo = repo or gee_scripts_repo.tools_repo()
     out = gee_scripts_repo.push_files(ee, modules(), repo, "AtlasGeo-AI: tools", delete)
     if not out.get("error"):
@@ -110,7 +94,7 @@ def summary(repo: str, repo_tools: list[str] | None = None) -> dict[str, Any]:
     """Lo que el LLM necesita para importar las tools (gee_status). `repo_tools`: lo que hay en el repositorio de tools
     (incluidas las que agrego el usuario); sin el, solo las de AtlasGeo."""
     if not repo:
-        return {"require": {}, "nota": gee_scripts_repo.USER_HINT}
+        return {"require": {}, "nota": USER_HINT}
     tools = sorted(set(modules()) | set(repo_tools or []))
     return {
         "repo": repo,

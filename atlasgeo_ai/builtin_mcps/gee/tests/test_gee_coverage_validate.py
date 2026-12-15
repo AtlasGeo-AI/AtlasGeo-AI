@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gee_coverage_validate_tests
-# DESCRIPTION: Cobertura del AOI con tiles de la misma fecha, nubes sobre el AOI, CRS/8 bits de salida, validacion
-#   del GeoTIFF y descarga de exportaciones desde Drive (con `ee` y Drive simulados, sin red).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "se completa la cobertura, el exterior del AOI es nodata y la descarga de Drive funciona"}
-# DEPENDENCIES: [pytest, shapely, rasterio, numpy]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Cobertura del AOI con tiles de la misma fecha, nubes sobre el AOI, CRS/8 bits de salida, validacion del
+GeoTIFF y descarga de exportaciones desde Drive (con `ee` y Drive simulados, sin red)."""
 
 from __future__ import annotations
 
@@ -20,10 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_exports, op_search, op_validate, regions, settings, transfer  # noqa: E402
-from atlasgeo_ai.tools import gee_exports  # noqa: E402
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
-import os  # noqa: E402
+import os
+
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_exports, op_search, op_validate, regions, settings, transfer
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
+from atlasgeo_ai.tools import gee_exports
 
 T0 = 1_787_000_000_000  # una hora UTC cualquiera (ms)
 
@@ -43,7 +37,7 @@ def test_resolve_crs(monkeypatch):
 
 
 def test_resolve_crs_del_workspace(monkeypatch):
-    from atlasgeo_ai.tools import config_store
+    from atlasgeo_ai.core import config_store
 
     cfg = MagicMock()
     cfg.list_workspaces.return_value = {"w": {"epsg": 32717}}
@@ -85,7 +79,7 @@ def _tif(path, data, nodata=-9999.0, epsg=4326):
 
 @pytest.fixture()
 def en_workspace(monkeypatch):
-    from atlasgeo_ai.gateway import pathguard
+    from atlasgeo_ai.workspaces import pathguard
 
     monkeypatch.setattr(pathguard, "within_workspace", lambda *a, **k: True)
 
@@ -119,7 +113,7 @@ def test_validate_sin_nodata_ni_epsg(tmp_path, en_workspace):
 
 
 def test_validate_rechaza_fuera_de_workspace(tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import pathguard
+    from atlasgeo_ai.workspaces import pathguard
 
     monkeypatch.setattr(pathguard, "within_workspace", lambda *a, **k: False)
     assert "workspace" in op_validate._validate_impl(_tif(tmp_path / "e.tif", np.ones((2, 2))))["error"]
@@ -189,6 +183,22 @@ def test_descarga_la_exportacion_de_drive(drive, monkeypatch):
     out = Path(res["files"][0]["output_path"])
     assert out == drive / "outputs" / "gee" / "sentinel2_ndwi_2026-08-29_T18LXM.tif" and out.read_bytes().startswith(b"II*")
     assert "'FOLDER' in parents" in svc.f.queries[-1]
+
+
+def test_descarga_con_el_destino_abierto_avisa_de_la_copia(drive, monkeypatch):
+    """Si el .tif esta abierto en otro programa se guarda como <nombre>_2.tif y el resultado lo dice."""
+    svc = _Svc([{"id": "FOLDER"}], [{"id": "f1", "name": "sentinel2_ndwi_2026-08-29_T18LXM.tif", "size": "10"}])
+
+    def en_uso(svc_, fid, dest):
+        alt = dest.with_name(dest.stem + "_2" + dest.suffix)
+        alt.write_bytes(b"II*\x00")
+        return alt
+
+    monkeypatch.setattr(transfer, "_drive_download", en_uso)
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (_ee_with_task(), None))
+    monkeypatch.setattr(transfer, "_drive_service", lambda ee: svc)
+    file = op_exports._download_export_impl(task_id="T1")["files"][0]
+    assert file["output_path"].endswith("_T18LXM_2.tif") and "abierto en otro programa" in file["note"]
 
 
 def test_exportacion_no_terminada(drive, monkeypatch):

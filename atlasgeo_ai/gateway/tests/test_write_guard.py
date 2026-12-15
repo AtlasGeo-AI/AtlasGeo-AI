@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: write_guard_tests
-# DESCRIPTION: Borrar o sobrescribir por QGIS (native:postgisexecutesql, run_processing con salida existente,
-#   export_layers_to_gpkg overwrite) exige confirmacion del usuario; leer, insertar y crear pasan.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "rechazo con instrucciones; la clave de confirmacion no llega al backend"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Borrar o sobrescribir por QGIS (native:postgisexecutesql, run_processing con salida existente,
+export_layers_to_gpkg overwrite) exige confirmacion del usuario; leer, insertar y crear pasan."""
 
 from __future__ import annotations
 
@@ -190,8 +183,8 @@ def test_find_tool_por_programa_avisa_si_existe_en_otro(monkeypatch):
 
     hit = {"ref": "compacidad", "server": "arcgispro", "kind": "tool", "que_hace": "x", "ejecutar": "y",
            "entradas": [], "salidas": []}
-    monkeypatch.setattr(local_tools.references, "candidates", lambda q, server=None: {"reutilizar": None, "parecidas": []})
-    monkeypatch.setattr(local_tools.references, "lookup", lambda q, server=None: hit)
+    monkeypatch.setattr(local_tools.brain.references, "candidates", lambda q, server=None: {"reutilizar": None, "parecidas": []})
+    monkeypatch.setattr(local_tools.brain.references, "lookup", lambda q, server=None: hit)
     out = json.loads(asyncio.run(local_tools._handle_find_tool({"query": "indice de compacidad", "programa": "qgis"}))
                      ["content"][0]["text"])
     assert out["en_otro_programa"]["server"] == "arcgispro" and "qgis" in out["en_otro_programa"]["accion"]

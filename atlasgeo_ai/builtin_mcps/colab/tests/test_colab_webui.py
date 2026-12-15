@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: colab_webui_tests
-# DESCRIPTION: Tests offline de la pestaña Colab: rutas de la WebUI (estado, ejecutar en segundo plano, historial,
-#   figuras servidas aisladas, rutas fuera de la carpeta rechazadas, bajar solo a un workspace) y registro de la vista
-#   y de la tarjeta de Configuracion.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento de las rutas con dobles de Google y del kernel"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline de la pestaña Colab: rutas de la WebUI (estado, ejecutar en segundo plano, historial, figuras
+servidas aisladas, rutas fuera de la carpeta rechazadas, bajar solo a un workspace) y registro de la vista y
+de la tarjeta de Configuracion."""
 
 from __future__ import annotations
 

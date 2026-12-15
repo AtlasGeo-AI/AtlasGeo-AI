@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_databases
-# DESCRIPTION: Vista "Bases de datos": (1) archivos espaciales locales (SQLite/SpatiaLite/GeoPackage/Geodatabase) con UN solo boton de carga y
-#   filtro por tipo,
-#   (2) conexion a un servidor PostgreSQL/PostGIS —remoto (Supabase, Google Cloud SQL, AWS...), de la red o
-#   instalado en esta maquina— con campos etiquetados y SIN valores por defecto escritos, y (3) lista de
-#   conexiones guardadas a ancho completo con Editar/Quitar siempre visibles. La contrasena nunca vuelve al
-#   navegador. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.registry, views.webui.helpers]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Vista "Bases de datos": (1) archivos espaciales locales (SQLite/SpatiaLite/GeoPackage/Geodatabase) con UN solo
+boton de carga y filtro por tipo, (2) conexion a un servidor PostgreSQL/PostGIS —remoto (Supabase, Google
+Cloud SQL, AWS...), de la red o instalado en esta maquina— con campos etiquetados y SIN valores por defecto
+escritos, y (3) lista de conexiones guardadas a ancho completo con Editar/Quitar siempre visibles. La
+contrasena nunca vuelve al navegador. Sin LLM."""
 
 from __future__ import annotations
 

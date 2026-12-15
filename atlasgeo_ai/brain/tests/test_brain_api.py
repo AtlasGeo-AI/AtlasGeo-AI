@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_api_tests
-# DESCRIPTION: Tests de la API y la vista del Cerebro 3D (B4): grafo compacto,
-#   cambios incrementales (tiempo real), detalle de nodo con conexiones, busqueda,
-#   y la regla de que en produccion NUNCA se dibuja la capa BASE. Cerebro en tmp.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de views/webui/brain_api.py y la vista brain"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de la API y la vista del Cerebro 3D (B4): grafo compacto, cambios incrementales (tiempo real), detalle
+de nodo con conexiones, busqueda, y la regla de que en produccion NUNCA se dibuja la capa BASE. Cerebro en
+tmp."""
 
 from __future__ import annotations
 
@@ -18,9 +11,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from atlasgeo_ai.brain import Brain, GraphStore  # noqa: E402
+from atlasgeo_ai.brain import Brain, GraphStore
 
 
 def _script(brain, name: str, server: str, body: str = "") -> None:

@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_common
-# DESCRIPTION: Helpers compartidos de la vista CLI de AtlasGeo AI: impresion
-#   JSON/plano (_print), deteccion de terminal interactiva (_interactive) y
-#   creacion rapida de argparse.Namespace (_ns). Sin dependencias.
-# INPUTS: {"obj": "any", "kwargs": "dict"}
-# OUTPUTS: {"stdout": "salida formateada", "argparse.Namespace": "objeto ns"}
-# DEPENDENCIES: [argparse, json, sys]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Helpers compartidos de la vista CLI de AtlasGeo AI: impresion JSON/plano (_print), deteccion de terminal
+interactiva (_interactive) y creacion rapida de argparse.Namespace (_ns). Sin dependencias."""
 
 from __future__ import annotations
 

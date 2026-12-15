@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_plugin_tests
-# DESCRIPTION: Plugin de QGIS (con QGIS/Qt simulado): token, handshake, confirm en delete_file y serializacion.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Plugin de QGIS (con QGIS/Qt simulado): token, handshake, confirm en delete_file y serializacion."""
 
 from __future__ import annotations
 
@@ -24,6 +17,15 @@ def test_plugin_genera_token_solo_usuario_y_lo_reutiliza(perfil, monkeypatch):
     assert _json.loads(qgis_port_path().read_text(encoding="utf-8"))["port"] == 9911
     plugin.atlas_paths.remove_port_file()
     assert not qgis_port_path().exists()
+
+
+def test_cerrar_una_qgis_no_borra_el_puerto_de_otra(perfil, monkeypatch):
+    """Con dos QGIS abiertas, el archivo de puerto es de la ultima que arranco: la otra no lo borra al cerrarse."""
+    plugin = _plugin(monkeypatch)
+    qgis_port_path().parent.mkdir(parents=True, exist_ok=True)
+    qgis_port_path().write_text(_json.dumps({"port": 9912, "pid": -1}), encoding="utf-8")
+    plugin.atlas_paths.remove_port_file()
+    assert _json.loads(qgis_port_path().read_text(encoding="utf-8"))["port"] == 9912
 
 
 def test_plugin_cierra_la_conexion_sin_token_valido(perfil, monkeypatch):

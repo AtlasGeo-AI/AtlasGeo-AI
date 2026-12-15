@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_raster_tiles
-# DESCRIPTION: Generación de MDT/DSM por teselas con RAM acotada.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Generación de MDT/DSM por teselas con RAM acotada."""
 
 from __future__ import annotations
@@ -29,7 +21,7 @@ from atlasgeo_ai.builtin_mcps.lidar.raster.postprocess import _point_counts, _po
 MAX_TILES = 50_000
 
 
-def _generate_dem_tiled_impl(
+def generate_dem_tiled_impl(
     input_path: str,
     output_path: str,
     resolution: float = 1.0,

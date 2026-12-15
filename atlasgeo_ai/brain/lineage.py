@@ -1,13 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: brain_lineage
-# DESCRIPTION: Linaje de cada ejecucion (REGLA 3.1): que se ejecuto, con que fuentes y parametros, cuanto tardo y como
-#   termino. Es bitacora, no conocimiento: va a un registro JSONL en ~/.atlasgeo/logs/ y no al grafo (una tool usada
-#   cien veces no llena el cerebro de nodos). Lo que se aprende de una ejecucion (error, leccion) si va al cerebro.
-# INPUTS: {"name": "str tarea o referencia", "status": "str ok|error|en_progreso", "...": "fuentes, parametros, error"}
-# OUTPUTS: {"jsonl": "logs/lineage.jsonl (rota a lineage.1.jsonl al pasar MAX_BYTES)"}
-# DEPENDENCIES: [atlasgeo_ai.paths, tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Linaje de cada ejecucion (REGLA 3.1): que se ejecuto, con que fuentes y parametros, cuanto tardo y como
+termino. Es bitacora, no conocimiento: va a un registro JSONL en ~/.atlasgeo/logs/ y no al grafo (una tool
+usada cien veces no llena el cerebro de nodos). Lo que se aprende de una ejecucion (error, leccion) si va al
+cerebro."""
 
 from __future__ import annotations
 
@@ -18,8 +12,9 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import logs_dir
-from atlasgeo_ai.tools.config_store import file_lock
+from atlasgeo_ai.core.fsutil import file_lock
+from atlasgeo_ai.core.logs import redact
+from atlasgeo_ai.paths import lineage_path
 
 LINEAGE_FILE = "lineage.jsonl"
 ROTATED_FILE = "lineage.1.jsonl"
@@ -28,7 +23,7 @@ SCRIPT_CHARS = 4000                  # la consulta o script exacto, acotado
 
 
 def path() -> Path:
-    return logs_dir() / LINEAGE_FILE
+    return lineage_path()
 
 
 def record(name: str, status: str, *, server: str = "", summary: str = "", sources: Iterable[str] = (),
@@ -39,6 +34,7 @@ def record(name: str, status: str, *, server: str = "", summary: str = "", sourc
              "summary": summary, "sources": list(sources), "params": params or {},
              "duration_s": round(duration_s, 2) if duration_s is not None else None,
              "error": error, "script": (script or "")[:SCRIPT_CHARS] or None}
+    entry = redact(entry)   # el linaje guarda parametros y SQL: sin contraseñas ni tokens
     line = json.dumps({k: v for k, v in entry.items() if v not in (None, "", [], {})}, ensure_ascii=False,
                       default=str)
     with contextlib.suppress(OSError):

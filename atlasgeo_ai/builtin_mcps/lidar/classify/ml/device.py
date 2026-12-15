@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_ml_device
-# DESCRIPTION: Dispositivo del ML: detección de GPU NVIDIA/XGBoost y RAM disponible.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Dispositivo del ML: detección de GPU NVIDIA/XGBoost y RAM disponible."""
 
 from __future__ import annotations

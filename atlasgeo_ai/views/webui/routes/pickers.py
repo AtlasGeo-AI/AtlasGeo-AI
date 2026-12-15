@@ -1,15 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_pickers
-# DESCRIPTION: Navegador de carpetas y selectores nativos de carpeta/archivo (extraido de views/webui/server.py; mismo comportamiento).
-# INPUTS: {"request": "HTTP"}
-# OUTPUTS: {"response": "JSON/archivo"}
-# DEPENDENCIES: [fastapi]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Navegador de carpetas y selectores nativos de carpeta/archivo (extraido de views/webui/server.py; mismo
+comportamiento)."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import shutil
 import subprocess
@@ -20,7 +15,10 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from atlasgeo_ai.paths import user_folders
 from atlasgeo_ai.views.webui.routes.common import clean_path, remember_picked
+
+log = logging.getLogger(__name__)
 
 
 router = APIRouter()
@@ -51,19 +49,14 @@ async def api_dirs(path: str = "") -> JSONResponse:
     Imágenes y las unidades, para guardar en SU computador — nunca ~/.atlasgeo.
     Navegar a una carpeta devuelve sus subdirectorios y su padre.
     """
-    import string  # noqa: PLC0415
+    import string
 
     raw = (path or "").strip().strip('"')
 
     if not raw:
         # Vista "Este equipo": carpetas personales + unidades.
         home = Path.home()
-        quick: list[dict[str, str]] = []
-        for name in ("Documents", "Documentos", "Downloads", "Descargas",
-                     "Desktop", "Escritorio", "Pictures", "Imágenes", "Music", "Videos"):
-            p = home / name
-            if p.is_dir() and p.resolve() not in {Path(x["path"]) for x in quick}:
-                quick.append({"name": name, "path": str(p.resolve()).replace("\\", "/")})
+        quick = [{"name": p.name, "path": str(p).replace("\\", "/")} for p in user_folders()]
         if os.name == "nt":
             for ch in string.ascii_uppercase:
                 drive = Path(f"{ch}:\\")
@@ -132,24 +125,23 @@ _LOCATE_SKIP = {"windows", "program files", "program files (x86)", "programdata"
 def _locate_roots() -> list[tuple[Path, int]]:
     """(raiz, profundidad) donde buscar, de lo mas probable a lo menos: carpetas de los workspaces y de la Biblioteca
     (y sus padres), las carpetas personales y las unidades."""
-    import string  # noqa: PLC0415
+    import string
 
     roots: list[tuple[Path, int]] = []
     known: list[str] = []
     try:
         from atlasgeo_ai.tools import biblioteca
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         known += [str(v.get("path") or "") for v in AtlasConfig().list_workspaces().values()]
         known += [str(c.get("path") or "") for c in biblioteca.listing()]
-    except Exception:  # noqa: BLE001 - sin registros: se busca en las carpetas personales
-        pass
+    except Exception:
+        log.debug("sin registros: se busca en las carpetas personales", exc_info=True)
     for raw in filter(None, known):
         p = Path(raw)
         roots += [(p.parent, 3), (p, 4)]
     home = Path.home()
-    roots += [(home / n, 6) for n in ("Desktop", "Escritorio", "Documents", "Documentos", "Downloads", "Descargas",
-                                      "Pictures", "Imágenes", "Videos", "OneDrive")]
+    roots += [(folder, 6) for folder in user_folders()]
     roots.append((home, 4))
     if os.name == "nt":
         roots += [(Path(f"{ch}:\\"), 5 if ch != "C" else 4) for ch in string.ascii_uppercase
@@ -161,8 +153,8 @@ def locate_dir(name: str, children: list[str], budget_s: float = _LOCATE_BUDGET_
     """Carpetas llamadas `name` que contienen todos los `children` (muestra de su contenido). El navegador nunca da
     la ruta de una carpeta soltada: se encuentra por nombre y se confirma por contenido. Recorre las raices de la mas
     probable a la menos y para en la primera que tenga coincidencias (o al agotar el tiempo)."""
-    import time  # noqa: PLC0415
-    from collections import deque  # noqa: PLC0415
+    import time
+    from collections import deque
 
     target = name.strip().lower()
     sample = [c for c in children if c][:20]

@@ -15,7 +15,7 @@ from unittest.mock import MagicMock as _MagicMock
 
 import pytest
 
-import qgis_testkit as base  # noqa: E402  (pytest agrega tests/ a sys.path)
+import qgis_testkit as base  # pytest agrega tests/ a sys.path
 from qgis_testkit import _plugin, _server_with_socket
 
 Q = base.Q
@@ -45,6 +45,26 @@ def test_salida_temporal_pasa_al_proyecto_y_devuelve_su_id(monkeypatch):
     assert out["OUTPUT"] == "tmp_1" and out["RUTA"] == "C:/a.gpkg"
     assert "NOTA_temporal" in out
     layer.setName.assert_called_once_with("buffer_OUTPUT")
+    layer.setCustomProperty.assert_called_once_with(plugin.commands.processing.ATLASGEO_TEMP_PROPERTY, True)
+
+
+def test_remove_temporary_layers_solo_quita_las_capas_de_atlasgeo(monkeypatch):
+    """Una capa de memoria que el usuario creo a mano no es un resultado de AtlasGeo: se queda en el proyecto."""
+    plugin = _plugin(monkeypatch)
+    layers = plugin.commands.layers
+    mark = plugin.commands.processing.ATLASGEO_TEMP_PROPERTY
+
+    def capa(ident, de_atlasgeo):
+        lyr = _MagicMock()
+        lyr.id.return_value, lyr.name.return_value = ident, ident
+        lyr.customProperty.side_effect = lambda key, default=None: de_atlasgeo if key == mark else default
+        return lyr
+
+    project = layers.QgsProject.instance.return_value
+    project.mapLayers.return_value = {"a": capa("buffer_OUTPUT", True), "b": capa("borrador_usuario", False)}
+    out = layers.LayerCommands().remove_temporary_layers()
+    assert out["layers"] == ["buffer_OUTPUT"]
+    project.removeMapLayer.assert_called_once_with("buffer_OUTPUT")
 
 
 def test_salida_sin_capas_temporales_no_cambia(monkeypatch):

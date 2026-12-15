@@ -1,15 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_lidar_files
-# DESCRIPTION: Inventario de nubes de puntos LiDAR (.las/.laz) de los workspaces
-#   registrados (F7), leido de sus catalogos (.atlasgeo/catalog.json) sin volver a
-#   escanear el disco. Alimenta el panel LiDAR de la WebUI y la CLI. Tolera
-#   catalogos antiguos (anteriores a la categoria `nubes_puntos`, donde estos
-#   archivos caian en `otros`).
-# INPUTS: {"workspace": "str opcional"}
-# OUTPUTS: {"list[dict]": "workspace, nombre, ruta absoluta, tamano"}
-# DEPENDENCIES: [tools.config_store, gateway.workspace]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Inventario de nubes de puntos LiDAR (.las/.laz) de los workspaces registrados (F7), leido de sus catalogos
+(.atlasgeo/catalog.json) sin volver a escanear el disco. Alimenta el panel LiDAR de la WebUI y la CLI. Tolera
+catalogos antiguos (anteriores a la categoria `nubes_puntos`, donde estos archivos caian en `otros`)."""
 
 from __future__ import annotations
 
@@ -20,8 +11,8 @@ LIDAR_EXTS = (".las", ".laz")
 
 
 def list_lidar_files(workspace: str | None = None) -> list[dict[str, Any]]:
-    from atlasgeo_ai.gateway.workspace import get_catalog
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
+    from atlasgeo_ai.workspaces.workspace import get_catalog
 
     names = [workspace] if workspace else sorted(AtlasConfig().list_workspaces())
     out: list[dict[str, Any]] = []
@@ -53,8 +44,8 @@ def scan_lidar_files(workspace: str | None = None, max_dirs: int = 4000) -> list
     las nubes que crea un job de la WebUI, el gateway o el propio usuario. Salta carpetas excluidas."""
     import os
 
-    from atlasgeo_ai.gateway.workspace import EXCLUDED_DIRS
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
+    from atlasgeo_ai.workspaces.workspace import EXCLUDED_DIRS
 
     entries = AtlasConfig().list_workspaces()
     names = [workspace] if workspace else sorted(entries)

@@ -1,15 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: colab_notebook
-# DESCRIPTION: Cuadernos .ipynb de Colab: guardar las celdas del cuaderno (texto y ejecuciones con sus salidas
-#   originales, como las ve Colab) en la carpeta de Drive de AtlasGeo, como hace Colab web (el mismo nombre se
-#   actualiza como nueva version), con el enlace para abrirlo en Colab; abrir un cuaderno de esa carpeta con su texto,
-#   su codigo y sus salidas; y leer las celdas de un .ipynb del equipo para el editor.
-# INPUTS: {"cells": "ids de ejecucion o {'markdown': texto}, en orden", "name": "nombre del cuaderno", "path": "ruta .ipynb"}
-# OUTPUTS: {"dict": "cuaderno guardado en Drive con su enlace, o celdas de codigo"}
-# DEPENDENCIES: [nbformat]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Cuadernos .ipynb a partir del historial de ejecuciones."""
+"""Cuadernos .ipynb a partir del historial de ejecuciones.
+
+Cuadernos .ipynb de Colab: guardar las celdas del cuaderno (texto y ejecuciones con sus salidas originales,
+como las ve Colab) en la carpeta de Drive de AtlasGeo, como hace Colab web (el mismo nombre se actualiza como
+nueva version), con el enlace para abrirlo en Colab; abrir un cuaderno de esa carpeta con su texto, su codigo
+y sus salidas; y leer las celdas de un .ipynb del equipo para el editor.
+"""
 
 from __future__ import annotations
 

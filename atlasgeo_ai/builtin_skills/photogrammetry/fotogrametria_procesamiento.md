@@ -25,8 +25,8 @@ Necesitas: **carpeta de fotos** (cuántas, formato, con coordenadas EXIF o sin e
 Si hay **menos de unas decenas de fotos** o poco traslape, **avisa** de que la reconstrucción puede fallar (criterio práctico).
 
 ## Flujo recomendado
-1. **Elegir motor**: motor abierto en servidor si hay un nodo accesible; motor comercial si hay licencia y está configurado.
-2. **Comprobar el motor** y la licencia/servidor; si no está disponible, informar el error exacto.
+1. **Elegir motor**: el que tenga licencia y esté configurado.
+2. **Comprobar el motor** y su licencia; si no está disponible, informar el error exacto.
 3. **Revisar las fotos**: número, formato, metadatos de posición; descartar borrosas.
 4. **Lanzar el procesamiento** con parámetros acordes al producto (calidad media por defecto; alta para entrega final) y registrar el identificador del trabajo.
 5. **Seguir el estado** sin sondeos agresivos; esperar los estados `running`, `done`, `error`, `cancelled`, `stalled`.
@@ -66,8 +66,7 @@ Si hay **menos de unas decenas de fotos** o poco traslape, **avisa** de que la r
 Motor y parámetros, número de fotos reconstruidas, tiempo, productos con CRS y resolución, calidad medida con puntos de chequeo, problemas y rutas de salida.
 
 ## Herramientas
-AtlasGeo: motor abierto — `start_reconstruction(images_dir, options)`, `get_task_status`, `get_task_output`, `download_outputs`, `cancel_task`, `remove_task`, `list_tasks`.
-Motor comercial — empieza por `metashape_check` (versión, licencia y si la ventana del usuario está conectada) y `metashape_project_info` (qué ya existe en el proyecto: no repitas etapas hechas).
+AtlasGeo: empieza por `metashape_check` (versión, licencia y si la ventana del usuario está conectada) y `metashape_project_info` (qué ya existe en el proyecto: no repitas etapas hechas).
 - Todo de una vez: `process_photos(photos_dir, output_dir, name, quality, products, crs_epsg, multispectral)`.
 - Paso a paso (reanudar, cambiar parámetros de una sola etapa): `metashape_run_stage(stage, project, ...)` con `add_photos`, `align`, `optimize`, `depth_maps`, `point_cloud`, `mesh`, `texture`, `dem`, `orthomosaic`, `classify_ground`, `export`.
 - Control: `metashape_import_markers` (deja puntos de chequeo con `check_points`), `metashape_detect_markers`, y mide con `metashape_quality` (RMSE de control y de chequeo, error de reproyección).

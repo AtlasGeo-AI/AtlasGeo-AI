@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: atlasgeo_gateway_main
-# DESCRIPTION: Punto de entrada del gateway. Lanza y monitoriza los subprocesos
-#   MCP (qgis, spatialite, obsidian, ...), conecta el cliente stdio unificado a
-#   cada uno (list_tools), construye el enrutador central y expone el servidor
-#   MCP del gateway (FastMCP) por stdio para que los LLM clients se conecten a
-#   UN solo MCP.
-# INPUTS: {"cli": "sin argumentos (usa .env / registro por defecto)"}
-# OUTPUTS: {"stdio": "Servidor MCP del gateway"}
-# DEPENDENCIES: [mcp, anyio]
-# ==============================================================================
+"""Punto de entrada del gateway. Lanza y monitoriza los subprocesos MCP (qgis, spatialite, postgis, ...), conecta
+el cliente stdio unificado a cada uno (list_tools), construye el enrutador central y expone el servidor MCP
+del gateway (FastMCP) por stdio para que los LLM clients se conecten a UN solo MCP."""
 
 from __future__ import annotations
 
@@ -19,24 +11,23 @@ import os
 import signal
 from typing import Any
 
-
+from atlasgeo_ai.brain.knowledge_service import KnowledgeService
 from atlasgeo_ai.core import event_loop
 from atlasgeo_ai.core.activity_store import ActivityStore
 from atlasgeo_ai.core.event_bus import EventBus
 from atlasgeo_ai.core.job_orchestrator import JobOrchestrator
+from atlasgeo_ai.core.logs import setup_process_logging
+from atlasgeo_ai.executor.sandbox import Sandbox
+from atlasgeo_ai.gateway import daemon
 from atlasgeo_ai.gateway.client import BackendClient
 from atlasgeo_ai.gateway.config import ServerSpec, get_server_registry
-from atlasgeo_ai.gateway import daemon
 from atlasgeo_ai.gateway.local_tools import build_local_tools
 from atlasgeo_ai.gateway.process import ManagedProcess
 from atlasgeo_ai.gateway.router import LOCAL, Router
-from atlasgeo_ai.executor.sandbox import Sandbox
 from atlasgeo_ai.gateway.server import GatewayFastMCP
-from atlasgeo_ai.brain.vault_adapter import BrainVault
-from atlasgeo_ai.core.logs import setup_process_logging
 
 SERVER_ID = "gateway"
-logger = logging.getLogger("atlasgeo.supervisor")
+logger = logging.getLogger(__name__)
 
 ENV_BACKEND_START_TIMEOUT = "ATLASGEO_BACKEND_START_TIMEOUT_S"
 DEFAULT_BACKEND_START_TIMEOUT_S = 180.0
@@ -79,8 +70,8 @@ class Gateway:
         self.event_bus = EventBus(logger=logger, store=ActivityStore())
         self.router = Router(logger, event_bus=self.event_bus)
         self.sandbox = Sandbox(logger=logger)
-        self.vault = BrainVault(logger=logger)
-        self.orchestrator = JobOrchestrator(self.event_bus, vault=self.vault, logger=logger)
+        self.knowledge = KnowledgeService(logger=logger)
+        self.orchestrator = JobOrchestrator(self.event_bus, knowledge=self.knowledge, logger=logger)
         self.managed: dict[str, ManagedProcess] = {}
         self.clients: dict[str, BackendClient] = {}
         self._super_tasks: dict[str, asyncio.Task] = {}
@@ -91,11 +82,11 @@ class Gateway:
     # ---------------------------------------------------------- Arranque
 
     def _register_local_tools(self) -> None:
-        self.vault.ensure_structure()
+        self.knowledge.ensure_structure()
         self._ensure_self_describing_config()
         self._local_tools = list(
             build_local_tools(
-                self.router, self.sandbox, self.vault, self.logger,
+                self.router, self.sandbox, self.knowledge, self.logger,
                 reload=self.reload, orchestrator=self.orchestrator,
             )
         )
@@ -177,10 +168,8 @@ class Gateway:
             self.logger.warning("[gateway] no se pudo sincronizar el cerebro: %s", exc)
 
     def _ensure_self_describing_config(self) -> None:
-        """Persiste en atlasgeo_config.json la ruta física de la bóveda y de los
-        cerebros (idempotente). Así cualquier cliente que lea el archivo (p. ej.
-        un LLM inspeccionando la config) sabe DÓNDE está la bóveda en disco y
-        dónde se guarda el conocimiento, no solo la URL de red de Obsidian."""
+        """Persiste en atlasgeo_config.json la ruta de los cerebros (idempotente): quien lea el archivo sabe
+        dónde se guarda el conocimiento."""
         from atlasgeo_ai.tools.knowledge import config_brains
 
         with contextlib.suppress(Exception):
@@ -217,13 +206,11 @@ class Gateway:
     async def _reload_locked(self, restart: list[str] | tuple[str, ...] | None = None) -> dict[str, Any]:
         from dotenv import dotenv_values, load_dotenv
 
-        from atlasgeo_ai.gateway.config import get_server_registry, repo_root
+        from atlasgeo_ai.gateway.config import get_server_registry
+        from atlasgeo_ai.paths import env_files
 
-        from atlasgeo_ai.paths import env_file
-
-        env_files = [repo_root() / ".env", env_file()]
-        before = {k: os.environ.get(k) for f in env_files for k in dotenv_values(f)}
-        for f in env_files:
+        before = {k: os.environ.get(k) for f in env_files() for k in dotenv_values(f)}
+        for f in env_files():                    # en recarga, lo editado en el .env manda sobre lo ya cargado
             load_dotenv(f, override=True)
         env_changed = any(os.environ.get(k) != v for k, v in before.items())
 
@@ -347,6 +334,8 @@ class Gateway:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        with contextlib.suppress(Exception):
+            await self.router.aclose()
 
         async def _quiet(coro: Any) -> None:
             with contextlib.suppress(Exception):
@@ -355,7 +344,7 @@ class Gateway:
         await asyncio.gather(*(_quiet(c.disconnect()) for c in list(self.clients.values())))
         await asyncio.gather(*(_quiet(m.stop()) for m in list(self.managed.values())))
         with contextlib.suppress(Exception):
-            from atlasgeo_ai.gateway import postgis as _postgis
+            from atlasgeo_ai.databases import postgis as _postgis
 
             await _postgis.close_all_pools()
         self._super_tasks.clear()

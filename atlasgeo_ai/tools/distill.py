@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_distill
-# DESCRIPTION: Destilado de documentos: de TODO el contenido de un documento (ya en
-#   Markdown) conserva solo lo relevante (tablas con cifras, requisitos normativos,
-#   definiciones, parametros y umbrales, procedimientos, formulas) y lo vuelca al
-#   cerebro de APRENDIZAJE. Heuristico y determinista, SIN LLM (cero tokens). El
-#   experto `atlasgeo-documentalista` puede refinar el resultado con su criterio.
-# INPUTS: {"markdown": "str", "focus": "str opcional (temas de interes)", "max_chars": "int"}
-# OUTPUTS: {"distilled": "str", "kept": "int", "total": "int", "ratio": "float", "nodes": "list[str]"}
-# DEPENDENCIES: [stdlib, atlasgeo_ai.brain, atlasgeo_ai.tools.ingest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Destilado de documentos: de TODO el contenido de un documento (ya en Markdown) conserva solo lo relevante
+(tablas con cifras, requisitos normativos, definiciones, parametros y umbrales, procedimientos, formulas) y lo
+vuelca al cerebro de APRENDIZAJE. Heuristico y determinista, SIN LLM (cero tokens). El experto
+`atlasgeo-documentalista` puede refinar el resultado con su criterio."""
 
 from __future__ import annotations
 

@@ -1,11 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_connections
-# DESCRIPTION: Parseo de cadenas/archivos de conexion PostGIS (/api/parse-conn) (extraido de views/webui/server.py; mismo comportamiento).
-# INPUTS: {"request": "HTTP"}
-# OUTPUTS: {"response": "JSON/archivo"}
-# DEPENDENCIES: [fastapi]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Parseo de cadenas/archivos de conexion PostGIS (/api/parse-conn) (extraido de views/webui/server.py; mismo
+comportamiento)."""
 
 from __future__ import annotations
 
@@ -14,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 from atlasgeo_ai.views.webui.routes.common import _abs, clean_path, consume_picked, stash_secret, within_workspace
 
 router = APIRouter()
@@ -77,8 +72,8 @@ def _parse_pgpass(text: str) -> dict[str, str]:
             continue
         host, port, dbname, user, password = parts[0], parts[1], parts[2], parts[3], ":".join(parts[4:])
         return {
-            "host": _or_def(host.replace("\\:", ":").strip(), "localhost"),
-            "port": _or_def(port.strip(), "5432"),
+            "host": _or_def(host.replace("\\:", ":").strip(), PG_DEFAULT_HOST),
+            "port": _or_def(port.strip(), str(PG_DEFAULT_PORT)),
             "dbname": _or_def(dbname.strip(), "postgres"),
             "user": _or_def(user.strip(), "postgres"),
             "password": password.strip(),
@@ -100,8 +95,8 @@ def _parse_ini_conn(text: str) -> dict[str, str]:
         if not any(k in d for k in ("host", "server", "dbname", "database", "db", "user", "username")):
             continue
         return {
-            "host": _or_def(d.get("host", d.get("server", "")), "localhost"),
-            "port": _or_def(d.get("port", ""), "5432"),
+            "host": _or_def(d.get("host", d.get("server", "")), PG_DEFAULT_HOST),
+            "port": _or_def(d.get("port", ""), str(PG_DEFAULT_PORT)),
             "dbname": _or_def(d.get("dbname", d.get("database", d.get("db", ""))), "postgres"),
             "user": _or_def(d.get("user", d.get("username", "")), "postgres"),
             "password": d.get("password", d.get("pass", "")),
@@ -120,8 +115,8 @@ def _parse_kv_conn(text: str) -> dict[str, str]:
     if not any(k in d for k in ("host", "server", "dbname", "database", "db", "user", "username")):
         return {}
     return {
-        "host": _or_def(d.get("host", d.get("server", "")), "localhost"),
-        "port": _or_def(d.get("port", ""), "5432"),
+        "host": _or_def(d.get("host", d.get("server", "")), PG_DEFAULT_HOST),
+        "port": _or_def(d.get("port", ""), str(PG_DEFAULT_PORT)),
         "dbname": _or_def(d.get("dbname", d.get("database", d.get("db", ""))), "postgres"),
         "user": _or_def(d.get("user", d.get("username", "")), "postgres"),
         "password": d.get("password", d.get("pass", "")),

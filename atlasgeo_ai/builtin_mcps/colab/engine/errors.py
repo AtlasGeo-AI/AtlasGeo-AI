@@ -1,13 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: colab_errors
-# DESCRIPTION: Error de Colab con un mensaje accionable (y el codigo HTTP cuando viene de Google) y lectura comun de
-#   las respuestas de las APIs de Google: su JSON y la traduccion de sus errores a lo que el usuario tiene que hacer.
-# INPUTS: {"resp": "respuesta HTTP de una API de Google", "project": "proyecto de cuota"}
-# OUTPUTS: {"ColabError": "mensaje para el usuario y el LLM"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Errores de Colab con un mensaje accionable para el usuario (y el LLM)."""
+"""Errores de Colab con un mensaje accionable para el usuario (y el LLM).
+
+Error de Colab con un mensaje accionable (y el codigo HTTP cuando viene de Google) y lectura comun de las
+respuestas de las APIs de Google: su JSON y la traduccion de sus errores a lo que el usuario tiene que hacer.
+"""
 
 from __future__ import annotations
 

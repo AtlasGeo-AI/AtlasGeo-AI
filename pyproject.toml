@@ -68,7 +68,7 @@ remote_sensing = ["pystac-client>=0.8.0", "rasterio>=1.3.0", "numpy>=1.26.0"]
 
 [dependency-groups]
 # Herramientas de prueba: `uv sync` las instala por defecto (CI usa `uv run pytest`).
-dev = ["pytest>=8.0", "httpx>=0.27", "laspy[lazrs]>=2.7.0"]   # laspy: los tests de LiDAR la necesitan
+dev = ["pytest>=8.0", "pytest-timeout>=2.3", "httpx>=0.27", "laspy[lazrs]>=2.7.0"]   # laspy: los tests de LiDAR la necesitan
 
 [project.scripts]
 atlasgeo = "atlasgeo_ai.views.cli:app"
@@ -93,15 +93,20 @@ target-version = "py312"
 extend-exclude = ["graphify-out", "atlasgeo_ai/views/webui/static/js/vendor"]
 
 [tool.ruff.lint]
-# Errores reales (sintaxis, nombres indefinidos, imports/variables sin uso). Estilo: sin imponer.
-select = ["E9", "F"]
+# Errores reales (sintaxis, nombres indefinidos, imports/variables sin uso), `except Exception` justificado con
+# `# noqa: BLE001`, imports al inicio y ningun `noqa` sobrante. Estilo: sin imponer.
+select = ["E9", "F", "BLE", "E402", "RUF100"]
 
 [tool.ruff.lint.per-file-ignores]
 # Fragmentos que el servidor ejecuta en QGIS anteponiendo `P = {...}` (parametros inyectados).
-"atlasgeo_ai/builtin_mcps/qgis/src/mcp_qgis/snippets/*.py" = ["F821"]
+"atlasgeo_ai/builtin_mcps/qgis/mcp_qgis/snippets/*.py" = ["F821"]
 # Recetas de fabrica de GEE: gee_run_code les inyecta `ee`, `gee`, `AOI` y `PARAMS`.
 "atlasgeo_ai/builtin_mcps/gee/recipes/*.py" = ["F821"]
 "atlasgeo_ai/builtin_mcps/arcgispro/arcgis_mcp/templates/run_tool_live.py" = ["F821"]
+# El aviso de `mcp` se filtra antes de importar FastAPI y las vistas.
+"atlasgeo_ai/views/webui/server.py" = ["E402"]
 
 [tool.pytest.ini_options]
 filterwarnings = ["ignore::PendingDeprecationWarning", "ignore::DeprecationWarning"]
+# Un test colgado (socket, subproceso, lock) falla a los 300 s en vez de dejar la suite parada.
+timeout = 300

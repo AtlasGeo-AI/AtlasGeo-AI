@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_rows_serializable_tests
-# DESCRIPTION: Regresion: `postgis_conn_query` devolvia los NOMBRES de las columnas en lugar de los valores porque
-#   PostGIS entrega filas como diccionarios y el serializador las recorria como secuencias (iterar un dict da sus
-#   claves). Verifica dict y tupla, orden por `columns`, tipos no JSON y el handler completo.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "valores, no claves"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Regresion: `postgis_conn_query` devolvia los NOMBRES de las columnas en lugar de los valores porque PostGIS
+entrega filas como diccionarios y el serializador las recorria como secuencias (iterar un dict da sus claves).
+Verifica dict y tupla, orden por `columns`, tipos no JSON y el handler completo."""
 
 from __future__ import annotations
 
@@ -22,7 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import local_tools  # noqa: E402
+from atlasgeo_ai.gateway import local_tools
 
 
 def test_filas_dict_de_postgis_devuelven_valores_y_no_claves():
@@ -52,7 +45,7 @@ def test_handler_postgis_conn_query_extremo_a_extremo(monkeypatch):
     async def fake_query(conn, sql, params=(), limit=20):
         return {"columns": ["total", "srid"], "rows": [{"total": 42, "srid": 32718}], "truncated": False}
 
-    monkeypatch.setattr(local_tools.postgis, "query", fake_query)
+    monkeypatch.setattr(local_tools.databases.postgis, "query", fake_query)
     r = asyncio.run(local_tools._handle_postgis_query({"conn": "supabase", "sql": "SELECT 1"}))
     assert r["isError"] is False
     payload = json.loads(r["content"][0]["text"])

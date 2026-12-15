@@ -1,59 +1,17 @@
-# ==============================================================================
-# SCRIPT_ID: commands_workspace_cmd
-# DESCRIPTION: Comandos CLI de workspaces (FASE 5). Subcomandos de
-#   `atlasgeo workspace`:
-#   create <nombre> [--path <ruta>]  -> crea un directorio de trabajo físico en
-#                                        la ruta indicada (default:
-#                                        ~/.atlasgeo/workspace/<nombre>).
-#   add <ruta_local> [--alias <nombre>] -> mapea un directorio existente del
-#                                        sistema del usuario como workspace.
-#   rescan [alias]                   -> re-escanea el workspace activo (o el
-#                                        indicado) para catalogar capas GIS y
-#                                        documentos.
-#   list                             -> muestra workspaces creados y mapeados
-#                                        con su estado (ruta, origen, existencia).
-#   remove <alias> [--delete]        -> des-registra el workspace. NUNCA borra
-#                                        datos de un directorio mapeado externo;
-#                                        --delete solo elimina la carpeta si fue
-#                                        creada por AtlasGeo.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [rich, tools.resources, tools.config_store, gateway.workspace]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Comandos CLI de workspaces (FASE 5). Subcomandos de `atlasgeo workspace`: create <nombre> [--path <ruta>] ->
+crea un directorio de trabajo físico en la ruta indicada (default: ~/.atlasgeo/workspace/<nombre>). add
+<ruta_local> [--alias <nombre>] -> mapea un directorio existente del sistema del usuario como workspace.
+rescan [alias] -> re-escanea el workspace activo (o el indicado) para catalogar capas GIS y documentos. list
+-> muestra workspaces creados y mapeados con su estado (ruta, origen, existencia). remove <alias> [--delete]
+-> des-registra el workspace. NUNCA borra datos de un directorio mapeado externo; --delete solo elimina la
+carpeta si fue creada por AtlasGeo."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from atlasgeo_ai.tools.config_store import AtlasConfig
-
-try:  # rich es opcional (fallback a texto plano)
-    from rich.console import Console
-    from rich.table import Table
-    from rich.text import Text
-
-    _HAS_RICH = True
-except Exception:  # noqa: BLE001
-    _HAS_RICH = False
-
-
-def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
-    if _HAS_RICH:
-        table = Table(title=Text(title), title_justify="left")
-        for col in columns:
-            table.add_column(col)
-        for row in rows:
-            # Text(...) evita que Rich interprete "[...]" de rutas/alias como markup
-            # (un "[/x]" suelto lanza MarkupError y tumbaba el comando).
-            table.add_row(*(Text(str(cell)) for cell in row))
-        Console().print(table)
-    else:
-        print(title)
-        print("  " + " | ".join(columns))
-        for row in rows:
-            print("  " + " | ".join(row))
-    print()
+from atlasgeo_ai.core.config_store import AtlasConfig
+from atlasgeo_ai.core.ux import data_table as _table
 
 
 def _counts_str(counts: dict) -> str:
@@ -73,17 +31,15 @@ def _print_loaded(rep: dict) -> None:
 
 def workspace_create(args) -> None:
     """Crea un directorio de trabajo físico y lo registra como workspace."""
-    from atlasgeo_ai.paths import workspace_dir
     from atlasgeo_ai.tools import resources
 
-    path = getattr(args, "path", "") or str(workspace_dir() / args.nombre)
-    rep = resources.add_workspace(args.nombre, path, create=True, origen="creado",
+    rep = resources.add_workspace(args.nombre, getattr(args, "path", "") or "", create=True, origen="creado",
                                   utm_zone=getattr(args, "utm", "") or "", require_utm=True)
     if rep.get("estado") == "no_encontrado":
         print(f"Error: no se pudo crear la carpeta: {rep.get('ruta')}")
         print()
         return
-    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
+    if rep.get("estado") in ("sin_nombre", "utm_requerida", "ruta_no_valida"):
         print(f"Error: {rep.get('detalle')}")
         print()
         return
@@ -102,7 +58,7 @@ def workspace_add(args) -> None:
         print(f"Error: carpeta no encontrada: {rep.get('ruta')}")
         print()
         return
-    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
+    if rep.get("estado") in ("sin_nombre", "utm_requerida", "ruta_no_valida"):
         print(f"Error: {rep.get('detalle')}")
         print()
         return
@@ -112,8 +68,8 @@ def workspace_add(args) -> None:
 
 def workspace_rescan(args) -> None:
     """Re-escanea el workspace activo (o el indicado por alias)."""
-    from atlasgeo_ai.gateway.workspace import focus_workspace
     from atlasgeo_ai.tools import resources
+    from atlasgeo_ai.workspaces.workspace import focus_workspace
 
     name = getattr(args, "alias", None) or focus_workspace()
     if not name:
@@ -227,7 +183,7 @@ def workspace_put(args) -> None:
 
 def workspace_files(args) -> None:
     """Lista los archivos catalogados (opcionalmente de una categoría)."""
-    from atlasgeo_ai.gateway.workspace import CATEGORY_ORDER, get_catalog
+    from atlasgeo_ai.workspaces.workspace import CATEGORY_ORDER, get_catalog
 
     try:
         data = get_catalog(args.alias)

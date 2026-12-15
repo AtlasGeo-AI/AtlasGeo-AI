@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_tests_support
-# DESCRIPTION: Ayudas de los tests del MCP LiDAR. `patch_lidar` parchea un nombre (p. ej. _PDAL_EXE o un límite)
-#   en TODOS los módulos del paquete que lo usan: tras repartir el servidor en subpaquetes, cada módulo tiene su
-#   propia referencia, y parchear solo uno dejaría a los demás con el valor real.
-# INPUTS: {"monkeypatch": "fixture de pytest", "name": "str", "value": "Any"}
-# OUTPUTS: {"None": "parches deshechos por pytest al terminar el test"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Ayudas de los tests del MCP LiDAR. `patch_lidar` parchea un nombre (p. ej. _PDAL_EXE o un límite) en TODOS los
+módulos del paquete que lo usan: tras repartir el servidor en subpaquetes, cada módulo tiene su propia
+referencia, y parchear solo uno dejaría a los demás con el valor real."""
 
 from __future__ import annotations
 

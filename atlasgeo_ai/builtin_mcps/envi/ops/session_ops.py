@@ -8,6 +8,7 @@ from typing import Any
 from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
 from atlasgeo_ai.builtin_mcps.envi.idl import results
 from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager, procs
+from atlasgeo_ai.core.procs import running
 
 PROBE_TIMEOUT_S = 120.0
 
@@ -43,7 +44,7 @@ def check_impl() -> dict[str, Any]:
         "session_note": _MODE_NOTE[mode],
         "bridge": bridge.state(),
         **extension_info(exe),
-        "other_instances": procs.running(procs.ENVI_PROCS, exclude=manager.SESSION.own_pids()),
+        "other_instances": running(procs.ENVI_PROCS, exclude=manager.SESSION.own_pids()),
         "note": "ENVI admite una sesion por licencia. Cada pedido corre en el hilo de la ventana de ENVI: mientras "
                 "dura, la ventana no responde. Si falla al abrir, revisa la licencia en Harris License Administrator.",
     }

@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: commands_biblioteca_cmd
-# DESCRIPTION: Comandos CLI de la Biblioteca global (`atlasgeo biblioteca ...`: carpetas con alias y sistema de
-#   coordenadas), del registro de Workflows (`atlasgeo workflow ...`: recetas de Metashape, QGIS, ArcGIS Pro,
-#   ENVI y AtlasGeo) y de las propuestas que esperan confirmacion (`atlasgeo confirmacion ...`). Nada se copia ni se borra:
-#   quitar algo solo lo saca del registro.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "resultado de la accion"}
-# DEPENDENCIES: [atlasgeo_ai.tools.biblioteca, tools.workflows, tools.confirmaciones]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos CLI de la Biblioteca global (`atlasgeo biblioteca ...`: carpetas con alias y sistema de coordenadas),
+del registro de Workflows (`atlasgeo workflow ...`: recetas de Metashape, QGIS, ArcGIS Pro, ENVI y AtlasGeo) y
+de las propuestas que esperan confirmacion (`atlasgeo confirmacion ...`). Nada se copia ni se borra: quitar
+algo solo lo saca del registro."""
 
 from __future__ import annotations
 
@@ -18,7 +11,7 @@ from pathlib import Path
 
 
 def _show(res: dict) -> None:
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     if res.get("error"):
         raise SystemExit(ux.err(res["error"]))
@@ -38,7 +31,7 @@ def biblioteca_add(args) -> None:
 
 def biblioteca_list(_args) -> None:
     from atlasgeo_ai.tools import biblioteca
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     items = biblioteca.listing()
     if not items:
@@ -62,7 +55,7 @@ def workflow_add(args) -> None:
 
 def workflow_list(_args) -> None:
     from atlasgeo_ai.tools import workflows
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     items = workflows.listing()
     if not items:
@@ -225,7 +218,7 @@ def workflow_open(args) -> None:
 
 def workflow_template(args) -> None:
     from atlasgeo_ai.tools import recipes
-    from atlasgeo_ai.tools.config_store import atomic_write_text
+    from atlasgeo_ai.core.config_store import atomic_write_text
 
     path = Path(args.archivo).expanduser()
     if not path.name.endswith(recipes.SUFFIX):
@@ -245,7 +238,7 @@ def workflow_template(args) -> None:
 
 def workflow_job(args) -> None:
     from atlasgeo_ai.tools import recipe_runner
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     if not args.job_id:
         items = recipe_runner.listing()

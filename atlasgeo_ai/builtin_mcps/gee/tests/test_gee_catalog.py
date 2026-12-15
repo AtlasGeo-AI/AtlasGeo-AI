@@ -1,27 +1,19 @@
-# ==============================================================================
-# SCRIPT_ID: gee_catalog_tests
-# DESCRIPTION: Tests offline del catalogo de GEE: roles espectrales y mascara de nubes derivados de la
-#   ficha STAC (sin tablas por sensor), cache del indice, busqueda, gee_catalog, helpers `gee` de
-#   gee_run_code y fichas para el JavaScript.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "roles, mascara, propiedad de nubes, cache, busqueda, helpers"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline del catalogo de GEE: roles espectrales y mascara de nubes derivados de la ficha STAC (sin tablas
+por sensor), cache del indice, busqueda, gee_catalog, helpers `gee` de gee_run_code y fichas para el
+JavaScript."""
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, op_catalog  # noqa: E402
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
-from atlasgeo_ai.tools import gee_catalog, gee_runner  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, op_catalog
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
+from atlasgeo_ai.tools import gee_catalog, gee_runner
 
 
 def _card(cid):
@@ -46,7 +38,7 @@ def test_roles_por_nombre_corto_si_falta_la_longitud_de_onda():
 
 def test_mascara_de_nubes_igual_a_la_verificada():
     s2 = _card(sf.S2_ID)["cloud_mask"]
-    from atlasgeo_ai.tools.gee_recipes import SCL_MASK_CLASSES       # la misma que apply_cloud_mask en local
+    from atlasgeo_ai.tools.gee_inputs import SCL_MASK_CLASSES  # la misma que apply_cloud_mask en local
     assert s2["band"] == "SCL" and [c["value"] for c in s2["classes"]] == list(SCL_MASK_CLASSES)  # sin nieve
     l9 = _card(sf.L9_ID)["cloud_mask"]
     assert l9["band"] == "QA_PIXEL" and [p["first_bit"] for p in l9["parts"]] == [1, 2, 3, 4]  # bits 1-4
@@ -62,22 +54,6 @@ def test_metodo_de_mascara_por_coleccion():
     assert naip["optical"] and naip["cloud_methods"] == [] and "SIN" not in naip["cloud_mask_summary"]
     assert "Sin mascara" in naip["cloud_mask_summary"]
     assert "bit 3 Cloud" in _card(sf.L9_ID)["cloud_mask_summary"] and "Cloud Score+" in l1c["cloud_mask_summary"]
-
-
-def test_mask_clouds_elige_metodo_y_valida():
-    ee, img = MagicMock(), MagicMock()
-    dataset.mask_clouds(ee, img, _card(sf.S2_L1C_ID))                       # auto -> Cloud Score+
-    img.linkCollection.assert_called_once_with(ee.ImageCollection.return_value, ["cs_cdf"])
-    ee.ImageCollection.assert_called_with(gee_catalog.CLOUD_SCORE_PLUS["collection"])
-    img2 = MagicMock()
-    dataset.mask_clouds(ee, img2, _card(sf.S2_L1C_ID), "qa")
-    img2.linkCollection.assert_not_called()
-    with pytest.raises(ValueError, match="no esta disponible"):
-        dataset.mask_clouds(ee, img, _card(sf.L9_ID), "cloudscore")
-    with pytest.raises(ValueError, match="method"):
-        dataset.mask_clouds(ee, img, _card(sf.L9_ID), "magia")
-    plain = MagicMock()
-    assert dataset.mask_clouds(ee, plain, _card(sf.NAIP_ID)) is plain           # sin mascara: tal cual
 
 
 def test_propiedad_de_nubes_y_resolucion():
@@ -151,5 +127,27 @@ def test_mascara_por_bits_usa_desplazamiento_y_valor():
 
 
 def test_runner_js_importa_modulos_y_no_expone_gee():
-    assert "'PARAMS', 'require', body" in gee_runner._JS_RUNNER and "GEE_MODULES_JSON" in gee_runner._JS_RUNNER
+    assert "'PARAMS', 'require', body" in gee_runner._JS_RUNNER and "INPUT.modules" in gee_runner._JS_RUNNER
     assert "GEE_CARDS_JSON" not in gee_runner._JS_RUNNER
+    assert "process.env.GEE_" not in gee_runner._JS_RUNNER   # el codigo y el token llegan por stdin, no por entorno
+
+
+def test_run_js_manda_codigo_y_token_por_stdin(monkeypatch):
+    """Un script o un AOI grandes no caben en el entorno de Windows (~32 KB): la entrada va por stdin."""
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen.update(kw)
+
+        class P:
+            returncode, stdout, stderr = 0, '{"stdout": "ok"}', ""
+        return P()
+
+    monkeypatch.setattr(gee_runner, "node_ready", lambda: (True, ""))
+    monkeypatch.setattr(gee_runner.subprocess, "run", fake_run)
+    code = "print(1);" * 10000
+    out = gee_runner.run_js(code, access_token="tok", project="p", timeout=5, params={"a": 1})
+    assert out["stdout"] == "ok"
+    payload = json.loads(seen["input"])
+    assert payload["code"] == code and payload["access_token"] == "tok" and payload["params"] == {"a": 1}
+    assert not any(k.startswith("GEE_") for k in seen["env"])

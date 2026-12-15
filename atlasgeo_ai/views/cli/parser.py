@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_parser
-# DESCRIPTION: Construccion del parser argparse de la vista CLI de AtlasGeo AI.
-#   Centraliza todos los subcomandos, sus opciones y ayuda. Sin logica de
-#   dominio.
-# INPUTS: {}
-# OUTPUTS: {"argparse.ArgumentParser": "parser raiz de `atlasgeo`"}
-# DEPENDENCIES: [argparse]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Construccion del parser argparse de la vista CLI de AtlasGeo AI. Centraliza todos los subcomandos, sus
+opciones y ayuda. Sin logica de dominio."""
 
 from __future__ import annotations
 
@@ -15,6 +7,9 @@ import argparse
 
 from atlasgeo_ai import __version__
 from atlasgeo_ai.tools.clients import CLIENT_NAMES
+from atlasgeo_ai.tools.process_control import KILLABLE
+from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
+from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT
 
 _CLIENTS = list(CLIENT_NAMES)
 
@@ -135,7 +130,8 @@ def build_parser() -> argparse.ArgumentParser:
                          help="claude: .claude/agents del repo (project) o ~/.claude/agents (user)")
     ex_inst.add_argument("--only", default=None, help="ids separados por coma")
 
-    ge = sub.add_parser("gee", help="Google Earth Engine: status | login | project | verify | logout | install-js | tools | scripts | move | delete")
+    ge = sub.add_parser("gee", help="Google Earth Engine: status | login | project | verify | logout | install-js | tools | "
+                                    "scripts | move | delete | assets | aoi")
     ge_sub = ge.add_subparsers(dest="action", required=True)
     ge_sub.add_parser("status", help="Estado de la conexion y siguiente paso")
     ge_login = ge_sub.add_parser("login", help="Abre la pagina de Google para iniciar sesion (primera vez)")
@@ -166,6 +162,27 @@ def build_parser() -> argparse.ArgumentParser:
     ge_fol.add_argument("--write", action="store_true", help="Te lo compartieron con escritura (AtlasGeo puede guardar ahi)")
     ge_unf = ge_sub.add_parser("unfollow", help="Deja de seguir un repositorio y quita sus referencias del cerebro")
     ge_unf.add_argument("repo", help="users/<u>/<repo>")
+    ge_as = ge_sub.add_parser("assets", help="Tus assets de Earth Engine: list | upload | delete")
+    ge_as_sub = ge_as.add_subparsers(dest="assets_action", required=True)
+    ge_as_ls = ge_as_sub.add_parser("list", help="Lista tus assets (2 niveles de carpetas desde tus raices)")
+    ge_as_ls.add_argument("--parent", default="", help="Solo el contenido de esta carpeta (id del asset)")
+    ge_as_up = ge_as_sub.add_parser("upload", help="Sube un vector (.geojson/.shp/.gpkg/.kml/.csv) o un GeoTIFF como asset")
+    ge_as_up.add_argument("archivo", help="Archivo a subir (un .shp necesita sus .dbf/.shx/.prj al lado)")
+    ge_as_up.add_argument("--nombre", default="", help="Nombre del asset (por defecto el del archivo); nunca sobrescribe")
+    ge_as_up.add_argument("--bucket", default="", help="GeoTIFF: bucket de Cloud Storage para la ingestion")
+    ge_as_del = ge_as_sub.add_parser("delete", help="Borra un asset (imagen, tabla o coleccion; no carpetas)")
+    ge_as_del.add_argument("id", help="Id del asset (projects/<p>/assets/... o solo el nombre)")
+    ge_as_del.add_argument("--yes", action="store_true", help="No pedir confirmacion")
+    ge_aoi = ge_sub.add_parser("aoi", help="Area activa de un workspace (la region que usa el LLM): show | set | clear")
+    ge_aoi_sub = ge_aoi.add_subparsers(dest="aoi_action", required=True)
+    for action, text in (("show", "Muestra el area activa"), ("set", "Usa un archivo de poligonos del workspace como area"),
+                         ("clear", "Quita el area activa")):
+        p_aoi = ge_aoi_sub.add_parser(action, help=text)
+        if action == "set":
+            p_aoi.add_argument("archivo", help=".shp, .geojson, .gpkg, .kml, .kmz o .zip dentro del workspace")
+            p_aoi.add_argument("--filtro", default="", help="Texto de un atributo para quedarse con esos poligonos "
+                                                            "(p. ej. Chontabamba)")
+        p_aoi.add_argument("--workspace", required=True, help="Workspace registrado")
 
     cb = sub.add_parser("colab", help="Google Colab: Python en tu maquina gratuita de Colab (misma sesion que la WebUI y el LLM)")
     cb_sub = cb.add_subparsers(dest="action", required=True)
@@ -291,13 +308,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ex.add_argument("--intersects", default="", help="Ruta de una capa (AOI): solo las entidades que la intersectan")
     sp_ex.add_argument("--workspace", required=True, help="Workspace donde se guarda el GeoPackage (en outputs/)")
     sp_ex.add_argument("--nombre", default="", help="Nombre del GeoPackage (por defecto el de la tabla)")
+    sp_ex.add_argument("--reemplazar", action="store_true", help="Reemplaza el GeoPackage si ya existe")
 
     pg = sub.add_parser("postgis", help="Gestiona conexiones PostGIS: add/list/remove/enable/extensions/schemas/tables")
     pg_sub = pg.add_subparsers(dest="action", required=True)
     pg_add = pg_sub.add_parser("add", help="Almacena credenciales de una conexión PostGIS")
     pg_add.add_argument("--alias", required=True, help="Nombre corto (lo verá el LLM)")
-    pg_add.add_argument("--host", default="localhost", help="Host del servidor PostgreSQL")
-    pg_add.add_argument("--port", type=_port, default=5432, help="Puerto (default 5432)")
+    pg_add.add_argument("--host", default=PG_DEFAULT_HOST, help="Host del servidor PostgreSQL")
+    pg_add.add_argument("--port", type=_port, default=PG_DEFAULT_PORT, help=f"Puerto (default {PG_DEFAULT_PORT})")
     pg_add.add_argument("--user", default="postgres", help="Usuario (default postgres)")
     pg_add.add_argument("--password", default="", help="Contraseña")
     pg_add.add_argument("--dbname", default="postgis_db", help="Base de datos a la que conectar")
@@ -317,6 +335,7 @@ def build_parser() -> argparse.ArgumentParser:
     pg_xt.add_argument("--intersects", default="", help="Ruta de una capa (AOI): solo las entidades que la intersectan")
     pg_xt.add_argument("--workspace", required=True, help="Workspace donde se guarda el GeoPackage (en outputs/)")
     pg_xt.add_argument("--nombre", default="", help="Nombre del GeoPackage (por defecto el de la tabla)")
+    pg_xt.add_argument("--reemplazar", action="store_true", help="Reemplaza el GeoPackage si ya existe")
     pg_en = pg_sub.add_parser(
         "enable", help="Instala la extensión PostGIS en el servidor de una conexión (requisito para migrar a Supabase)")
     pg_en.add_argument("alias", help="Nombre de la conexión PostGIS registrada")
@@ -376,19 +395,19 @@ def build_parser() -> argparse.ArgumentParser:
     mg.add_argument("--instalar-postgis", action="store_true",
                     help="Instala la extension PostGIS en el destino si falta (requisito de la migracion)")
 
-    ws = sub.add_parser("add-workspace", help="Carga una carpeta de proyecto: escanea y cataloga BDs/vectores/rasters")
+    ws = sub.add_parser("add-workspace", help="Alias de 'workspace add' (o 'workspace create' con --create)")
     ws.add_argument("name", help="Nombre del workspace (lo verá el LLM)")
     ws.add_argument("path", help="Ruta de la carpeta de trabajo (absoluta o relativa al repo)")
     ws.add_argument("--create", action="store_true", help="Crea la carpeta si no existe (+ .atlasgeo/)")
     ws.add_argument("--utm", default="", help="Zona UTM de trabajo OBLIGATORIA (18S, 17N o EPSG:32718); "
                     "opcional si la carpeta ya trae .atlasgeo/workspace.json")
 
-    sub.add_parser("list-workspaces", help="Lista los workspaces cargados con su catálogo resumido")
+    sub.add_parser("list-workspaces", help="Alias de 'workspace list'")
 
-    rws = sub.add_parser("rescan-workspace", help="Re-escanea una carpeta de proyecto (actualiza el catálogo)")
+    rws = sub.add_parser("rescan-workspace", help="Alias de 'workspace rescan'")
     rws.add_argument("name")
 
-    rmws = sub.add_parser("rm-workspace", help="Des-registra un workspace")
+    rmws = sub.add_parser("rm-workspace", help="Alias de 'workspace remove' (sin --delete: solo des-registra)")
     rmws.add_argument("name")
 
     arc = sub.add_parser("arcgis", help="ArcGIS Pro: instala el puente en vivo (add-in) y muestra su estado")
@@ -483,7 +502,8 @@ def build_parser() -> argparse.ArgumentParser:
     wf_run.add_argument("nombre")
     wf_run.add_argument("--project", default=None, help="Metashape: proyecto (.psx)")
     wf_run.add_argument("--desde-paso", type=int, default=1, help="Metashape: retomar desde este paso (el que fallo)")
-    wf_run.add_argument("--target", choices=["auto", "live", "headless"], default="headless")
+    wf_run.add_argument("--target", choices=["auto", "live", "headless"], default="headless",
+                        help="Metashape: live = tu ventana, headless = invisible (default), auto = la ventana si esta conectada")
     wf_run.add_argument("--param", action="append", default=[], metavar="NOMBRE=VALOR",
                         help="ENVI: valor de una entrada del modelo (repetible)")
     wf_run.add_argument("--output-dir", default=None, help="ENVI: carpeta de salidas")
@@ -521,8 +541,8 @@ def build_parser() -> argparse.ArgumentParser:
     ws_sub = ws.add_subparsers(dest="action", required=True)
     ws_create = ws_sub.add_parser("create", help="Crea un directorio de trabajo físico y lo registra")
     ws_create.add_argument("nombre", help="Nombre del workspace (alias que verá el LLM)")
-    ws_create.add_argument("--path", default="", help="Ruta donde crear el directorio "
-                          "(default: ~/.atlasgeo/workspace/<nombre>)")
+    ws_create.add_argument("--path", required=True, help="Carpeta tuya donde crear el directorio "
+                          "(nunca dentro de ~/.atlasgeo)")
     ws_create.add_argument("--utm", default="", help="Zona UTM de trabajo (WGS84): 18S, 17N o EPSG:32718")
     ws_add = ws_sub.add_parser("add", help="Mapea un directorio existente del sistema como workspace")
     ws_add.add_argument("ruta_local", help="Ruta del directorio existente a mapear")
@@ -579,20 +599,19 @@ def build_parser() -> argparse.ArgumentParser:
     br_sub.add_parser("list", help="Lista las tools, scripts, analisis y workflows que el cerebro conoce")
     br_sub.add_parser("stats", help="Métrica de aprendizaje: scripts creados vs reutilizados")
     br_sub.add_parser("sync", help="Pone el cerebro al dia con las tools, scripts y workflows del equipo")
+    br_cp = br_sub.add_parser("compact", help="Reescribe el grafo sin versiones viejas ni borrados (ocupa menos)")
+    br_cp.add_argument("--base", action="store_true",
+                       help="Compacta el cerebro BASE (solo desde un checkout del codigo; antes de commitearlo)")
     br_re = br_sub.add_parser("reindex", help="Migra el cerebro viejo a referencias (sin --aplicar solo informa)")
     br_re.add_argument("--aplicar", action="store_true",
                        help="Quita los nodos viejos y las copias de codigo de brain_learning/scripts")
-    br_io = br_sub.add_parser("import-obsidian", help="Migra una carpeta de notas .md (Obsidian) al cerebro")
-    br_io.add_argument("ruta", help="Carpeta con las notas .md")
-    br_io.add_argument("--capa", choices=["learning", "base"], default="learning",
-                       help="learning (default) o base (solo desde un checkout del código)")
     br_exp = br_sub.add_parser("export", help="Exporta el cerebro BASE entrenado a un .zip (para subir a producción)")
     br_exp.add_argument("destino", help="Ruta del .zip de salida (ej. brain_base.zip)")
     br_imp = br_sub.add_parser("import", help="Importa un cerebro BASE entrenado (.zip) a este entorno")
     br_imp.add_argument("origen", help="Ruta del .zip a importar")
 
     ui = sub.add_parser("ui", help="Abre el panel FastAPI de administración (dashboard + consola en vivo)")
-    ui.add_argument("--port", type=_port, default=8787)
+    ui.add_argument("--port", type=_port, default=WEBUI_DEFAULT_PORT)
 
     mem = sub.add_parser("memory", help="Busca y guarda notas en el cerebro de AtlasGeo AI")
     mem_sub = mem.add_subparsers(dest="action", required=True)
@@ -609,13 +628,19 @@ def build_parser() -> argparse.ArgumentParser:
     mem_save.add_argument("--sobre", default=None,
                           help="Tool, script, analisis, workflow o programa (gee, qgis...) del que trata: queda conectada a el")
 
-    sub.add_parser("doctor", help="Diagnóstico rápido de salud del sistema (servidores, deps, binarios, vault)")
+    sub.add_parser("doctor", help="Diagnóstico rápido de salud del sistema (servidores, deps, binarios, cerebro)")
+    lim = sub.add_parser("limpiar", help="Borra los temporales de AtlasGeo y lo que lleva tiempo en la papelera")
+    lim.add_argument("--horas", type=float, default=24, help="Conserva lo usado en las ultimas N horas (default 24)")
 
     ing = sub.add_parser(
         "ingest",
         help="Convierte documentos (Word/PDF/Excel/PPT/HTML) a Markdown con MarkItDown, sin LLM",
     )
     ing.add_argument("paths", nargs="+", help="Archivo(s) o carpeta(s) a convertir (las carpetas se recorren enteras)")
+    ing.add_argument("--modo", choices=["cerebro", "convertir", "destilar"], default="cerebro",
+                     help="cerebro (default) lo guarda en el cerebro; convertir solo deja el Markdown en la Biblioteca "
+                          "(documentos); destilar guarda solo lo relevante en el cerebro de APRENDIZAJE")
+    ing.add_argument("--foco", default="", help="destilar: temas de interes (p. ej. 'pendientes, retiros')")
     ing.add_argument("--destino", choices=["auto", "docs", "skill"], default="auto",
                      help="auto clasifica solo (default); docs = normas/teoría; skill = procedimiento")
     ing.add_argument("--nombre", default=None, help="Nombre de salida (solo con un archivo)")
@@ -628,7 +653,7 @@ def build_parser() -> argparse.ArgumentParser:
     cp.add_argument("query", nargs="*", help="Tarea a buscar (ej. 'calcular ndvi'); vacío = resumen de cobertura")
     cp.add_argument("--gaps", action="store_true", help="Lista solo las tareas sin tool (hoja de ruta)")
 
-    ld = sub.add_parser("lidar", help="Nubes de puntos LAS/LAZ: clasificar (ML sin calibrar), entrenar modelos, info")
+    ld = sub.add_parser("lidar", help="Nubes de puntos LAS/LAZ: clasificar (ML sin calibrar), entrenar modelos, info, MDT y guardar o descartar la vista previa")
     ld_sub = ld.add_subparsers(dest="action", required=True)
     ld_c = ld_sub.add_parser("classify", help="Clasifica una nube (ML auto-entrenado por defecto; escribe un LAS/LAZ nuevo)")
     ld_c.add_argument("input", help="Nube .las/.laz")
@@ -641,7 +666,7 @@ def build_parser() -> argparse.ArgumentParser:
     ld_c.add_argument("--no-smooth", action="store_true", help="Sin suavizado por vecinos")
     ld_c.add_argument("--only-unclassified", action="store_true", help="Solo toca los puntos sin clasificar (0/1)")
     ld_c.add_argument("--device", choices=["auto", "gpu", "cpu"], default="auto", help="auto: GPU si funciona, si no (o si falta VRAM) la CPU/RAM del equipo")
-    ld_c.add_argument("--preview", action="store_true", help="Escribe en la vista previa (no toca el workspace); ábrelo en la WebUI")
+    ld_c.add_argument("--preview", action="store_true", help="Escribe en vista_previa_lidar/ junto a la nube (sin nombre fijo); guárdalo con lidar commit o descártalo con lidar discard (o en la WebUI)")
     ld_t = ld_sub.add_parser("train", help="Entrena un modelo con nubes YA clasificadas (etiquetas reales)")
     ld_t.add_argument("inputs", nargs="+", help="Nubes .las/.laz con clasificación ASPRS")
     ld_t.add_argument("--name", required=True, help="Nombre del modelo (si ya existe, se le AÑADEN las nubes)")
@@ -657,8 +682,13 @@ def build_parser() -> argparse.ArgumentParser:
     ld_d.add_argument("--surface", choices=["dtm", "dsm"], default="dtm")
     ld_d.add_argument("--sin-relleno", action="store_true", help="No rellenar en suave los huecos sin suelo (deja los planos del TIN)")
     ld_d.add_argument("--sin-huellas", action="store_true", help="No alisar las huellas de edificios")
+    ld_com = ld_sub.add_parser("commit", help="Guarda un resultado de vista_previa_lidar/ junto a su nube original")
+    ld_com.add_argument("path", help="Resultado en vista_previa_lidar/")
+    ld_com.add_argument("--nombre", default="", help="Nombre del archivo guardado (por defecto el del resultado)")
+    ld_dis = ld_sub.add_parser("discard", help="Borra un resultado de vista_previa_lidar/ (la nube original no se toca)")
+    ld_dis.add_argument("path", help="Resultado en vista_previa_lidar/")
 
-    gw = sub.add_parser("gateway", help="Gateway: status | start | stop [--all] | restart | reload")
+    gw = sub.add_parser("gateway", help="Gateway: status | start | stop [--all] | restart | reload | logs | running | cancel | kill")
     gw_sub = gw.add_subparsers(dest="gateway_cmd", required=True)
     gw_sub.add_parser("status", help="Daemon compartido (vivo/clientes) + backends up/down + últimas llamadas")
     gw_stop = gw_sub.add_parser("stop", help="Apaga el daemon compartido del gateway (y sus backends)")
@@ -667,6 +697,21 @@ def build_parser() -> argparse.ArgumentParser:
     gw_sub.add_parser("start", help="Levanta el daemon compartido si no hay uno")
     gw_sub.add_parser("restart", help="Reinicia el daemon compartido (stop + start)")
     gw_sub.add_parser("reload", help="Recarga en caliente MCPs/config del daemon sin cortar las ventanas conectadas")
+    gw_logs = gw_sub.add_parser("logs", help="Registro centralizado (system, gateway y cada servidor), como la consola "
+                                             "de la WebUI")
+    gw_logs.add_argument("--lines", type=int, default=100, help="Lineas recientes a mostrar (default 100)")
+    gw_logs.add_argument("-f", "--follow", action="store_true", help="Sigue mostrando las nuevas hasta Ctrl+C")
+    gw_logs.add_argument("--server", default="", help="Solo el log de este servidor (p. ej. qgis, gateway, system)")
+    gw_sub.add_parser("running", help="Llamadas a tools en ejecucion (con su id para 'gateway cancel')")
+    gw_can = gw_sub.add_parser("cancel", help="Descarta llamadas que quedaron 'en ejecucion' (no toca el proceso real)")
+    gw_can.add_argument("call_id", nargs="?", default="", help="Id de la llamada (gateway running); sin id, todas")
+    gw_can.add_argument("--server", default="", help="Solo las de este servidor (p. ej. envi)")
+    gw_kill = gw_sub.add_parser("kill", help="Cierra un programa trabado y descarta sus llamadas: envi | qgis | "
+                                            "metashape | arcgispro")
+    gw_kill.add_argument("programa", choices=sorted(KILLABLE))
+    gw_kill.add_argument("--todas", action="store_true",
+                         help="Tambien las instancias que abriste tu (por defecto solo las que abrio AtlasGeo)")
+    gw_kill.add_argument("--yes", action="store_true", help="No pedir confirmacion")
 
     sub.add_parser("uninstall", help="Quita AtlasGeo de los clientes LLM, cierra el gateway y sus procesos y desinstala atlasgeo-ai (uv tool)")
 

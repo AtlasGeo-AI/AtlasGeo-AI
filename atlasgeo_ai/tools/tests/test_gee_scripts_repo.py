@@ -7,6 +7,7 @@ import subprocess
 
 import pytest
 
+from atlasgeo_ai.tools import gee_refs
 from atlasgeo_ai.tools import gee_scripts_repo as sr
 
 TOOLS, ANALISIS = "users/u/AtlasGeo-AI", "users/u/Mios"
@@ -25,7 +26,7 @@ def repos(tmp_path, monkeypatch):
         _git("init", "--bare", "-b", "master", str(bare))
     monkeypatch.setattr(sr, "HOST", srv.as_posix() + "/")
     monkeypatch.setattr(sr, "_env", lambda ee: dict(os.environ, GIT_TERMINAL_PROMPT="0"))
-    monkeypatch.setattr(sr, "code_editor_user", lambda: "users/u")             # tools: users/u/AtlasGeo-AI por su nombre
+    monkeypatch.setattr(gee_refs, "code_editor_user", lambda: "users/u")             # tools: users/u/AtlasGeo-AI por su nombre
 
     def tree(ee, repo):
         try:
@@ -134,5 +135,5 @@ def test_solo_el_usuario_basta_y_la_configuracion_anterior_sigue_valiendo(tmp_pa
     with pytest.raises(ValueError):
         sr.parse_user("no valido!")
     gee_auth.update_config(tools_repo="users/viejo/MiTools")                 # configuracion anterior: ruta de un repo
-    assert sr.code_editor_user() == "users/viejo" and sr.tools_repo() == "users/viejo/AtlasGeo-AI"
+    assert gee_refs.code_editor_user() == "users/viejo" and sr.tools_repo() == "users/viejo/AtlasGeo-AI"
     assert sr.set_user("kriptom") == "users/kriptom" and sr.tools_repo() == "users/kriptom/AtlasGeo-AI"

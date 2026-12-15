@@ -1,25 +1,18 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_server
-# DESCRIPTION: Servidor FastAPI de la WebUI de AtlasGeo AI. Sirve los estaticos
-#   (index.html + css + js) y expone endpoints JSON: estado, vistas modulares
-#   (registry), acciones (jobs con SSE), catalogos, resolucion de proyectos,
-#   busqueda de archivos, subida por drag&drop y apertura local. La logica de
-#   trabajo vive en atlasgeo_ai/tools/console.py. Sin LLM.
-# INPUTS: {"port": "int", "host": "str"}
-# OUTPUTS: {"HTTP": "index.html + /static/* + /api/*"}
-# DEPENDENCIES: [fastapi, sse-starlette, tools.console, views.webui.registry]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Servidor FastAPI de la WebUI de AtlasGeo AI. Sirve los estaticos (index.html + css + js) y expone endpoints
+JSON: estado, vistas modulares (registry), acciones (jobs con SSE), catalogos, resolucion de proyectos,
+busqueda de archivos, subida por drag&drop y apertura local. La logica de trabajo vive en
+atlasgeo_ai/views/webui/jobs/. Sin LLM."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import sys
+import threading
 import warnings
-import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -30,17 +23,45 @@ warnings.filterwarnings(
     message=r".*Field 'lifespan' has an incomplete definition.*",
 )
 
-from fastapi import FastAPI, File, Form, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
 from atlasgeo_ai import __version__
+from atlasgeo_ai.core import tempfiles
+from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.paths import free_path
-from atlasgeo_ai.tools import console, lidar_stage, projects
-from atlasgeo_ai.views.webui import registry
+from atlasgeo_ai.tools import projects
+from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT, jobs, registry
+from atlasgeo_ai.views.webui import security as _security
 from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
+from atlasgeo_ai.views.webui.brain_api import router as _brain_router
 from atlasgeo_ai.views.webui.helpers import icons_svg
+from atlasgeo_ai.views.webui.routes import atlas_tools as _r_atlas_tools
+from atlasgeo_ai.views.webui.routes import colab as _r_colab
+from atlasgeo_ai.views.webui.routes import connections as _r_conn
+from atlasgeo_ai.views.webui.routes import documents as _r_docs
+from atlasgeo_ai.views.webui.routes import gee as _r_gee
+from atlasgeo_ai.views.webui.routes import lidar as _r_lidar
+from atlasgeo_ai.views.webui.routes import logs as _r_logs
+from atlasgeo_ai.views.webui.routes import map_layers as _r_map
+from atlasgeo_ai.views.webui.routes import pickers as _r_pickers
+from atlasgeo_ai.views.webui.routes import processes as _r_proc
+from atlasgeo_ai.views.webui.routes import supabase as _r_supabase
+from atlasgeo_ai.views.webui.routes import tools as _r_tools
+from atlasgeo_ai.views.webui.routes import workflow_editor as _r_wfe
+from atlasgeo_ai.views.webui.routes.common import (
+    UploadTooLarge,
+    _abs,
+    copy_upload,
+    max_upload_bytes,
+    runner,
+    take_secret,
+    within_workspace,
+)
+
+log = logging.getLogger(__name__)
 
 HOST = "127.0.0.1"
 # Bucle de la WebUI: no imprime el corte inocuo de Windows cuando el navegador cancela una peticion.
@@ -49,9 +70,9 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(title="AtlasGeo AI Console", version=__version__)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-from atlasgeo_ai.views.webui.brain_api import router as _brain_router  # noqa: E402
-
-app.include_router(_brain_router)
+for _router in (_brain_router, *(r.router for r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee,
+                                                   _r_supabase, _r_tools, _r_atlas_tools, _r_wfe, _r_map, _r_colab))):
+    app.include_router(_router)
 
 
 @app.middleware("http")
@@ -62,33 +83,32 @@ async def _revalidate_static(request, call_next):
     return response
 
 
-from atlasgeo_ai.views.webui import security as _security  # noqa: E402
-
 _security.install(app)   # Host/Origin: anti DNS-rebinding y CSRF (debe ir ultimo = capa externa)
 
-from atlasgeo_ai.views.webui.routes import atlas_tools as _r_atlas_tools  # noqa: E402
-from atlasgeo_ai.views.webui.routes import colab as _r_colab  # noqa: E402
-from atlasgeo_ai.views.webui.routes import connections as _r_conn  # noqa: E402
-from atlasgeo_ai.views.webui.routes import documents as _r_docs  # noqa: E402
-from atlasgeo_ai.views.webui.routes import gee as _r_gee  # noqa: E402
-from atlasgeo_ai.views.webui.routes import supabase as _r_supabase  # noqa: E402
-from atlasgeo_ai.views.webui.routes import tools as _r_tools  # noqa: E402
-from atlasgeo_ai.views.webui.routes import workflow_editor as _r_wfe  # noqa: E402
-from atlasgeo_ai.views.webui.routes import lidar as _r_lidar  # noqa: E402
-from atlasgeo_ai.views.webui.routes import logs as _r_logs  # noqa: E402
-from atlasgeo_ai.views.webui.routes import map_layers as _r_map  # noqa: E402
-from atlasgeo_ai.views.webui.routes import pickers as _r_pickers  # noqa: E402
-from atlasgeo_ai.views.webui.routes import processes as _r_proc  # noqa: E402
-from atlasgeo_ai.views.webui.routes.common import _abs, runner, take_secret, within_workspace  # noqa: E402
 
-for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_supabase, _r_tools, _r_atlas_tools,
-           _r_wfe, _r_map, _r_colab):
-    app.include_router(_r.router)
+_NO_SESSION_HTML = (
+    "<!doctype html><html lang='es'><meta charset='utf-8'><title>AtlasGeo AI</title>"
+    "<body style='font-family:system-ui;max-width:36rem;margin:4rem auto;padding:0 1rem;line-height:1.5'>"
+    "<h1>Sesion no iniciada</h1><p>Por seguridad, la WebUI solo se abre con su enlace de sesion. Ejecuta "
+    "<code>atlasgeo ui</code> y abre el enlace que muestra en la terminal. Despues este "
+    "navegador recuerda la sesion.</p></body></html>"
+)
 
 
 @app.get("/", response_class=HTMLResponse)
-async def index() -> HTMLResponse:
-    """index.html con el token de sesion inyectado (meta atlasgeo-token): app.js lo envia en cada peticion no segura."""
+async def index(request: Request) -> Response:
+    """index.html con el token de sesion inyectado (meta atlasgeo-token): app.js lo envia en cada peticion no segura.
+
+    Solo a quien tiene sesion: el enlace de `atlasgeo ui` (`/?t=<token>`) deja una cookie y redirige a `/`; sin
+    sesion se muestra como abrirla (otro usuario del equipo no ve el token)."""
+    if _security.valid_token(request.query_params.get(_security.LOGIN_PARAM)):
+        response = RedirectResponse("/", status_code=303)       # el token no queda en la barra ni en el historial
+        response.set_cookie(_security.SESSION_COOKIE, _security.TOKEN, max_age=_security.SESSION_MAX_AGE_S,
+                            httponly=True, samesite="strict")
+        return response
+    if not (_security.valid_token(request.cookies.get(_security.SESSION_COOKIE))
+            or _security.valid_token(request.headers.get(_security.TOKEN_HEADER))):
+        return HTMLResponse(_NO_SESSION_HTML, status_code=401, headers={"Cache-Control": "no-store"})
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     html = html.replace(_security.TOKEN_PLACEHOLDER, _security.TOKEN).replace("__ATLASGEO_VERSION__", __version__)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
@@ -96,7 +116,7 @@ async def index() -> HTMLResponse:
 
 @app.get("/api/state")
 async def api_state() -> JSONResponse:
-    return JSONResponse(console.state())
+    return JSONResponse(jobs.state())
 
 
 @app.get("/api/views")
@@ -132,10 +152,8 @@ async def api_flow_icons() -> JSONResponse:
 
 @app.get("/api/gateway/activity")
 async def api_gateway_activity() -> JSONResponse:
-    """Estado de los backends + actividad reciente del gateway (Fase 2.3),
-    reconstruido de gateway.log — el gateway corre en otro proceso, ver
-    obsidian/AtlasGeo AI/Memoria/errores_frecuentes.md. Polling desde el frontend
-    (vista Workflow) para simular tiempo real sin un canal push nuevo."""
+    """Estado de los backends + actividad reciente del gateway, leido de su registro de eventos (el gateway
+    corre en otro proceso). La vista Workflow lo consulta por polling."""
     from atlasgeo_ai.tools.gateway_activity import gateway_activity
 
     return JSONResponse(gateway_activity())
@@ -145,7 +163,7 @@ async def api_gateway_activity() -> JSONResponse:
 async def api_view(key: str) -> JSONResponse:
     if key not in registry.VIEWS:
         return JSONResponse({"error": f"vista no registrada: {key}"}, status_code=404)
-    return JSONResponse({"key": key, "html": registry.render(key, console.state())})
+    return JSONResponse({"key": key, "html": registry.render(key, jobs.state())})
 
 
 @app.post("/api/action")
@@ -158,10 +176,10 @@ async def api_action(payload: dict[str, Any]) -> JSONResponse:
         secret = take_secret(str(ref))
         if secret:
             params["password"] = secret
-    if not isinstance(kind, str) or kind not in console.HANDLERS:
+    if not isinstance(kind, str) or kind not in jobs.HANDLERS:
         return JSONResponse({"error": f"accion desconocida: {kind}"}, status_code=400)
     job_id = runner.start(kind, params)
-    return JSONResponse({"job_id": job_id, "title": console.TITLES.get(kind, kind)})
+    return JSONResponse({"job_id": job_id, "title": jobs.TITLES.get(kind, kind)})
 
 
 @app.get("/api/jobs")
@@ -191,7 +209,7 @@ async def api_job_stream(job_id: str):
 
 # ---------------------------------------------------------------------------
 # Log centralizado en vivo para el panel Consola. La consola muestra TODO lo
-# que ocurre en AtlasGeo: los jobs del console (system.log), el gateway y las
+# que ocurre en AtlasGeo: los jobs de la WebUI (system.log), el gateway y las
 # conexiones MCP (gateway.log) y los logs propios de cada MCP (qgis.log,
 # postgis.log, spatialite.log, ...). Cada línea se etiqueta con su nivel y su
 # origen (qué servidor la produjo).
@@ -199,12 +217,12 @@ async def api_job_stream(job_id: str):
 
 @app.get("/api/workspace/{name}/catalog")
 async def api_workspace_catalog(name: str) -> JSONResponse:
-    return JSONResponse(console.workspace_catalog(name))
+    return JSONResponse(jobs.workspace_catalog(name))
 
 
 @app.get("/api/biblioteca/{name}/catalog")
 async def api_biblioteca_catalog(name: str) -> JSONResponse:
-    return JSONResponse(console.biblioteca_catalog(name))
+    return JSONResponse(jobs.biblioteca_catalog(name))
 
 
 @app.get("/api/project/{name}/resume")
@@ -251,7 +269,7 @@ def _search_files(roots: list[tuple[str, Path]], ql: str) -> list[dict[str, Any]
 async def api_search(q: str = "", workspace: str = "") -> JSONResponse:
     from atlasgeo_ai.tools import resources
 
-    workspaces = resources.list_workspaces(console.AtlasConfig())
+    workspaces = resources.list_workspaces(AtlasConfig())
     roots: list[tuple[str, Path]] = []
     for name in sorted(workspaces):
         if workspace and name != workspace:
@@ -291,9 +309,9 @@ async def api_open(payload: dict[str, Any]) -> JSONResponse:
     try:
         if os.name == "nt":
             if mode == "explorer":
-                os.startfile(str(path if path.is_dir() else path.parent))  # noqa: S606
+                os.startfile(str(path if path.is_dir() else path.parent))
             else:
-                os.startfile(str(path))  # noqa: S606
+                os.startfile(str(path))
         elif sys.platform == "darwin":
             _shell(["open"] + (["-R"] if mode == "explorer" else []) + [str(path)])
         else:
@@ -316,33 +334,6 @@ def _shell(cmd: list[str]) -> None:
 # patrón que /api/parse-conn), no un Job. Solo lectura, nunca escribe nada.
 # ---------------------------------------------------------------------------
 
-MAX_UPLOAD_MB = int(os.environ.get("ATLASGEO_WEBUI_MAX_UPLOAD_MB", "2048") or "2048")
-
-
-class _UploadTooLarge(Exception):
-    pass
-
-
-def _copy_upload(src, dest: Path, budget: int) -> int:
-    """Copia por bloques; devuelve los bytes escritos o lanza _UploadTooLarge (borrando el parcial)."""
-    written = 0
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with dest.open("xb") as out:
-            while True:
-                chunk = src.read(1024 * 1024)
-                if not chunk:
-                    break
-                written += len(chunk)
-                if written > budget:
-                    raise _UploadTooLarge()
-                out.write(chunk)
-    except BaseException:
-        dest.unlink(missing_ok=True)
-        raise
-    return written
-
-
 @app.post("/api/upload")
 async def api_upload(
     files: list[UploadFile] = File(...),
@@ -359,7 +350,7 @@ async def api_upload(
     """
     from atlasgeo_ai.tools import resources
 
-    workspaces = resources.list_workspaces(console.AtlasConfig())
+    workspaces = resources.list_workspaces(AtlasConfig())
     if workspace not in workspaces:
         return JSONResponse({"error": "indica un workspace registrado donde subir los archivos"}, status_code=400)
     target = _abs(workspaces[workspace]["path"]).resolve()
@@ -371,7 +362,7 @@ async def api_upload(
     if not isinstance(rel_list, list):
         rel_list = []
 
-    budget = MAX_UPLOAD_MB * 1024 * 1024
+    budget = max_upload_bytes()
     saved = 0
     names: list[str] = []
     saved_paths: list[Path] = []
@@ -387,9 +378,9 @@ async def api_upload(
             continue
         try:
             dest = free_path(dest)
-            budget -= await asyncio.to_thread(_copy_upload, f.file, dest, budget)
-        except _UploadTooLarge:
-            return JSONResponse({"error": f"la subida supera el tope de {MAX_UPLOAD_MB} MB "
+            budget -= await asyncio.to_thread(copy_upload, f.file, dest, budget, exclusive=True)
+        except UploadTooLarge:
+            return JSONResponse({"error": f"la subida supera el tope de {max_upload_bytes() // 2**20} MB "
                                           "(ATLASGEO_WEBUI_MAX_UPLOAD_MB)", "saved": saved}, status_code=413)
         except OSError as exc:
             return JSONResponse({"error": f"no se pudo guardar {rel}: {exc}", "saved": saved}, status_code=500)
@@ -412,8 +403,8 @@ async def api_upload(
 
     try:
         await asyncio.to_thread(resources.rescan_workspace, workspace)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        log.debug("api_upload: fallo no critico ignorado", exc_info=True)
     return JSONResponse({"ok": True, "saved": saved, "workspace": workspace,
                          "created": False, "files": names, "ingested": ingested})
 
@@ -461,15 +452,15 @@ def _mem_info() -> dict[str, Any]:
                 total = stat.ullTotalPhys / 1024 ** 3
                 used = (stat.ullTotalPhys - stat.ullAvailPhys) / 1024 ** 3
                 return {"used_gb": round(used, 1), "total_gb": round(total, 1)}
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            log.debug("_mem_info: fallo no critico ignorado", exc_info=True)
     return {"used_gb": None, "total_gb": None}
 
 
 def _telemetry() -> dict[str, Any]:
     """CPU %, memoria usada/total y conteo de nodos vivos del sistema."""
     try:
-        import psutil  # noqa: PLC0415
+        import psutil
 
         mem = psutil.virtual_memory()
         return {
@@ -498,27 +489,20 @@ def pick_port(host: str, preferred: int, tries: int = 20) -> int:
     raise OSError(f"no hay puertos libres entre {preferred} y {preferred + tries - 1}")
 
 
-def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) -> None:
+def run_server(port: int = WEBUI_DEFAULT_PORT, host: str = HOST) -> None:
+    """Arranca la WebUI y muestra en la consola el enlace de sesion; el usuario lo abre en su navegador."""
     import uvicorn
 
-    try:
-        lidar_stage.purge_stale()        # vista previa LiDAR sin guardar: no se acumula entre sesiones
-    except OSError:
-        pass
+    threading.Thread(target=tempfiles.sweep_quietly, name="atlasgeo-limpieza", daemon=True).start()
     chosen = pick_port(host, port)
     code_dir = Path(__file__).resolve().parents[3]
     url = f"http://{host}:{chosen}/"
+    login_url = f"{url}?{_security.LOGIN_PARAM}={_security.TOKEN}"   # abrirlo deja la sesion en el navegador
     if chosen != port:
         print(f"[aviso] el puerto {port} ya está en uso (¿otra AtlasGeo AI UI o un servidor viejo?): uso {chosen}.")
-    print(f"AtlasGeo AI UI en {url}  (Ctrl+C para salir)")
+    print(f"AtlasGeo AI UI en {login_url}  (abrelo en tu navegador; Ctrl+C para salir)")
     print(f"Código servido desde: {code_dir}")
     if "site-packages" in str(code_dir).lower():
         print("[aviso] es una copia INSTALADA (snapshot): no verás cambios del repo hasta reinstalar con "
               "`uv tool install --editable . --force` desde la carpeta del proyecto.")
-    port = chosen
-    if open_browser:
-        try:
-            webbrowser.open(url)
-        except Exception:  # noqa: BLE001
-            pass
-    uvicorn.run(app, host=host, port=port, log_level="warning", loop=WEB_EVENT_LOOP)
+    uvicorn.run(app, host=host, port=chosen, log_level="warning", loop=WEB_EVENT_LOOP)

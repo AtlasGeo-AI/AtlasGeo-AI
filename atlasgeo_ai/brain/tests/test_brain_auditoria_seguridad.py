@@ -1,18 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: brain_auditoria_seguridad_tests
-# DESCRIPTION: Tests adversariales del cerebro: registros JSONL con tipos corruptos,
-#   consultas gigantes, enlaces simbolicos y rutas con `..` en importacion/lectura
-#   externa, ids con byte nulo y escrituras concurrentes con archivo truncado.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "atlasgeo_ai.brain (store, importer)"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests adversariales del cerebro: registros JSONL con tipos corruptos, consultas gigantes, enlaces simbolicos y
+rutas con `..` en importacion/lectura externa, ids con byte nulo y escrituras concurrentes con archivo
+truncado."""
 
 from __future__ import annotations
 
 import json
-import os
 import sys
 import threading
 import time
@@ -22,10 +14,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.brain import Brain, GraphStore  # noqa: E402
-from atlasgeo_ai.brain.importer import import_markdown  # noqa: E402
-from atlasgeo_ai.brain.store import EDGES_FILE, NODES_FILE  # noqa: E402
-from atlasgeo_ai.tools import config_store  # noqa: E402
+from atlasgeo_ai.brain import Brain, GraphStore
+from atlasgeo_ai.brain.store import EDGES_FILE, NODES_FILE
+from atlasgeo_ai.core import config_store
 
 
 def _write_raw(root: Path, fname: str, lines: list) -> None:
@@ -33,15 +24,6 @@ def _write_raw(root: Path, fname: str, lines: list) -> None:
     with (root / fname).open("ab") as fh:
         for ln in lines:
             fh.write((ln if isinstance(ln, str) else json.dumps(ln)).encode("utf-8") + b"\n")
-
-
-def _symlink_ok(tmp_path) -> bool:
-    try:
-        os.symlink(tmp_path, tmp_path / "_probe_link", target_is_directory=True)
-        (tmp_path / "_probe_link").unlink()
-        return True
-    except (OSError, NotImplementedError):
-        return False
 
 
 def test_registros_con_tipos_corruptos_no_rompen_lectura_ni_busqueda(tmp_path):
@@ -139,17 +121,3 @@ def _brain(tmp_path: Path) -> Brain:
                  base=GraphStore(tmp_path / "b", "base", writable=False))
 
 
-def test_importar_no_sigue_enlaces_fuera_de_la_carpeta(tmp_path):
-    if not _symlink_ok(tmp_path):
-        pytest.skip("sin permiso para crear enlaces simbolicos")
-    vault = tmp_path / "vault"
-    (vault / "Memoria").mkdir(parents=True)
-    (vault / "Memoria" / "bien.md").write_text("# Bien\ncontenido legitimo", encoding="utf-8")
-    secreto = tmp_path / "secreto.md"
-    secreto.write_text("# Secreto\ntoken-super-secreto", encoding="utf-8")
-    os.symlink(secreto, vault / "Memoria" / "fuga.md")
-    os.symlink(tmp_path / "no_existe.md", vault / "Memoria" / "roto.md")   # enlace roto: no aborta
-    b = _brain(tmp_path)
-    r = import_markdown(vault, layer="learning", brain=b)
-    assert r["nodos"] == 1
-    assert not any("token-super-secreto" in n.get("body", "") for n in b.learning.nodes())

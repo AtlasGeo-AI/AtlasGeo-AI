@@ -1,14 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: colab_outputs
-# DESCRIPTION: Convierte las salidas del kernel (formato nbformat) en registros que la WebUI dibuja y el LLM lee:
-#   texto (stdout/stderr unidos), errores sin colores ANSI, imagenes y HTML (tablas, mapas folium, widgets
-#   embebidos) guardados como archivos de la ejecucion. Al LLM solo le llega texto y rutas, nunca base64.
-# INPUTS: {"outputs": "list nbformat", "folder": "carpeta de la ejecucion"}
-# OUTPUTS: {"list": "registros {kind: stream|error|image|html|text, ...}"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Salidas de una ejecucion en Colab: registros para la WebUI y resumen para el LLM."""
+"""Salidas de una ejecucion en Colab: registros para la WebUI y resumen para el LLM.
+
+Convierte las salidas del kernel (formato nbformat) en registros que la WebUI dibuja y el LLM lee: texto
+(stdout/stderr unidos), errores sin colores ANSI, imagenes y HTML (tablas, mapas folium, widgets embebidos)
+guardados como archivos de la ejecucion. Al LLM solo le llega texto y rutas, nunca base64.
+"""
 
 from __future__ import annotations
 

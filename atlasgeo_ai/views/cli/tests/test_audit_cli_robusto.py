@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_audit_robusto_tests
-# DESCRIPTION: Auditoria de la CLI: codigos de salida (Ctrl+C, EOF, excepcion
-#   sin capturar, tuberia rota), validacion de argumentos, borrados peligrosos
-#   (workspace --delete, skill remove, lock del daemon) y tablas con markup.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "la CLI nunca vuelca un traceback ni borra de mas"}
-# DEPENDENCIES: [pytest, atlasgeo_ai.views.cli, atlasgeo_ai.commands]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de la CLI: codigos de salida (Ctrl+C, EOF, excepcion sin capturar, tuberia rota), validacion de
+argumentos, borrados peligrosos (workspace --delete, skill remove, lock del daemon) y tablas con markup."""
 
 from __future__ import annotations
 
@@ -19,9 +11,9 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from atlasgeo_ai.views.cli import main as cli_main  # noqa: E402
-from atlasgeo_ai.views.cli.common import _print  # noqa: E402
-from atlasgeo_ai.views.cli.parser import build_parser  # noqa: E402
+from atlasgeo_ai.views.cli import main as cli_main
+from atlasgeo_ai.views.cli.common import _print
+from atlasgeo_ai.views.cli.parser import build_parser
 
 
 def _ns(**kw):

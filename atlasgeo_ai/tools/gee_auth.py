@@ -1,19 +1,12 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_auth
-# DESCRIPTION: Estado, inicio de sesion y proyecto de Google Earth Engine para AtlasGeo.
-#   La primera vez abre la pagina de inicio de sesion de Google (OAuth, modo localhost)
-#   en un proceso aparte para no bloquear la WebUI/CLI; guarda el ID del proyecto de
-#   Google Cloud en atlasgeo_config.json (seccion gee) y verifica la conexion con una llamada minima.
-#   `earthengine-api` es opcional: sin el, todo devuelve un mensaje accionable.
-# INPUTS: {"project": "str (ID del proyecto de Google Cloud)"}
-# OUTPUTS: {"status": "dict con installed/logged_in/project/verified/next_step"}
-# DEPENDENCIES: [stdlib, earthengine-api (opcional)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Estado, inicio de sesion y proyecto de Google Earth Engine para AtlasGeo. La primera vez abre la pagina de
+inicio de sesion de Google (OAuth, modo localhost) en un proceso aparte para no bloquear la WebUI/CLI; guarda
+el ID del proyecto de Google Cloud en atlasgeo_config.json (seccion gee) y verifica la conexion con una
+llamada minima. `earthengine-api` es opcional: sin el, todo devuelve un mensaje accionable."""
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -27,6 +20,10 @@ from atlasgeo_ai.paths import logs_dir
 # ID de proyecto de Google Cloud: 6-30 caracteres, minusculas, digitos y guiones.
 _PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 ENV_PROJECT = "ATLASGEO_GEE_PROJECT"
+# Tope de cada llamada a la API de Earth Engine: sin el, una llamada colgada bloquea su hilo para siempre.
+API_DEADLINE_MS = 120_000
+
+log = logging.getLogger(__name__)
 
 
 def is_valid_project_id(project: str) -> bool:
@@ -39,7 +36,7 @@ CONFIG_SECTION = "gee"           # seccion de atlasgeo_config.json con el proyec
 
 def read_config() -> dict[str, Any]:
     """Ajustes de Earth Engine (proyecto, lenguaje de los scripts, repositorios del Code Editor...)."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig, ConfigCorruptError
+    from atlasgeo_ai.core.config_store import AtlasConfig, ConfigCorruptError
 
     try:
         return AtlasConfig().get_section(CONFIG_SECTION)
@@ -49,7 +46,7 @@ def read_config() -> dict[str, Any]:
 
 def update_config(**changes: Any) -> dict[str, Any]:
     """Lee-modifica-escribe atomico de la seccion de GEE. Devuelve la config resultante."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     return AtlasConfig().update_section(CONFIG_SECTION, changes)
 
@@ -182,6 +179,30 @@ def verify(project: str = "", *, run: Callable[..., Any] | None = None, timeout:
     update_config(project=project, verified=True, verified_project=project,
                   verified_at=datetime.now().isoformat(timespec="seconds"))
     return {"status": "ok", **status()}
+
+
+def initialize_ee(st: dict[str, Any] | None = None) -> tuple[Any, str | None]:
+    """Earth Engine inicializado con la sesion y el proyecto de AtlasGeo, con el tope por llamada: (modulo ee, None)
+    o (None, mensaje accionable). Unico inicializador (MCP, WebUI, CLI y workflows); `st` evita releer el estado."""
+    st = st or status()
+    if not st["installed"]:
+        return None, 'Falta earthengine-api. Instalalo: uv pip install "earthengine-api>=1.0".'
+    if not st["logged_in"]:
+        return None, ("No has iniciado sesion con Google. Usa el boton «Conectar con Google» de la WebUI (pestaña GEE) "
+                      "o `atlasgeo gee login`.")
+    if not st["project"]:
+        return None, "Falta el ID de tu proyecto de Google Cloud: `atlasgeo gee project <id>` (o en la WebUI)."
+    try:
+        import ee  # type: ignore
+
+        ee.Initialize(project=st["project"])
+    except Exception as exc:  # noqa: BLE001
+        return None, "No se pudo inicializar Earth Engine: " + _explain(str(exc))
+    try:
+        ee.data.setDeadline(API_DEADLINE_MS)
+    except Exception as exc:  # noqa: BLE001 - versiones sin setDeadline
+        log.warning("no se pudo fijar el deadline de Earth Engine: %s", exc)
+    return ee, None
 
 
 def _explain(msg: str) -> str:

@@ -1,24 +1,20 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_global_guard
-# DESCRIPTION: Defensa en profundidad para BDs GLOBALES (registradas, fuera de los workspaces activos):
-#   mensaje de rechazo uniforme, respaldo automatico previo a cualquier escritura confirmada (API backup de
-#   SQLite: consistente aun con WAL) con rotacion, y bitacora de auditoria (JSONL) de cada escritura global.
-#   El respaldo nunca bloquea la escritura confirmada por el usuario, pero si no se pudo hacer se informa.
-# INPUTS: {"db_path": "str ruta .gpkg/.sqlite", "tool": "str"}
-# OUTPUTS: {"backup": "dict {ruta|omitido, motivo}", "audit": "linea JSONL en ~/.atlasgeo/logs/global_db_audit.log"}
-# DEPENDENCIES: [sqlite3, atlasgeo_ai.paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Defensa en profundidad para BDs GLOBALES (registradas, fuera de los workspaces activos): mensaje de rechazo
+uniforme, respaldo automatico previo a cualquier escritura confirmada (API backup de SQLite: consistente aun
+con WAL) con rotacion, y bitacora de auditoria (JSONL) de cada escritura global. El respaldo nunca bloquea la
+escritura confirmada por el usuario, pero si no se pudo hacer se informa."""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.core.logs import redact
 from atlasgeo_ai.paths import db_backups_dir, logs_dir
 
 MAX_BACKUP_BYTES = 2 * 1024**3          # por encima no se copia (tardaria minutos): se avisa y se sigue
@@ -46,17 +42,26 @@ def _backup_sync(db_path: Path) -> dict[str, Any]:
         return {"omitido": True, "motivo": f"la base pesa {size / 1024**3:.1f} GB (> {MAX_BACKUP_BYTES // 1024**3} GB): sin respaldo automatico"}
     folder = backups_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / f"{db_path.stem}-{time.strftime('%Y%m%d-%H%M%S')}{db_path.suffix}"
-    src = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+    # El prefijo lleva un hash de la ruta: dos bases con el mismo nombre en carpetas distintas (o `vias` y `vias-2024`)
+    # no comparten ni se borran los respaldos.
+    prefix = f"{db_path.stem}-{hashlib.sha1(str(db_path.resolve()).lower().encode()).hexdigest()[:8]}-"
+    dest = folder / f"{prefix}{time.strftime('%Y%m%d-%H%M%S')}{db_path.suffix}"
+    part = dest.with_name(dest.name + ".part")
     try:
-        dst = sqlite3.connect(dest)
+        src = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
         try:
-            src.backup(dst)
+            dst = sqlite3.connect(part)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
         finally:
-            dst.close()
-    finally:
-        src.close()
-    olds = sorted(folder.glob(f"{db_path.stem}-*{db_path.suffix}"), key=lambda p: p.stat().st_mtime, reverse=True)
+            src.close()
+        os.replace(part, dest)
+    except BaseException:       # un respaldo a medias no se queda ni cuenta como respaldo
+        part.unlink(missing_ok=True)
+        raise
+    olds = sorted(folder.glob(f"{prefix}*{db_path.suffix}"), key=lambda p: p.stat().st_mtime, reverse=True)
     for old in olds[KEEP_BACKUPS:]:
         try:
             old.unlink()
@@ -81,7 +86,8 @@ def audit(event: str, **fields: Any) -> None:
             fields["sql"] = sql[:500] + "..."
         folder = logs_dir()
         folder.mkdir(parents=True, exist_ok=True)
-        line = json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **fields}, ensure_ascii=False, default=str)
+        record = redact({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **fields})
+        line = json.dumps(record, ensure_ascii=False, default=str)
         with (folder / "global_db_audit.log").open("a", encoding="utf-8") as fh:
             fh.write(line + "\n")
     except OSError:

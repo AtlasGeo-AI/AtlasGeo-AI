@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_supabase_mcp_tests
-# DESCRIPTION: Tests del puente "Supabase a traves de AtlasGeo" con un servidor MCP HTTP falso (streamable-http local):
-#   alcance fijado por AtlasGeo (proyecto, read_only), lista blanca de tools con prefijo, token en cabecera y nunca
-#   en resultados, escritura solo con permiso, topes de tamano, registro del backend (opt-in), config sin secretos,
-#   CLI y endpoints.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "alcance, filtrado, secretos"}
-# DEPENDENCIES: [pytest, mcp, uvicorn]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del puente "Supabase a traves de AtlasGeo" con un servidor MCP HTTP falso (streamable-http local):
+alcance fijado por AtlasGeo (proyecto, read_only), lista blanca de tools con prefijo, token en cabecera y
+nunca en resultados, escritura solo con permiso, topes de tamano, registro del backend (opt-in), config sin
+secretos, CLI y endpoints."""
 
 from __future__ import annotations
 
@@ -181,7 +174,7 @@ def test_puente_stdio_lista_status_y_herramientas(upstream, monkeypatch):
 
 @pytest.fixture()
 def cfg(tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import config_store
+    from atlasgeo_ai.core import config_store
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "atlasgeo_config.json")
     for k in ("SUPABASE_ACCESS_TOKEN", "SUPABASE_PROJECT_REF"):
@@ -196,7 +189,7 @@ def test_config_no_expone_el_token_y_el_registro_es_opt_in(cfg, monkeypatch):
     cfg.set_supabase_mcp(token=TOKEN, project_ref=REF, allow_write=False)
     pub = cfg.get_supabase_mcp_public()
     assert pub["ready"] and pub["token_set"] and TOKEN not in json.dumps(pub)
-    assert TOKEN in cfg.path.read_text(encoding="utf-8")                                 # el archivo es privado
+    assert cfg.load()["supabase_mcp"]["token"] == TOKEN                                  # guardado (cifrado en disco)
     spec = next(s for s in gw_config.get_server_registry() if s.name == "supabase")
     assert spec.env["SUPABASE_ACCESS_TOKEN"] == TOKEN and spec.env["SUPABASE_ALLOW_WRITE"] == "0"
     assert spec.env["SUPABASE_PROJECT_REF"] == REF
@@ -214,11 +207,10 @@ def test_token_env_no_guarda_el_secreto(cfg, monkeypatch):
 
 
 def test_cli_connect_status_disconnect(cfg, monkeypatch, capsys):
-    from atlasgeo_ai.commands import supabase_cmd
-    from atlasgeo_ai.views.cli import handlers
+    from atlasgeo_ai.commands import gateway_reload, supabase_cmd
     from atlasgeo_ai.views.cli.parser import build_parser
 
-    monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: None)
+    monkeypatch.setattr(gateway_reload, "request_reload", lambda timeout=180.0: None)
     monkeypatch.setenv("MI_SB_TOKEN", TOKEN)
     p = build_parser()
     with pytest.raises(SystemExit):

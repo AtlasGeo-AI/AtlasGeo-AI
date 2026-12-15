@@ -1,5 +1,5 @@
 {
-  "_comment": "FUENTE UNICA de la matriz de variantes del add-in (la leen build.py y atlasgeo_ai/commands/arcgis_cmd.py). ArcGIS Pro 3.0-3.2 corre sobre .NET 6; Pro 3.3+ sobre .NET 8. Si cambias algo aqui, revisa los comentarios de AtlasBridge.csproj y Config.daml (desktopVersion = min_pro).",
+  "_comment": "FUENTE UNICA de la matriz de variantes del add-in (la leen build.py y atlasgeo_ai/builtin_mcps/arcgispro/bridge_setup.py). ArcGIS Pro 3.0-3.2 corre sobre .NET 6; Pro 3.3+ sobre .NET 8. Si cambias algo aqui, revisa los comentarios de AtlasBridge.csproj y Config.daml (desktopVersion = min_pro).",
   "min_pro": "3.1",
   "bridge_version": "1.10.0",
   "variants": [

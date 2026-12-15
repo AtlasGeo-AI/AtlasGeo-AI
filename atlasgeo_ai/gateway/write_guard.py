@@ -1,16 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_write_guard
-# DESCRIPTION: Compuerta de escrituras DESTRUCTIVAS para las rutas que no pasan por una tool propia de SQL:
-#   los algoritmos de QGIS que ejecutan SQL (native:postgisexecutesql y similares), los archivos de salida
-#   que run_processing sobrescribiria y export_layers_to_gpkg con overwrite. Borrar o sobrescribir (DROP, DELETE,
-#   TRUNCATE, REPLACE, ALTER ... DROP, UPDATE sin WHERE, archivo existente) se rechaza hasta que el LLM
-#   pregunte al usuario y repita con la confirmacion explicita. Mismo criterio que sql_guard.validate_write.
-#   ArcGIS ya exige confirm=true en run_arcpy_tool / delete_dataset / delete_file.
-# INPUTS: {"tool": "str", "arguments": "dict"}
-# OUTPUTS: {"check": "(mensaje | None, argumentos sin la clave de confirmacion)"}
-# DEPENDENCIES: [executor.sql_guard]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Compuerta de escrituras DESTRUCTIVAS para las rutas que no pasan por una tool propia de SQL: los algoritmos de
+QGIS que ejecutan SQL (native:postgisexecutesql y similares), los archivos de salida que run_processing
+sobrescribiria y export_layers_to_gpkg con overwrite. Borrar o sobrescribir (DROP, DELETE, TRUNCATE, REPLACE,
+ALTER ... DROP, UPDATE sin WHERE, archivo existente) se rechaza hasta que el LLM pregunte al usuario y repita
+con la confirmacion explicita. Mismo criterio que sql_guard.validate_write. ArcGIS ya exige confirm=true en
+run_arcpy_tool / delete_dataset / delete_file."""
 
 from __future__ import annotations
 
@@ -24,36 +17,14 @@ from atlasgeo_ai.executor.sql_guard import (
     validate_read,
     validate_write,
 )
+from atlasgeo_ai.gateway.tool_policy import GLOBAL_WRITE_TOOLS, PROTECTED_TOOLS  # noqa: F401
 
 CONFIRM_KEYS = ("CONFIRM_DESTRUCTIVE", "confirm_destructive")
 
-# Tools que borran o sobrescriben y como piden confirmacion (lo muestra la WebUI junto a cada tool).
-PROTECTED_TOOLS = {
-    "run_processing": "SQL destructivo y salidas que ya existen: piden CONFIRM_DESTRUCTIVE",
-    "export_layers_to_gpkg": "overwrite=true sobre un .gpkg existente pide confirm_destructive",
-    "spatial_db_write": "DROP/DELETE/TRUNCATE/REPLACE/UPDATE sin WHERE piden confirm_destructive; en una BD GLOBAL, confirm_global_write (respaldo automatico)",
-    "execute_write_query": "BD global PostGIS: TODA escritura pide confirm_global_write; DROP/DELETE/TRUNCATE/UPDATE sin WHERE ademas confirm_destructive",
-    "spatial_db_create_index": "en una BD GLOBAL pide confirm_global_write (respaldo automatico)",
-    "validate_and_fix_geometries": "reparar actualiza el dato original: pide confirm_destructive",
-    "reproject_geometry_column": "reescribe la columna in situ: pide confirm_destructive",
-    "create_standard_index": "BD global PostGIS: pide confirm_global_write", "create_spatial_index": "BD global PostGIS: pide confirm_global_write",
-    "supabase_apply_migration": "BD global Supabase: pide confirm_global_write", "supabase_execute_sql": "si escribe, pide confirm_global_write",
-    "db_migrate": "dry_run primero; replace pide confirm_replace",
-    "enable_extension": "sin confirm_install solo muestra el plan; instalar pide confirmacion del usuario",
-    "delete_dataset": "pide confirm=true", "delete_file": "pide confirm=true", "run_arcpy_tool": "operaciones destructivas piden confirm=true",
-    "gee_delete_asset": "irreversible: confirmar con el usuario antes",
-}
 # Bases GLOBALES remotas (PostGIS/Supabase): nunca viven en un workspace, asi que CUALQUIER escritura del LLM exige
 # confirm_global_write (ademas de la confirmacion destructiva propia de cada tool). Se aplica aqui, en el router, para
 # cubrir tambien tools de backends externos.
 GLOBAL_WRITE_FLAG = "confirm_global_write"
-GLOBAL_WRITE_TOOLS = frozenset({
-    "execute_write_query", "create_standard_index", "create_spatial_index",
-    "validate_and_fix_geometries", "reproject_geometry_column",
-    "supabase_apply_migration", "supabase_deploy_edge_function", "supabase_create_branch", "supabase_delete_branch",
-    "supabase_merge_branch", "supabase_reset_branch", "supabase_rebase_branch", "supabase_update_storage_config",
-    "supabase_execute_sql",
-})
 GLOBAL_FLAG_SCHEMA = {
     "type": "boolean", "default": False,
     "description": ("Necesario para ESCRIBIR en una BD GLOBAL (PostGIS/Supabase: no viven en un workspace). SOLO si el "

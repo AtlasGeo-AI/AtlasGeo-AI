@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: envi_robustez_tests
-# DESCRIPTION: Auditoria de seguridad/robustez del MCP de ENVI sin ENVI real:
-#   inyeccion en literales IDL (saltos de linea), apostrofes en rutas de usuario,
-#   catalogos .task corruptos y salidas que apuntarian a un archivo de entrada.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "el codigo IDL generado no se puede romper con entradas hostiles"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad/robustez del MCP de ENVI sin ENVI real: inyeccion en literales IDL (saltos de linea),
+apostrofes en rutas de usuario, catalogos .task corruptos y salidas que apuntarian a un archivo de entrada."""
 
 from __future__ import annotations
 
@@ -19,11 +11,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.envi.core import catalog, install  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.idl import codegen  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.ops import display, tasks  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager  # noqa: E402
-
+from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
+from atlasgeo_ai.builtin_mcps.envi.idl import codegen
+from atlasgeo_ai.builtin_mcps.envi.ops import display, tasks
+from atlasgeo_ai.builtin_mcps.desktop_bridge import session as bridge_session
+from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager
 
 # ----------------------------- literales IDL -----------------------------
 
@@ -77,10 +69,10 @@ def test_lanzar_envi_como_el_acceso_directo_sin_workbench(tmp_path, monkeypatch)
         capturado["cmd"], capturado["env"] = cmd, kw["env"]
         return P()
 
-    monkeypatch.setattr(manager.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(bridge_session.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(manager.bridge, "state", lambda: {"state": "alive"})
     registrados = []
-    monkeypatch.setattr(manager, "register_pid", lambda sw, pid, exe=None: registrados.append((sw, pid)))
+    monkeypatch.setattr(bridge_session, "register_pid", lambda sw, pid, exe=None: registrados.append((sw, pid)))
     s = manager.Session()
     assert s._launch(exe, 5.0) is None
     assert capturado["cmd"] == [str(exe), "-novm", str(rt)]
@@ -238,3 +230,19 @@ def test_display_con_ruta_hostil_devuelve_error(tmp_path, monkeypatch):
     monkeypatch.setattr(codegen, "q", lambda v: (_ for _ in ()).throw(ValueError("hostil")))
     res = display.display_impl([str(hostil)])
     assert "no valida" in res["error"]
+
+
+def test_salidas_sin_entradas_van_al_workspace_y_no_a_temp(monkeypatch, tmp_path):
+    """Sin entradas de archivo ni output_dir, los productos van a <workspace>/outputs/envi (antes a %TEMP%)."""
+    import pytest
+
+    from atlasgeo_ai.builtin_mcps.envi.ops import tasks
+    from atlasgeo_ai.workspaces import workspace
+
+    monkeypatch.setattr(workspace, "focus_workspace", lambda: "ws")
+    monkeypatch.setattr(workspace, "workspace_root", lambda name: tmp_path / name)
+    assert tasks.default_out_root(None) == tmp_path / "ws" / "outputs" / "envi"
+    assert tasks.default_out_root(tmp_path / "datos") == tmp_path / "datos" / tasks.OUTPUTS_SUBDIR
+    monkeypatch.setattr(workspace, "focus_workspace", lambda: "")
+    with pytest.raises(tasks._Rejected, match="output_dir"):
+        tasks.default_out_root(None)

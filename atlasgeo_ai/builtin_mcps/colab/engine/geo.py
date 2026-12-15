@@ -1,20 +1,14 @@
-# ==============================================================================
-# SCRIPT_ID: colab_geo
-# DESCRIPTION: Lo espacial del cuaderno de Colab, que Colab no sabe hacer solo:
-#   - enviar una capa a la maquina como variable (GeoDataFrame o raster abierto) desde una base registrada en AtlasGeo
-#     (SpatiaLite/GeoPackage local, PostGIS o Supabase), la biblioteca global o un workspace, reproyectada al UTM del
-#     workspace elegido; queda como una celda del cuaderno con su linaje (origen, filtro, CRS);
-#   - listar y ver en un mapa rapido las capas del kernel y los archivos espaciales de la carpeta de trabajo;
-#   - guardar en archivo una capa del kernel para bajarla al workspace y abrirla en un SIG;
-#   - revisiones geoespaciales al ejecutar (CRS distintos al combinar, capas sin CRS, medidas en grados, geometrias
-#     invalidas): un aviso en la salida de la celda, calculado en la maquina; se apagan en los ajustes.
-# INPUTS: {"source": "spatial_db|postgis|file", "name": "base registrada", "table": "str", "path": "str archivo",
-#          "where": "str filtro", "workspace": "str", "variable": "str"}
-# OUTPUTS: {"dict": "registro de la celda, capas del kernel, vista previa (GeoJSON o PNG con limites WGS84)"}
-# DEPENDENCIES: [tools.layer_extract, gateway.workspace; geopandas y rasterio dentro de la maquina]
-# EPSG_TARGET: UTM del workspace elegido (si lo tiene)
-# ==============================================================================
-"""Capas, mapa rapido y revisiones geoespaciales del cuaderno de Colab."""
+"""Capas, mapa rapido y revisiones geoespaciales del cuaderno de Colab.
+
+Lo espacial del cuaderno de Colab, que Colab no sabe hacer solo: - enviar una capa a la maquina como variable
+(GeoDataFrame o raster abierto) desde una base registrada en AtlasGeo (SpatiaLite/GeoPackage local, PostGIS o
+Supabase), la biblioteca global o un workspace, reproyectada al UTM del workspace elegido; queda como una
+celda del cuaderno con su linaje (origen, filtro, CRS); - listar y ver en un mapa rapido las capas del kernel
+y los archivos espaciales de la carpeta de trabajo; - guardar en archivo una capa del kernel para bajarla al
+workspace y abrirla en un SIG; - revisiones geoespaciales al ejecutar (CRS distintos al combinar, capas sin
+CRS, medidas en grados, geometrias invalidas): un aviso en la salida de la celda, calculado en la maquina; se
+apagan en los ajustes.
+"""
 
 from __future__ import annotations
 
@@ -263,7 +257,7 @@ def fetch(colab: Any, root: Path, *, remote: str = "", variable: str = "") -> di
 # ------------------------------------------------------------------ enviar una capa a la maquina
 
 def _workspace(name: str) -> dict[str, Any]:
-    from atlasgeo_ai.gateway.workspace import workspace_info
+    from atlasgeo_ai.workspaces.workspace import workspace_info
 
     if not str(name or "").strip():
         return {"name": None, "epsg": None}
@@ -275,8 +269,8 @@ def _workspace(name: str) -> dict[str, Any]:
 
 def _allowed_roots() -> list[Path]:
     """Carpetas de donde se pueden enviar archivos: los workspaces y la biblioteca global."""
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
     from atlasgeo_ai.tools import biblioteca
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     return [Path(p).resolve() for p in workspace_roots().values()] + [
         Path(c["path"]).resolve() for c in biblioteca.carpetas().values()]
@@ -284,9 +278,9 @@ def _allowed_roots() -> list[Path]:
 
 def layer_sources() -> dict[str, list[str]]:
     """Lo que se puede enviar a la maquina: bases registradas (locales y remotas), workspaces y biblioteca global."""
-    from atlasgeo_ai.gateway import postgis, spatial
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
+    from atlasgeo_ai.databases import postgis, spatial
     from atlasgeo_ai.tools import biblioteca
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     return {"spatial_db": sorted(spatial.registered_dbs()), "postgis": sorted(postgis.registered_conns()),
             "workspace": sorted(workspace_roots()), "biblioteca": sorted(biblioteca.carpetas())}
@@ -295,8 +289,8 @@ def layer_sources() -> dict[str, list[str]]:
 def layer_files(scope: str, name: str) -> list[dict[str, str]]:
     """Capas (vectoriales y raster) y tablas (CSV, Excel, Parquet) de un workspace o de una carpeta de la biblioteca
     global (ruta absoluta)."""
-    from atlasgeo_ai.gateway import workspace
     from atlasgeo_ai.tools import biblioteca
+    from atlasgeo_ai.workspaces import workspace
 
     if scope not in FILE_SCOPES:
         raise ColabError(f"Elige {' o '.join(FILE_SCOPES)}.")
@@ -338,7 +332,8 @@ def _extract(source: str, name: str, table: str, schema: str, where: str, ws: di
     try:
         res = asyncio.run(layer_extract.extract(
             source, name, table, {"name": ws.get("name"), "epsg": ws.get("epsg"), "path": str(folder)},
-            schema=schema or "public", where=where, output=folder / f"{layer_extract.safe_name(table)}.gpkg"))
+            schema=schema or "public", where=where, output=folder / f"{layer_extract.safe_name(table)}.gpkg",
+            replace=True))   # copia de envio temporal: siempre se regenera
     except layer_extract.ExtractError as exc:
         raise ColabError(str(exc)) from exc
     return Path(res["path"])
@@ -430,22 +425,22 @@ def db_tables(source: str, name: str, schema: str = "") -> list[dict[str, Any]]:
     """Tablas de una base registrada, con o sin geometria (las sin geometria llegan como DataFrame). En PostGIS y
     Supabase, de todos los esquemas del usuario (o solo de `schema`): [{schema, table, geometry}]."""
     if source == "postgis":
-        from atlasgeo_ai.gateway import postgis
+        from atlasgeo_ai.databases import postgis
 
         try:
             return asyncio.run(postgis.list_user_tables(name, schema))
-        except Exception as exc:  # noqa: BLE001 - conexion caida o mal registrada: el usuario ve el motivo
+        except Exception as exc:  # conexion caida o mal registrada: el usuario ve el motivo
             raise ColabError(f"No se pudo leer '{name}': {exc}") from exc
     if source == "spatial_db":
         import pyogrio
 
-        from atlasgeo_ai.gateway import spatial
+        from atlasgeo_ai.databases import spatial
         from atlasgeo_ai.tools.layer_extract import quiet_measured
 
         try:
             with quiet_measured():
                 listed = pyogrio.list_layers(spatial.resolve_db_path(name))
-        except Exception as exc:  # noqa: BLE001 - base movida o ilegible
+        except Exception as exc:  # base movida o ilegible
             raise ColabError(f"No se pudo leer '{name}': {exc}") from exc
         return [{"schema": "", "table": str(row[0]), "geometry": str(row[1]) if row[1] else None} for row in listed]
     raise ColabError(f"Origen desconocido {source!r}: usa {' o '.join(DB_SOURCES)}.")
@@ -458,13 +453,13 @@ def _attribute_rows(source: str, name: str, table: str, schema: str, where: str)
     if source == "spatial_db":
         import pyogrio
 
-        from atlasgeo_ai.gateway import spatial
+        from atlasgeo_ai.databases import spatial
 
         return pyogrio.read_dataframe(spatial.resolve_db_path(name), layer=table, where=where or None,
                                       read_geometry=False)
     from atlasgeo_ai.executor.sql_guard import validate_read
-    from atlasgeo_ai.gateway import postgis
-    from atlasgeo_ai.gateway.spatial import quote_ident
+    from atlasgeo_ai.databases import postgis
+    from atlasgeo_ai.databases.spatial import quote_ident
 
     sql = f"SELECT to_jsonb(t) AS row FROM {quote_ident(schema)}.{quote_ident(table)} AS t"
     rows = asyncio.run(postgis.execute(name, validate_read(sql + (f" WHERE ({where})" if where else ""), "postgres"),
@@ -477,7 +472,7 @@ def _extract_table(source: str, name: str, table: str, schema: str, where: str, 
 
     try:
         frame = _attribute_rows(source, name, table, schema, str(where or "").strip())
-    except Exception as exc:  # noqa: BLE001 - tabla o filtro invalido: el usuario ve el motivo
+    except Exception as exc:  # tabla o filtro invalido: el usuario ve el motivo
         raise ColabError(f"No se pudo leer la tabla '{table}' de '{name}': {exc}") from exc
     dest = folder / f"{safe_name(table)}.csv"
     frame.to_csv(dest, index=False, encoding="utf-8")

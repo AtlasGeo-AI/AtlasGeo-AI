@@ -1,6 +1,6 @@
 // Puente en vivo de AtlasGeo AI para ArcGIS Pro.
 //
-// AtlasGeo (proceso externo) deja peticiones JSON en <ATLASGEO_HOME o ~/.atlasgeo>/arcgis/queue/<id>.json:
+// AtlasGeo (proceso externo) deja peticiones JSON en <bridges/arcgis del manifiesto gateway/paths.json>/queue/<id>.json:
 //   { "action": "load_layers", "paths": [...], "map": null | "Nombre", "layer_names": [...], "zoom": true }
 // "action" despacha entre: load_layers (por defecto, compat con el protocolo original), set_symbology,
 // set_raster_symbology, set_labels, save_project, create_layout, close_pro y run_code (Python de AtlasGeo dentro de Pro: run_arcpy_code). Este modulo las lee cada ~1.5 s, las aplica sobre la

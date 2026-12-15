@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import json
 import os
-import time
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.builtin_mcps.desktop_bridge import mailbox
 from atlasgeo_ai.paths import bridge_dir as profile_bridge_dir
 
 BRIDGE_VERSION = "2.1.0"         # = atlasgeo_bridge_version() del .pro
@@ -37,35 +36,17 @@ def bridge_dir() -> Path:
 
 
 def box_dir() -> Path:
-    return bridge_dir() / "box"
+    return bridge_dir() / mailbox.BOX
 
 
 def state() -> dict[str, Any]:
     """{"state": "alive" | "stale" | "none", "age_s", "owner", "bridge_version"} segun bridge.json y el latido."""
-    d = bridge_dir()
-    try:
-        info = json.loads((d / "bridge.json").read_text(encoding="utf-8", errors="replace"))
-    except (OSError, ValueError):
-        return {"state": "none"}
-    if not isinstance(info, dict):
-        return {"state": "none"}
-    try:
-        age = max(0.0, time.time() - (d / "heartbeat").stat().st_mtime)
-    except OSError:
-        age = float("inf")
-    out: dict[str, Any] = {"state": "alive" if age < FRESH_S else "stale",
-                           "age_s": round(age, 1) if age != float("inf") else None}
-    for key in ("owner", "bridge_version"):
-        if isinstance(info.get(key), str):
-            out[key] = info[key]
-    return out
+    return mailbox.read_state(bridge_dir(), FRESH_S, ("owner", "bridge_version"))
 
 
 def clear_announce() -> None:
     """Olvida el anuncio de una sesion que ya no existe (p. ej. tras cerrar el ENVI que abrio AtlasGeo)."""
-    for name in ("bridge.json", "heartbeat"):
-        with contextlib.suppress(OSError):
-            (bridge_dir() / name).unlink()
+    mailbox.clear_announce(bridge_dir())
 
 
 # ---- extension instalada ---------------------------------------------------------------------------------

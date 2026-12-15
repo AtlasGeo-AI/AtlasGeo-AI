@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: executor_sandbox_security_tests
-# DESCRIPTION: Tests de endurecimiento del Sandbox: entorno por lista blanca (sin
-#   HOME real ni PYTHONPATH del repo), lista negra de claves de env del LLM,
-#   salida parcial en timeout y tope de bytes de salida.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "entorno, timeout, tope de salida"}
-# DEPENDENCIES: [pytest, executor.sandbox]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de endurecimiento del Sandbox: entorno por lista blanca (sin HOME real ni PYTHONPATH del repo), lista
+negra de claves de env del LLM, salida parcial en timeout y tope de bytes de salida."""
 
 from __future__ import annotations
 
@@ -20,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sandbox import (  # noqa: E402
+from atlasgeo_ai.executor.sandbox import (
     ResourceLimits,
     Sandbox,
     build_safe_env,
@@ -129,3 +121,33 @@ def test_limits_configurable_by_env(monkeypatch):
     monkeypatch.setenv("ATLASGEO_SANDBOX_TIMEOUT", "7")
     assert ResourceLimits().memory_mb == 256
     assert Sandbox(logger=logging.getLogger("t")).default_timeout == 7.0
+
+
+def test_cancelar_la_llamada_borra_la_carpeta_del_sandbox(tmp_path):
+    """Una llamada cancelada no devuelve resultado: la carpeta de la sesion la borra el propio sandbox."""
+    import asyncio
+    import logging
+
+    from atlasgeo_ai.executor.sandbox import Sandbox
+
+    sb = Sandbox(logging.getLogger("t"), base_dir=tmp_path / "sbx")
+
+    async def run():
+        task = asyncio.create_task(sb.run_python("import time; time.sleep(30)", script_id="largo", timeout=60))
+        await asyncio.sleep(1.5)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(run())
+    assert not any((tmp_path / "sbx").iterdir())
+
+
+def test_safe_env_no_desactiva_la_verificacion_ssl_de_gdal(monkeypatch, tmp_path):
+    """SEC-18: GDAL_HTTP_UNSAFESSL del entorno del usuario no llega al codigo del LLM."""
+    monkeypatch.setenv("GDAL_HTTP_UNSAFESSL", "YES")
+    monkeypatch.setenv("GDAL_DATA", "/gdal")
+    env = build_safe_env(home=tmp_path)
+    assert "GDAL_HTTP_UNSAFESSL" not in env and env["GDAL_DATA"] == "/gdal"

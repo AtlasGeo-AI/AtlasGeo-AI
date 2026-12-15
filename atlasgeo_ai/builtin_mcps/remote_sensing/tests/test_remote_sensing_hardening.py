@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_hardening_tests
-# DESCRIPTION: Auditoria de robustez de sensores remotos: rasters sin CRS / sin NoData / vacios / corruptos,
-#   division por cero, salida == entrada (no se pisan originales), parametros NaN y escritura atomica.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ninguna entrada rara revienta ni pisa un original"}
-# DEPENDENCIES: [pytest, numpy, rasterio]
-# EPSG_TARGET: 32718 (sintetico)
-# ==============================================================================
+"""Auditoria de robustez de sensores remotos: rasters sin CRS / sin NoData / vacios / corruptos, division por
+cero, salida == entrada (no se pisan originales), parametros NaN y escritura atomica."""
 
 from __future__ import annotations
 

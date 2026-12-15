@@ -79,5 +79,13 @@ def write_port_file(port: int) -> None:
 
 
 def remove_port_file() -> None:
-    with contextlib.suppress(OSError):
-        port_path().unlink()
+    """Borra el archivo de puerto solo si lo escribio ESTA QGIS: con dos QGIS abiertas, cerrar una no debe dejar a la
+    otra sin descubrir."""
+    path = port_path()
+    try:
+        owner = json.loads(path.read_text(encoding="utf-8")).get("pid")
+    except (OSError, ValueError, AttributeError):
+        return
+    if owner == os.getpid():
+        with contextlib.suppress(OSError):
+            path.unlink()

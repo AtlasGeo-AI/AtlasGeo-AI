@@ -1,20 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: brain_facade
-# DESCRIPTION: Fachada del cerebro propio de AtlasGeo. Dos capas sobre GraphStore:
-#   - BASE: conocimiento del desarrollador, viaja con el paquete
-#     (atlasgeo_ai/brain_base/). Solo lectura en una instalacion del paquete; el LLM la consulta
-#     pero la WebUI NO la dibuja.
-#   - APRENDIZAJE: lo que AtlasGeo aprende en el equipo del usuario
-#     (~/.atlasgeo/brain_learning/graph/). Es el que la WebUI muestra en 3D
-#     creciendo en tiempo real.
-#   Lo aprendido se escribe SIEMPRE en APRENDIZAJE; el BASE solo guarda skills y
-#   documentos (y solo desde un checkout del repo, de forma explicita). Reemplaza a Obsidian como almacen de memoria: scripts,
-#   lecciones, errores, documentos y jobs son nodos enlazados del grafo.
-# INPUTS: {"tipo/titulo/cuerpo": "nodos", "src/dst/rel": "aristas"}
-# OUTPUTS: {"nodos": "dict", "search": "resultados con capa y score"}
-# DEPENDENCIES: [brain.store, paths, tools.knowledge (modo)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Fachada del cerebro propio de AtlasGeo. Dos capas sobre GraphStore: - BASE: conocimiento del desarrollador,
+viaja con el paquete (atlasgeo_ai/brain_base/). Solo lectura en una instalacion del paquete; el LLM la
+consulta pero la WebUI NO la dibuja. - APRENDIZAJE: lo que AtlasGeo aprende en el equipo del usuario
+(~/.atlasgeo/brain_learning/graph/). Es el que la WebUI muestra en 3D creciendo en tiempo real. Lo aprendido
+se escribe SIEMPRE en APRENDIZAJE; el BASE solo guarda skills y documentos (y solo desde un checkout del repo,
+de forma explicita). Es el almacen de memoria de AtlasGeo: scripts, lecciones, errores, documentos y jobs son
+nodos enlazados del grafo."""
 
 from __future__ import annotations
 
@@ -26,10 +16,9 @@ from typing import Any, Iterable
 
 from atlasgeo_ai.brain.store import MAX_BODY, GraphStore, slugify
 
-
 ENV_BRAIN_BASE = "ATLASGEO_BRAIN_BASE"
 MAX_HISTORY = 20
-MAX_SECTIONS = 500         # secciones por documento (antes 40, y en silencio)
+MAX_SECTIONS = 500
 
 
 def base_root() -> Path:
@@ -47,13 +36,14 @@ def learning_root() -> Path:
     return brain_graph_dir()
 
 
-def _base_writable() -> bool:
-    try:
-        from atlasgeo_ai.tools.knowledge import base_writable
+def base_layer_writable() -> bool:
+    """¿Se puede escribir el cerebro BASE? Solo desde un checkout del código (no en una instalación del paquete).
 
-        return base_writable()
-    except Exception:  # noqa: BLE001
-        return False
+    No es un modo configurable: el BASE solo recibe skills y documentos y solo de forma explícita
+    (`skill sync-brain`, `ingest --base`); todo lo aprendido va al cerebro de aprendizaje."""
+    from atlasgeo_ai.paths import is_development_repo
+
+    return is_development_repo()
 
 
 # El cerebro BASE solo guarda conocimiento de SKILLS y DOCUMENTOS (y sus conceptos/secciones). Lecciones, errores,
@@ -74,7 +64,7 @@ class Brain:
     ) -> None:
         self.learning = learning or GraphStore(learning_root(), "learning", writable=True)
         # El BASE solo es escribible desde un checkout del código y solo con skills y documentos (ver BASE_TYPES).
-        writable = _base_writable() if base_writable is None else base_writable
+        writable = base_layer_writable() if base_writable is None else base_writable
         self.base = base or GraphStore(base_root(), "base", writable=writable)
 
     # ------------------------------------------------------------- capas
@@ -102,9 +92,21 @@ class Brain:
         self, src: str, dst: str, rel: str, *, weight: float = 1.0, layer: str | None = None,
         accumulate: bool = True,
     ) -> dict[str, Any]:
-        """`accumulate=False` fija el peso (sincronizaciones idempotentes: no infla la arista)."""
+        """`accumulate=False` fija el peso (sincronizaciones idempotentes: no infla la arista).
+
+        Los dos nodos deben existir: en la capa de la arista o, para una arista de APRENDIZAJE, tambien en el BASE
+        (lo aprendido puede apuntar a una skill o un documento de fabrica). Una arista del BASE solo une nodos del
+        BASE: al publicarlo no puede quedar apuntando a datos del usuario. ValueError si falta alguno."""
         store = self.layer(layer) if layer else self.write_store
+        missing = [n for n in (src, dst) if not self._linkable(store, n)]
+        if missing:
+            raise ValueError(f"no se puede enlazar en la capa '{store.layer}': no existe {', '.join(missing)}")
         return store.add_edge(src, dst, rel, weight=weight, accumulate=accumulate)
+
+    def _linkable(self, store: GraphStore, node_id: str) -> bool:
+        if store.get_node(node_id) is not None:
+            return True
+        return store is not self.base and self.base.get_node(node_id) is not None
 
     def _history_meta(self, node_id: str, summary: str, status: str = "") -> dict[str, Any]:
         """Historial de un nodo recurrente (leccion/error por tarea): cada repeticion se agrega en meta en vez de
@@ -253,7 +255,7 @@ def _chunks(text: str, size: int) -> list[str]:
     return out
 
 
-_BRAIN_CACHE: dict[tuple[str, str, str], Brain] = {}
+_BRAIN_CACHE: dict[tuple[str, str, bool], Brain] = {}
 _BRAIN_CACHE_MAX = 8
 _BRAIN_LOCK = threading.Lock()
 
@@ -264,7 +266,7 @@ def get_brain() -> Brain:
     Se cachea por (carpeta del grafo de aprendizaje, carpeta BASE, modo): evita crear dos GraphStore y
     releer el grafo entero en cada llamada; los stores se ponen al dia solos con `refresh()` incremental.
     Si cambian ATLASGEO_HOME o ATLASGEO_BRAIN_BASE, la clave cambia y se construye otro."""
-    writable = _base_writable()
+    writable = base_layer_writable()
     key = (str(learning_root()), str(base_root()), writable)
     with _BRAIN_LOCK:
         brain = _BRAIN_CACHE.get(key)

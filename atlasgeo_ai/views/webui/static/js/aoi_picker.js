@@ -57,7 +57,7 @@
   /* Mapa con el callejero de fondo (sin herramientas de dibujo): lo usan create() y otras vistas (Colab). */
   async function baseMap(el) {
     await leaflet();
-    const map = L.map(el, { center: [-10, -75], zoom: 5 });
+    const map = L.map(el, { center: [0, 0], zoom: 2 });   // vista mundial: cada vista centra luego en su AOI
     // La WebUI envía `Referrer-Policy: no-referrer`; OpenStreetMap exige un Referer en su política de uso y
     // responde «Access blocked 403» sin él. Las teselas piden SOLO el origen (http://127.0.0.1:puerto/), nada de rutas.
     const REF = 'strict-origin-when-cross-origin';

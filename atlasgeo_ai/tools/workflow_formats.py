@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_formats
-# DESCRIPTION: Lectura de los formatos NATIVOS de workflow de cada programa, sin abrirlo: Batch Process de
-#   Metashape (.xml), modelo de QGIS (.model3), caja de herramientas de ArcGIS Pro (.atbx; la .tbx antigua es
-#   binaria: se ejecuta pero no se leen sus pasos), modelo de ENVI Modeler (.model) y la receta propia de AtlasGeo
-#   (.atlas.json, ver tools/recipes.py). Devuelve los pasos en orden de ejecucion, las entradas que pide y las
-#   salidas, y valida lo que se puede comprobar antes de ejecutar.
-# INPUTS: {"path": "str ruta del workflow", "parametros": "dict valores de entrada"}
-# OUTPUTS: {"dict": "software, pasos, entradas, salidas, problemas"}
-# DEPENDENCIES: [xml.etree, zipfile, json]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Lectura de los formatos NATIVOS de workflow de cada programa, sin abrirlo: Batch Process de Metashape (.xml),
+modelo de QGIS (.model3), caja de herramientas de ArcGIS Pro (.atbx; la .tbx antigua es binaria: se ejecuta
+pero no se leen sus pasos), modelo de ENVI Modeler (.model) y la receta propia de AtlasGeo (.atlas.json, ver
+tools/recipes.py). Devuelve los pasos en orden de ejecucion, las entradas que pide y las salidas, y valida lo
+que se puede comprobar antes de ejecutar."""
 
 from __future__ import annotations
 

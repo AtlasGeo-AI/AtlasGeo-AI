@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: biblioteca_geo
-# DESCRIPTION: Metadatos geograficos de un archivo para la Biblioteca global: CRS, extension nativa y en WGS84
-#   (para buscar por lugar), resolucion, bandas y un subtipo orientativo (elevacion, imagen, nube, foto con GPS).
-#   De las fotos de dron lee el EXIF (GPS, camara, fecha) y el XMP del fabricante (altitud relativa, gimbal,
-#   RTK y su precision, velocidad, banda/longitud de onda e irradiancia en camaras multiespectrales).
-#   Solo LEE los encabezados (no carga pixeles) y nunca lanza: un archivo ilegible devuelve {"geo_error"}.
-# INPUTS: {"path": "Path archivo"}
-# OUTPUTS: {"dict": "crs, bbox, bbox_wgs84, res, bandas, subtipo, gps | geo_error"}
-# DEPENDENCIES: [rasterio, pillow, laspy (opcional)]
-# EPSG_TARGET: 4326 (bbox_wgs84); el resto en el CRS nativo
-# ==============================================================================
+"""Metadatos geograficos de un archivo para la Biblioteca global: CRS, extension nativa y en WGS84 (para buscar
+por lugar), resolucion, bandas y un subtipo orientativo (elevacion, imagen, nube, foto con GPS). De las fotos
+de dron lee el EXIF (GPS, camara, fecha) y el XMP del fabricante (altitud relativa, gimbal, RTK y su
+precision, velocidad, banda/longitud de onda e irradiancia en camaras multiespectrales). Solo LEE los
+encabezados (no carga pixeles) y nunca lanza: un archivo ilegible devuelve {"geo_error"}."""
 
 from __future__ import annotations
 

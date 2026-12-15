@@ -1,24 +1,17 @@
-# ==============================================================================
-# SCRIPT_ID: commands_doctor_cmd
-# DESCRIPTION: Comprobaciones del software GIS para `atlasgeo doctor`: ENVI (y si
-#   hay otra sesion abierta), ArcGIS Pro, QGIS, PDAL, GPU y puertos del gateway y
-#   la WebUI. Cada comprobacion devuelve (nivel, etiqueta, detalle) con nivel
-#   "ok" | "warn" | "err"; ninguna lanza excepciones ni arranca productos.
-# INPUTS: {}
-# OUTPUTS: {"checks": "list[tuple[str, str, str]]"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comprobaciones del software GIS para `atlasgeo doctor`: ENVI (y si hay otra sesion abierta), ArcGIS Pro, QGIS,
+PDAL, GPU y puertos del gateway y la WebUI. Cada comprobacion devuelve (nivel, etiqueta, detalle) con nivel
+"ok" | "warn" | "err"; ninguna lanza excepciones ni arranca productos."""
 
 from __future__ import annotations
 
-import glob
 import importlib.util
-import os
 import shutil
 import socket
 import subprocess
 import sys
+
+from atlasgeo_ai.builtin_mcps import osgeo_install
+from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT
 
 Check = tuple[str, str, str]
 
@@ -35,6 +28,7 @@ def check_envi() -> list[Check]:
     from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
     from atlasgeo_ai.builtin_mcps.envi.ops.session_ops import extension_info
     from atlasgeo_ai.builtin_mcps.envi.session import bridge, procs
+    from atlasgeo_ai.core.procs import running
 
     exe = install.find_exe()
     if exe is None:
@@ -45,7 +39,7 @@ def check_envi() -> list[Check]:
         out.append(("ok", "ENVI puente", f"extension AtlasGeo Bridge {bridge.BRIDGE_VERSION} instalada"))
     else:
         out.append(("warn", "ENVI puente", ext["extension_hint"]))
-    others = procs.running(procs.ENVI_PROCS)
+    others = running(procs.ENVI_PROCS)
     if others and bridge.state()["state"] != "alive":
         pids = ", ".join(f"{o['name']} PID {o['pid']}" for o in others)
         out.append(("warn", "ENVI sesion", f"hay un ENVI abierto sin el puente ({pids}): ENVI solo admite una sesion "
@@ -54,23 +48,25 @@ def check_envi() -> list[Check]:
 
 
 def check_arcgis() -> list[Check]:
-    from atlasgeo_ai.commands import arcgis_cmd
+    from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
 
-    v = arcgis_cmd.pro_version()
+    v = arcgis_bridge.pro_version()
     if sys.platform != "win32":
         return [("warn", "ArcGIS Pro", "solo existe en Windows")]
     if v is None:
         return [("warn", "ArcGIS Pro", "no detectado")]
-    ok = v[:2] >= arcgis_cmd.MIN_PRO
+    ok = v[:2] >= arcgis_bridge.MIN_PRO
     return [("ok" if ok else "warn", "ArcGIS Pro",
-             ".".join(map(str, v)) + ("" if ok else f" (el puente en vivo pide >= {'.'.join(map(str, arcgis_cmd.MIN_PRO))})"))]
+             ".".join(map(str, v)) + ("" if ok else f" (el puente en vivo pide >= {'.'.join(map(str, arcgis_bridge.MIN_PRO))})"))]
+
+
+QGIS_EXECUTABLES = ("qgis", "qgis-bin", "qgis-ltr", "qgis-ltr-bin")
 
 
 def check_qgis() -> list[Check]:
-    exe = shutil.which("qgis") or shutil.which("qgis-bin") or shutil.which("qgis-ltr")
-    if not exe and os.name == "nt":
-        hits = sorted(glob.glob(r"C:\Program Files\QGIS*\bin\qgis-bin.exe") + glob.glob(r"C:\OSGeo4W*\bin\qgis-bin.exe"))
-        exe = hits[-1] if hits else None
+    exe = next((hit for name in QGIS_EXECUTABLES if (hit := shutil.which(name))), None)
+    if not exe:
+        exe = osgeo_install.find_executable(*(f"{name}.exe" for name in QGIS_EXECUTABLES))
     return [("ok", "QGIS", exe)] if exe else [("warn", "QGIS", "no detectado (el MCP de QGIS no podra conectar)")]
 
 
@@ -116,7 +112,7 @@ def check_extras() -> list[Check]:
     return out
 
 
-def check_ports(gateway_port: int | None = None, ui_port: int = 8787) -> list[Check]:
+def check_ports(gateway_port: int | None = None, ui_port: int = WEBUI_DEFAULT_PORT) -> list[Check]:
     out: list[Check] = []
     if gateway_port is None:
         try:

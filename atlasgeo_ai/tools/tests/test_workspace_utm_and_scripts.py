@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_workspace_utm_and_scripts_tests
-# DESCRIPTION: Tests de (1) zona UTM por workspace (.atlasgeo/workspace.json + registro
-#   del perfil, CLI/WebUI/edicion) y (2) persistencia de scripts reutilizables sin
-#   duplicados, con contrato, soporte .js (GEE) e indice en el cerebro.
-#   Perfil y config del usuario redirigidos a tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "gateway.workspace.parse_utm/add_workspace, script_registry.persist_reusable"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: EPSG:327xx
-# ==============================================================================
+"""Tests de (1) zona UTM por workspace (.atlasgeo/workspace.json + registro del perfil, CLI/WebUI/edicion) y (2)
+persistencia de scripts reutilizables sin duplicados, con contrato, soporte .js (GEE) e indice en el cerebro.
+Perfil y config del usuario redirigidos a tmp_path."""
 
 from __future__ import annotations
 
@@ -21,9 +13,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sandbox import parse_contract_header  # noqa: E402
-from atlasgeo_ai.gateway import workspace as ws  # noqa: E402
-from atlasgeo_ai.tools import config_store, console, resources, script_registry as reg  # noqa: E402
+from atlasgeo_ai.core import config_store
+from atlasgeo_ai.executor.sandbox import parse_contract_header
+from atlasgeo_ai.tools import resources
+from atlasgeo_ai.tools import script_registry as reg
+from atlasgeo_ai.views.webui import jobs
+from atlasgeo_ai.workspaces import workspace as ws
 
 
 @pytest.fixture()
@@ -106,12 +101,12 @@ def test_webui_job_crear_y_editar_con_zona(profile):
             self.lines.append((kind, msg))
 
     j = Job()
-    asyncio.run(console.h_add_workspace(j, {"name": "web", "path": str(profile / "web"), "create": True, "utm_zone": "18S"}))
+    asyncio.run(jobs.h_add_workspace(j, {"name": "web", "path": str(profile / "web"), "create": True, "utm_zone": "18S"}))
     assert any("18S" in m for _, m in j.lines)
-    asyncio.run(console.h_edit_workspace(Job(), {"name": "web", "new_name": "", "utm_zone": "17S"}))
+    asyncio.run(jobs.h_edit_workspace(Job(), {"name": "web", "new_name": "", "utm_zone": "17S"}))
     assert resources.list_workspaces(config_store.AtlasConfig())["web"]["epsg"] == 32717
     with pytest.raises(SystemExit):
-        asyncio.run(console.h_edit_workspace(Job(), {"name": "web", "utm_zone": "99S"}))
+        asyncio.run(jobs.h_edit_workspace(Job(), {"name": "web", "utm_zone": "99S"}))
 
 
 def test_el_llm_ve_la_zona_en_workspace_list(profile):
@@ -133,7 +128,6 @@ def aislado(profile, monkeypatch):
     registered = []
     monkeypatch.setattr(reg, "remember", lambda path, server: registered.append((Path(path).stem, Path(path).suffix)) or "")
     # Sin los scripts reales del cerebro BASE del repo (ya se resuelven: antes fallaban con KeyError).
-    monkeypatch.setattr(reg, "brain_script_dirs", lambda: [])
     return registered
 
 
@@ -182,7 +176,7 @@ def test_run_generated_script_rechaza_javascript(profile, aislado, monkeypatch):
 
     root = profile / "gs"
     reg.persist_reusable("var a = 1;\n", "solo_js", "gee", "d", lang="js", runtime_root=root)
-    monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(root))
+    monkeypatch.setattr(local_tools.scripts, "_scripts_root", lambda: Path(root))
     out = asyncio.run(local_tools._handle_run_script(None, None, None, {"script_id": "solo_js"}))
     assert out["isError"] and "JavaScript" in out["content"][0]["text"]
 
@@ -223,7 +217,7 @@ def test_webui_y_cli_exigen_la_zona(profile):
             pass
 
     with pytest.raises(SystemExit) as e:
-        asyncio.run(console.h_add_workspace(Job(), {"name": "w", "path": str(profile / "w"), "create": True}))
+        asyncio.run(jobs.h_add_workspace(Job(), {"name": "w", "path": str(profile / "w"), "create": True}))
     assert "obligatoria" in str(e.value)
     assert not (profile / "w").exists()
 
@@ -248,3 +242,12 @@ def test_api_upload_ya_no_crea_proyectos(profile):
                data={"project": "nuevo", "target_path": str(profile / "nuevo"), "utm_zone": "18S", "ingest": "0"})
     assert r.status_code == 400
     assert not (profile / "nuevo").exists()
+
+
+def test_persist_reusable_registra_el_servidor_de_su_carpeta(profile, monkeypatch):
+    """Un servidor con caracteres raros se guarda en su carpeta saneada y se registra con ESE nombre: si no,
+    sync_brain crearia otro nodo y marcaria el primero como perdido."""
+    seen = []
+    monkeypatch.setattr(reg, "remember", lambda path, server: seen.append(server) or "")
+    res = reg.persist_reusable(PY, "mi_script", "Mi Server", "Calcula algo util", runtime_root=profile / "gs")
+    assert Path(res["path"]).parent.name == "Mi_Server" and seen == ["Mi_Server"]

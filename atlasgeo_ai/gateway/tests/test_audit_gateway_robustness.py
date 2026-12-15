@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_audit_robustness_tests
-# DESCRIPTION: Auditoria de seguridad/robustez del gateway: tope de memoria de
-#   las consultas SpatiaLite (zeroblob/printf), catalogo de workspace con
-#   entradas hostiles (path traversal), pathguard con NUL/ruta vacia, nombre de
-#   workspace con '..' al crear, y workspace_catalog con catalogo corrupto.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "regresiones de la auditoria"}
-# DEPENDENCIES: [pytest, aiosqlite]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad/robustez del gateway: tope de memoria de las consultas SpatiaLite (zeroblob/printf),
+catalogo de workspace con entradas hostiles (path traversal), pathguard con NUL/ruta vacia, nombre de
+workspace con '..' al crear, y workspace_catalog con catalogo corrupto."""
 
 from __future__ import annotations
 
@@ -22,8 +14,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import local_tools as lt  # noqa: E402
-from atlasgeo_ai.gateway import pathguard, spatial, workspace  # noqa: E402
+from atlasgeo_ai.gateway import local_tools as lt
+from atlasgeo_ai.databases import spatial
+from atlasgeo_ai.workspaces import pathguard, workspace
 
 
 def _plain_db(path: Path, rows: int = 3) -> Path:
@@ -74,7 +67,7 @@ def test_funcion_de_archivo_spatialite_no_llega_al_motor(tmp_path):
 
 def _fake_ws(monkeypatch, root: Path, catalog: dict):
     monkeypatch.setattr(workspace, "active_workspaces", lambda: ["ws"])
-    monkeypatch.setattr(workspace, "_workspace_root", lambda name: root)
+    monkeypatch.setattr(workspace, "workspace_root", lambda name: root)
     monkeypatch.setattr(workspace, "get_catalog", lambda name: catalog)
 
 
@@ -123,7 +116,7 @@ def test_pathguard_workspace_con_ruta_vacia_no_convierte_cwd_en_workspace(monkey
         def list_workspaces(self):
             return {"vacio": {"path": ""}, "nulo": {"path": None}, "num": {"path": 5}}
 
-    import atlasgeo_ai.tools.config_store as cs
+    import atlasgeo_ai.core.config_store as cs
 
     monkeypatch.setattr(cs, "AtlasConfig", lambda: _Cfg())
     assert pathguard._roots() == {}

@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_ml_models
-# DESCRIPTION: Persistencia de modelos de clasificación LiDAR: rutas, metadatos, carga y guardado.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Persistencia de modelos de clasificación LiDAR: rutas, metadatos, carga y guardado."""
 
 from __future__ import annotations
@@ -20,11 +12,10 @@ from typing import Any
 import numpy as np
 
 from atlasgeo_ai.builtin_mcps.lidar.classify.ml.features import FEATURE_NAMES
+from atlasgeo_ai.paths import lidar_models_dir
 
 
 def models_dir() -> Path:
-    from atlasgeo_ai.paths import lidar_models_dir
-
     return lidar_models_dir()
 
 

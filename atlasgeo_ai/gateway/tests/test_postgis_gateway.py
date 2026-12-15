@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_postgis_tests
-# DESCRIPTION: Tests de gateway/postgis.py sin servidor: parametros de conexion (contrasenas con
-#   caracteres especiales), pool por nombre con lock e invalidacion por cambio de credenciales,
-#   cierre de todos los pools, limite acotado y alias "table" entre comillas.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "pool, credenciales, limit, SQL"}
-# DEPENDENCIES: [pytest, asyncpg]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de databases/postgis.py sin servidor: parametros de conexion (contrasenas con caracteres especiales), pool
+por nombre con lock e invalidacion por cambio de credenciales, cierre de todos los pools, limite acotado y
+alias "table" entre comillas."""
 
 from __future__ import annotations
 
@@ -20,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 pytest.importorskip("asyncpg")
-from atlasgeo_ai.gateway import postgis as pgw  # noqa: E402
+from atlasgeo_ai.databases import postgis as pgw
 
 
 class FakePool:

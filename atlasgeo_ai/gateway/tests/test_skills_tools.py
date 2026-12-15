@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_skills_tools_tests
-# DESCRIPTION: list_skills/read_skill son tools del gateway (no de un MCP): listan las skills de fabrica y del
-#   usuario, leen por ruta o por name, la de fabrica gana ante una ruta repetida y nunca salen de sus carpetas.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "listado, lectura, prioridad y path traversal"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""list_skills/read_skill son tools del gateway (no de un MCP): listan las skills de fabrica y del usuario, leen
+por ruta o por name, la de fabrica gana ante una ruta repetida y nunca salen de sus carpetas."""
 
 from __future__ import annotations
 

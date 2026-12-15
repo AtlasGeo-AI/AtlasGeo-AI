@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_colab
-# DESCRIPTION: Endpoints de la pestaña Colab: sesion de Google y ajustes, maquina (conectar, detener, interrumpir,
-#   reiniciar), ejecutar codigo en segundo plano, historial de ejecuciones (del usuario, del LLM y de workflows, que la
-#   pestaña consulta para mostrarlas en vivo), sus figuras y HTML (mapas, tablas) servidos aislados, y archivos de la
-#   maquina (listar, subir, bajar al workspace). La logica es la del motor de Colab, compartida con el MCP.
-# INPUTS: {"code": "str", "accelerator": "str", "remote": "str", "workspace": "str"}
-# OUTPUTS: {"json": "estado, registros de ejecucion o archivos"}
-# DEPENDENCIES: [fastapi, builtin_mcps.colab.engine]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Endpoints de la pestaña Colab: sesion de Google y ajustes, maquina (conectar, detener, interrumpir,
+reiniciar), ejecutar codigo en segundo plano, historial de ejecuciones (del usuario, del LLM y de workflows,
+que la pestaña consulta para mostrarlas en vivo), sus figuras y HTML (mapas, tablas) servidos aislados, y
+archivos de la maquina (listar, subir, bajar al workspace). La logica es la del motor de Colab, compartida con
+el MCP."""
 
 from __future__ import annotations
 
@@ -28,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from atlasgeo_ai.builtin_mcps.colab.engine import auth, drive, geo, notebook, report, runtimes, scripts, session, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
 from atlasgeo_ai.gateway import gis_open
-from atlasgeo_ai.views.webui.routes.common import workspace_roots
+from atlasgeo_ai.views.webui.routes.common import copy_upload, workspace_roots
 
 log = logging.getLogger(__name__)
 SHUTDOWN_REASON = "WebUI cerrada"
@@ -199,8 +193,11 @@ async def api_colab_files(path: str = "") -> JSONResponse:
 async def _spool(file: UploadFile, default_name: str) -> Path:
     """Copia lo que sube el navegador a una carpeta temporal propia (la borra `_using_spooled`)."""
     tmp = Path(tempfile.mkdtemp(prefix=SPOOL_PREFIX)) / Path(file.filename or default_name).name
-    with tmp.open("wb") as fh:
-        await asyncio.to_thread(shutil.copyfileobj, file.file, fh)
+    try:                       # mismo tope que el resto de subidas de la WebUI
+        await asyncio.to_thread(copy_upload, file.file, tmp)
+    except BaseException:     # subida cortada, demasiado grande o disco lleno: la carpeta no llega a `_using_spooled`
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+        raise
     return tmp
 
 
@@ -218,15 +215,11 @@ async def api_colab_upload(file: UploadFile = File(...), remote: str = Form(""))
     return await _call(_using_spooled, tmp, lambda p: session.shared().contents().upload(p, remote or p.name))
 
 
-def _download(remote: str, workspace: str) -> dict[str, Any]:
-    root = settings.workspace_root(workspace_roots(), workspace)
-    return session.shared().contents().download(remote, settings.download_dest(root, remote))
-
-
 @router.post("/api/colab/download")
 async def api_colab_download(payload: dict[str, Any]) -> JSONResponse:
     """Baja un archivo de la maquina a <workspace>/outputs/colab/ (sin sobrescribir)."""
-    return await _call(_download, str(payload.get("remote") or ""), str(payload.get("workspace") or ""))
+    return await _call(session.shared().download_to_workspace, str(payload.get("remote") or ""), workspace_roots(),
+                       str(payload.get("workspace") or ""))
 
 
 # ------------------------------------------------------------------ carpeta de Drive

@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_hooks
-# DESCRIPTION: Ganchos "fire and forget" para que el cerebro crezca solo cuando
-#   ocurre algo aprendible fuera del gateway (instalar una skill, convertir
-#   un documento). NUNCA lanzan: aprender es un extra, no debe romper la accion
-#   principal. Escriben en la capa de escritura segun el modo.
-# INPUTS: {"kind": "skill", "name": "str"}
-# OUTPUTS: {"str|None": "id del nodo creado"}
-# DEPENDENCIES: [brain.brain]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Ganchos "fire and forget" para que el cerebro crezca solo cuando ocurre algo aprendible fuera del gateway
+(instalar una skill, convertir un documento). NUNCA lanzan: aprender es un extra, no debe romper la accion
+principal. Escriben en la capa de escritura segun el modo."""
 
 from __future__ import annotations
 

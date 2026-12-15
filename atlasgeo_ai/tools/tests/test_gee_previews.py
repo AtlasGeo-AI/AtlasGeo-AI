@@ -14,9 +14,10 @@ PREVIEW = {"tile_url": "https://earthengine.googleapis.com/v1/x/tiles/{z}/{x}/{y
 
 @pytest.fixture()
 def ws(tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import gee_recipes
+    from atlasgeo_ai.tools import gee_inputs, gee_previews
 
-    monkeypatch.setattr(gee_recipes, "_workspace_root", lambda name: tmp_path if name == "ws" else None)
+    for module in (gee_inputs, gee_previews):
+        monkeypatch.setattr(module, "registered_root", lambda name: tmp_path if name == "ws" else None)
     return tmp_path
 
 
@@ -98,7 +99,7 @@ def test_run_del_editor_una_vista_previa_por_imagen(ws, monkeypatch):
 def test_ruta_run_exige_workspace_area_y_params_validos(ws, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from atlasgeo_ai.tools import gee_recipes, gee_running
+    from atlasgeo_ai.tools import gee_inputs, gee_running
     from atlasgeo_ai.views.webui import server
     from atlasgeo_ai.views.webui.routes import gee as gee_routes
 
@@ -107,9 +108,9 @@ def test_ruta_run_exige_workspace_area_y_params_validos(ws, monkeypatch):
     monkeypatch.setattr(gee_routes, "workspace_roots", lambda **k: {"ws": ws})
     body = {"workspace": "ws", "code": code, "mode": "preview"}
     assert client.post("/api/gee/run", json={**body, "workspace": "otro"}).status_code == 400
-    monkeypatch.setattr(gee_recipes, "load_context", lambda w: {"aoi": None})
+    monkeypatch.setattr(gee_inputs, "load_context", lambda w: {"aoi": None})
     assert "area activa" in client.post("/api/gee/run", json=body).json()["error"]
-    monkeypatch.setattr(gee_recipes, "load_context", lambda w: {"aoi": {"path": "aoi.geojson", "region_filter": ""}})
+    monkeypatch.setattr(gee_inputs, "load_context", lambda w: {"aoi": {"path": "aoi.geojson", "region_filter": ""}})
     got = {}
     monkeypatch.setattr(op_preview, "_preview_code_impl", lambda *a: got.setdefault("args", a) and {"status": "ok"})
     assert client.post("/api/gee/run", json=body).json() == {"status": "ok"}
@@ -131,12 +132,12 @@ def test_ruta_run_exportar_descarga_el_export_al_workspace(ws, monkeypatch):
     from fastapi.testclient import TestClient
 
     from atlasgeo_ai.builtin_mcps.gee.engine import op_run_code
-    from atlasgeo_ai.tools import gee_recipes, gee_running
+    from atlasgeo_ai.tools import gee_inputs, gee_running
     from atlasgeo_ai.views.webui import server
     from atlasgeo_ai.views.webui.routes import gee as gee_routes
 
     monkeypatch.setattr(gee_routes, "workspace_roots", lambda **k: {"ws": ws})
-    monkeypatch.setattr(gee_recipes, "load_context", lambda w: {"aoi": {"path": "aoi.geojson", "region_filter": ""}})
+    monkeypatch.setattr(gee_inputs, "load_context", lambda w: {"aoi": {"path": "aoi.geojson", "region_filter": ""}})
     got = {}
 
     def fake_run(*args, **kwargs):
@@ -172,3 +173,18 @@ def test_el_editor_ve_la_ultima_corrida_aunque_ya_termino(tmp_path, monkeypatch)
     assert gee_running.current() == [{"name": "uno", "lang": "js", "running": False, "code": "print(1);"}]
     gee_running.start("print(2);", "js", "dos")                      # empieza otra: la terminada se va
     assert [(r["name"], r["running"]) for r in gee_running.current()] == [("dos", True)]
+
+
+def test_una_corrida_huerfana_no_queda_en_ejecucion_para_siempre(tmp_path, monkeypatch):
+    """Si el gateway murio a medias, su script quedaba "en ejecucion" en el editor; la siguiente corrida lo quita."""
+    import os
+    import time
+
+    from atlasgeo_ai.tools import gee_running
+
+    monkeypatch.setattr(gee_running, "running_dir", lambda: tmp_path)
+    huerfana = tmp_path / "viejo.js"
+    huerfana.write_text("print(1)")
+    os.utime(huerfana, (time.time() - 2 * 3600,) * 2)
+    nueva = gee_running.start("print(2)", "js", "nuevo")
+    assert not huerfana.exists() and nueva.exists()

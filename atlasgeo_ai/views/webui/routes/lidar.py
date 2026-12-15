@@ -1,11 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_lidar
-# DESCRIPTION: Endpoints REST del visor LiDAR (preview, stage, commit, descarga, modelos) (extraido de views/webui/server.py; mismo comportamiento).
-# INPUTS: {"request": "HTTP"}
-# OUTPUTS: {"response": "JSON/archivo"}
-# DEPENDENCIES: [fastapi]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Endpoints REST del visor LiDAR (preview, stage, commit, descarga, modelos) (extraido de views/webui/server.py;
+mismo comportamiento)."""
 
 from __future__ import annotations
 
@@ -16,7 +10,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
-from atlasgeo_ai.tools import console, lidar_stage
+from atlasgeo_ai.tools import lidar_stage
+from atlasgeo_ai.views.webui import jobs
 from atlasgeo_ai.views.webui.routes.common import _abs, _within, clamp_int, clean_path
 
 router = APIRouter()
@@ -29,7 +24,7 @@ MAX_PREVIEW_SIDE = 4000
 async def api_lidar_files(workspace: str = "") -> JSONResponse:
     """Nubes .las/.laz leidas del disco (incluye las que acaba de crear un job), SOLO de workspaces
     activos. Con `workspace` devuelve unicamente las de ese workspace (debe estar activo)."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.tools.lidar_files import scan_lidar_files
 
     active = AtlasConfig().get_active_workspaces()
@@ -50,7 +45,7 @@ async def api_lidar_preview(payload: dict[str, Any]) -> JSONResponse:
     """Lee un archivo LAS/LAZ y devuelve una muestra ligera (submuestreada si
     hace falta) apta para dibujar en un <canvas>: puntos [x_norm, y_norm,
     clasificación] con X/Y normalizados a [0,1] y el histograma de clases
-    presentes. Ver `_las_preview_impl` en atlasgeo_ai/builtin_mcps/lidar/points/info.py."""
+    presentes. Ver `las_preview_impl` en atlasgeo_ai/builtin_mcps/lidar/points/info.py."""
     raw = clean_path(payload.get("path"))
     if not raw:
         return JSONResponse({"error": "'path' requerido"}, status_code=400)
@@ -61,9 +56,9 @@ async def api_lidar_preview(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"error": "ruta fuera de workspaces/repo"}, status_code=403)
     max_points = clamp_int(payload.get("max_points") or 30000, 30000, 100, MAX_PREVIEW_POINTS)
 
-    from atlasgeo_ai.builtin_mcps.lidar.points.info import _las_preview_impl
+    from atlasgeo_ai.builtin_mcps.lidar.points.info import las_preview_impl
 
-    rep = await asyncio.to_thread(_las_preview_impl, str(path), max_points)
+    rep = await asyncio.to_thread(las_preview_impl, str(path), max_points)
     if "error" in rep:
         return JSONResponse(rep, status_code=400)
     rep["staged"] = lidar_stage.is_staged(path)
@@ -79,9 +74,9 @@ async def api_lidar_dem_preview(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"error": f"archivo no encontrado: {path}"}, status_code=404)
     if not (_within(path) or lidar_stage.is_staged(path)):
         return JSONResponse({"error": "ruta fuera de workspaces/repo"}, status_code=403)
-    from atlasgeo_ai.builtin_mcps.lidar.raster.preview import _dem_preview_impl
+    from atlasgeo_ai.builtin_mcps.lidar.raster.preview import dem_preview_impl
 
-    rep = await asyncio.to_thread(_dem_preview_impl, str(path), clamp_int(payload.get("max_side") or 300, 300, 8, MAX_PREVIEW_SIDE))
+    rep = await asyncio.to_thread(dem_preview_impl, str(path), clamp_int(payload.get("max_side") or 300, 300, 8, MAX_PREVIEW_SIDE))
     if "error" in rep:
         return JSONResponse(rep, status_code=400)
     rep["staged"] = lidar_stage.is_staged(path)
@@ -99,9 +94,9 @@ async def api_lidar_live_preview(payload: dict[str, Any]) -> JSONResponse:
     if not live.is_file():
         return JSONResponse({"error": "Aún no hay zonas terminadas para mostrar"}, status_code=404)
     src = lidar_stage.source_of(out)
-    from atlasgeo_ai.builtin_mcps.lidar.points.info import _las_preview_impl
+    from atlasgeo_ai.builtin_mcps.lidar.points.info import las_preview_impl
 
-    rep = await asyncio.to_thread(_las_preview_impl, str(live), clamp_int(payload.get("max_points") or 30000, 30000, 100, MAX_PREVIEW_POINTS), src)
+    rep = await asyncio.to_thread(las_preview_impl, str(live), clamp_int(payload.get("max_points") or 30000, 30000, 100, MAX_PREVIEW_POINTS), src)
     if "error" in rep:
         return JSONResponse(rep, status_code=400)
     rep.update(staged=False, live=True, source=src)
@@ -142,7 +137,7 @@ async def api_lidar_commit(payload: dict[str, Any]) -> JSONResponse:
         dest = await asyncio.to_thread(lidar_stage.commit, str(path), str(payload.get("name") or ""))
     except (FileNotFoundError, OSError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
-    name = console._workspace_containing(Path(dest))
+    name = jobs._workspace_containing(Path(dest))
     if name:
         from atlasgeo_ai.tools import resources
 

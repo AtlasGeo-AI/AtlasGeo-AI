@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: installer_postgis_local_tests
-# DESCRIPTION: _setup_postgis_local: sin TTY no pregunta nada (requiere_interactivo)
-#   y no sobrescribe un alias existente sin confirmacion.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "estados de _setup_postgis_local"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""_setup_postgis_local: sin TTY no pregunta nada (requiere_interactivo) y no sobrescribe un alias existente sin
+confirmacion."""
 
 from __future__ import annotations
 
@@ -17,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import installer  # noqa: E402
+from atlasgeo_ai.tools import installer
 
 
 @pytest.fixture()
@@ -60,7 +53,7 @@ def test_alias_existente_no_se_sobrescribe_sin_confirmar(monkeypatch, pg_instala
         def add_postgis_conn(self, *a, **k):
             raise AssertionError("no debe sobrescribir")
 
-    monkeypatch.setattr("atlasgeo_ai.tools.config_store.AtlasConfig", FakeCfg)
+    monkeypatch.setattr("atlasgeo_ai.core.config_store.AtlasConfig", FakeCfg)
     monkeypatch.setattr("builtins.input", lambda *a: (_ for _ in ()).throw(AssertionError("no debe preguntar")))
     out = installer._setup_postgis_local(yes=True)
     assert out["estado"] == "alias_existente" and out["conn"] == "postgis_local"

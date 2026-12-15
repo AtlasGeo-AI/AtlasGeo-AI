@@ -1,16 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: core_job_orchestrator
-# DESCRIPTION: Ciclo de vida de trabajos orquestados por el gateway (Fase 2.1
-#   del plan de desarrollo): scripts, consultas o pipelines multi-paso
-#   lanzados por herramientas MCP que quieren progreso/estado visible en la
-#   WebUI en tiempo real (vía EventBus) y linaje automático en Obsidian al
-#   terminar (Regla Memory-First). Distinto de `atlasgeo_ai.tools.console.Job`,
-#   que es el motor de trabajos deterministas de la WebUI (skills,
-#   dependencias, etc.) — ese ya funciona y no se toca aquí.
-# INPUTS: {"name": "str", "parent_job_id": "str | None"}
-# OUTPUTS: {"Job": "id, status, steps, output_files"}
-# DEPENDENCIES: [asyncio]
-# ==============================================================================
+"""Ciclo de vida de trabajos orquestados por el gateway: scripts, consultas o pipelines multi-paso lanzados por
+herramientas MCP que quieren progreso/estado visible en la WebUI en tiempo real (vía EventBus) y linaje
+automático en el cerebro al terminar (Regla Memory-First). Distinto de `atlasgeo_ai.views.webui.jobs.Job`, que es
+el motor de trabajos deterministas de la WebUI (skills, dependencias, etc.)."""
 
 from __future__ import annotations
 
@@ -53,7 +44,7 @@ class Job:
     started_at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
     finished_at: str | None = None
     output_files: list[str] = field(default_factory=list)
-    memory_note: str | None = None
+    brain_node: str | None = None      # id de la leccion o el error que el cerebro guardo del job
     parent_job_id: str | None = None
     error: str | None = None
     params: dict[str, Any] = field(default_factory=dict)
@@ -68,7 +59,7 @@ class Job:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "output_files": self.output_files,
-            "memory_note": self.memory_note,
+            "brain_node": self.brain_node,
             "parent_job_id": self.parent_job_id,
             "error": self.error,
             "params": self.params,
@@ -96,22 +87,26 @@ def _first_text(result: dict[str, Any]) -> str:
 
 class JobOrchestrator:
     """Registro central de Jobs con notificación por EventBus y linaje
-    automático en Obsidian al finalizar (éxito o error)."""
+    automático en el cerebro al finalizar (éxito o error)."""
 
     def __init__(
         self,
         event_bus: EventBus,
-        vault: Any = None,
+        knowledge: Any = None,
         logger: Any = None,
         *,
         max_jobs: int = 200,
     ) -> None:
         self.event_bus = event_bus
-        self.vault = vault
+        self.knowledge = knowledge
         self.logger = logger
         self._jobs: dict[str, Job] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._max_jobs = max_jobs
+
+    def active_count(self) -> int:
+        """Jobs con su tarea todavia en curso."""
+        return sum(1 for task in self._tasks.values() if not task.done())
 
     def create(self, name: str, *, parent_job_id: str | None = None) -> Job:
         job = Job(name=name, parent_job_id=parent_job_id)
@@ -193,7 +188,7 @@ class JobOrchestrator:
         lineage: bool = True,
     ) -> Job:
         """Ejecuta ``coro_fn(job)`` como task supervisada: publica job_started/
-        job_done en el EventBus y registra linaje automático en el vault
+        job_done en el EventBus y registra linaje automático en el cerebro
         (Regla Memory-First) al terminar, sin que el llamador tenga que
         acordarse de hacerlo."""
         task = asyncio.get_running_loop().create_task(
@@ -253,7 +248,7 @@ class JobOrchestrator:
                 "job_done",
                 {
                     "id": job.id, "status": job.status, "error": job.error,
-                    "output_files": job.output_files, "memory_note": job.memory_note,
+                    "output_files": job.output_files, "brain_node": job.brain_node,
                     "duration_s": round(duration, 2),
                 },
             )
@@ -270,10 +265,10 @@ class JobOrchestrator:
     def _log_lineage(
         self, job: Job, sources: list[str], params: dict[str, Any], duration: float
     ) -> None:
-        if self.vault is None:
+        if self.knowledge is None:
             return
         with contextlib.suppress(Exception):
-            note_path = self.vault.log_execution(
+            job.brain_node = self.knowledge.log_execution(
                 task=job.name,
                 status=job.status,
                 summary=(
@@ -291,7 +286,6 @@ class JobOrchestrator:
                 duration_seconds=duration,
                 tags=["job_orchestrator", job.status],
             )
-            job.memory_note = note_path
 
     async def cancel(self, job_id: str) -> bool:
         task = self._tasks.get(job_id)

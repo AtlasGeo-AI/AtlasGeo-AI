@@ -1,19 +1,12 @@
-# ==============================================================================
-# SCRIPT_ID: biblioteca
-# DESCRIPTION: Biblioteca global de datos. El usuario registra carpetas con un ALIAS (por lugar o proyecto,
-#   p. ej. "Oxapampa") y su sistema de coordenadas (EPSG:4326 o una zona UTM); AtlasGeo las escanea y anota de
-#   cada archivo su tipo, CRS, extension en WGS84 y resolucion, para encontrar datos POR LUGAR desde cualquier
-#   workspace. Contiene rasters, nubes de puntos, fotos (con GPS y grupos de fotos), scripts, documentos y
-#   otros; NO bases de datos ni vectores (seccion Bases de datos), proyectos de programas ni workflows (seccion
-#   Workflows): esos se omiten y se cuentan. Los datos no se copian ni se modifican (SOLO LECTURA para el LLM).
-#   Registro: ~/.atlasgeo/biblioteca/registro.json; catalogo por carpeta: ~/.atlasgeo/biblioteca/<slug>.json.
-#   Una de las carpetas puede ser la CARPETA DE SCRIPTS: ahi se guardan (una subcarpeta por servidor) los scripts
-#   que el usuario pide guardar de los servidores sin toolbox AtlasGeo-AI.
-# INPUTS: {"nombre": "str alias", "ruta": "str carpeta del usuario", "crs": "str EPSG:4326 o zona UTM"}
-# OUTPUTS: {"dict": "registro, catalogo, resultados de busqueda o recurso resuelto"}
-# DEPENDENCIES: [gateway.workspace (escaner), tools.biblioteca_geo, tools.config_store]
-# EPSG_TARGET: 4326 para bbox de busqueda; los datos quedan en su CRS nativo
-# ==============================================================================
+"""Biblioteca global de datos. El usuario registra carpetas con un ALIAS (por lugar o proyecto, p. ej.
+"Oxapampa") y su sistema de coordenadas (EPSG:4326 o una zona UTM); AtlasGeo las escanea y anota de cada
+archivo su tipo, CRS, extension en WGS84 y resolucion, para encontrar datos POR LUGAR desde cualquier
+workspace. Contiene rasters, nubes de puntos, fotos (con GPS y grupos de fotos), scripts, documentos y otros;
+NO bases de datos ni vectores (seccion Bases de datos), proyectos de programas ni workflows (seccion
+Workflows): esos se omiten y se cuentan. Los datos no se copian ni se modifican (SOLO LECTURA para el LLM).
+Registro: ~/.atlasgeo/biblioteca/registro.json; catalogo por carpeta: ~/.atlasgeo/biblioteca/<slug>.json. Una
+de las carpetas puede ser la CARPETA DE SCRIPTS: ahi se guardan (una subcarpeta por servidor) los scripts que
+el usuario pide guardar de los servidores sin toolbox AtlasGeo-AI."""
 
 from __future__ import annotations
 
@@ -23,11 +16,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.gateway.workspace import CATEGORY_ORDER, scan_folder_ex, slugify
-from atlasgeo_ai.paths import biblioteca_dir
+from atlasgeo_ai.core.config_store import atomic_write_text, file_lock, read_json_or_quarantine
+from atlasgeo_ai.paths import biblioteca_dir, biblioteca_registry_path
 from atlasgeo_ai.tools import biblioteca_geo
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock, read_json_or_quarantine
 from atlasgeo_ai.tools.workflows import workflow_software
+from atlasgeo_ai.workspaces.workspace import CATEGORY_ORDER, scan_folder_ex, slugify
 
 GRUPOS_FOTOS = "grupos_fotos"   # una entrada por carpeta con fotos con GPS (p. ej. un vuelo de dron)
 # Lo que NO va en la Biblioteca (tiene su propia seccion): bases de datos y vectores -> "Bases de datos";
@@ -51,7 +44,7 @@ _NAME_RE = re.compile(r"^[\w .\-()áéíóúñÁÉÍÓÚÑ]{1,60}$")
 
 
 def registro_path() -> Path:
-    return biblioteca_dir() / "registro.json"
+    return biblioteca_registry_path()
 
 
 def _catalog_path(slug: str) -> Path:
@@ -119,7 +112,7 @@ def set_scripts_folder(nombre: str | None) -> dict[str, Any]:
 def parse_crs(value: str) -> dict[str, Any]:
     """Sistema de la carpeta: EPSG:4326 (geograficas) o una zona UTM WGS84 ('18S', '32718', 'EPSG:32718').
     ValueError si no se entiende o esta vacio."""
-    from atlasgeo_ai.gateway.workspace import parse_utm
+    from atlasgeo_ai.workspaces.workspace import parse_utm
 
     raw = str(value or "").strip()
     if not raw:
@@ -175,7 +168,7 @@ def _write_catalog(nombre: str, entry: dict[str, Any], catalog: dict[str, list[d
 
 def _check_scope(root: Path) -> str | None:
     """La Biblioteca no se mezcla con los workspaces (alcances distintos) ni consigo misma."""
-    from atlasgeo_ai.gateway.pathguard import workspace_containing, workspace_roots
+    from atlasgeo_ai.workspaces.pathguard import workspace_containing, workspace_roots
 
     ws = workspace_containing(root)
     if ws:
@@ -267,8 +260,8 @@ def catalog(nombre: str) -> dict[str, Any]:
         raise KeyError(f"'{nombre}' no esta en la Biblioteca.")
     try:
         data = json.loads(_catalog_path(entry["slug"]).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise FileNotFoundError(f"'{nombre}' sin catalogo: ejecuta `atlasgeo biblioteca rescan \"{nombre}\"`.")
+    except (OSError, ValueError) as exc:
+        raise FileNotFoundError(f"'{nombre}' sin catalogo: ejecuta `atlasgeo biblioteca rescan \"{nombre}\"`.") from exc
     return data if isinstance(data, dict) else {}
 
 
@@ -322,7 +315,7 @@ def find(texto: str = "", tipo: str | None = None, bbox: list[float] | None = No
 
 def resolve(nombre: str, workspace: str | None = None) -> dict[str, Any]:
     """Archivo por nombre (o parte de el): primero el workspace en foco, despues la Biblioteca."""
-    from atlasgeo_ai.gateway import workspace as ws_mod
+    from atlasgeo_ai.workspaces import workspace as ws_mod
 
     key = (nombre or "").strip().lower()
     if not key:

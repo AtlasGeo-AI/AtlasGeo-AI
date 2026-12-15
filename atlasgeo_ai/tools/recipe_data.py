@@ -1,17 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: recipe_data
-# DESCRIPTION: Datos de entrada y CRS de los pasos de una receta de AtlasGeo:
-#   - materialize: una entrada de tipo capa que es un SUBCONJUNTO de una base espacial (SpatiaLite/GeoPackage
-#     registrada o conexion PostGIS, con filtro WHERE) se extrae a un GeoPackage del workspace (reproyectado al
-#     UTM del workspace si lo tiene). La base global no se toca (solo lectura).
-#   - harmonize: CRS del paso (del archivo de entrada, del resultado anterior, del workspace o manual). Si la tool
-#     tiene su propio parametro de CRS se le pasa; si no, las entradas en otro CRS se reproyectan antes de llamarla
-#     (Regla 2.1) a `<workspace>/outputs/_crs/`.
-# INPUTS: {"spec": "dict capa en una base", "args": "dict argumentos resueltos del paso", "crs": "dict {mode, epsg}"}
-# OUTPUTS: {"path": "str GeoPackage/GeoTIFF derivado", "info": "dict CRS destino y archivos reproyectados"}
-# DEPENDENCIES: [pyogrio, geopandas, rasterio, pyproj]
-# EPSG_TARGET: dinamico (CRS del paso o UTM del workspace)
-# ==============================================================================
+"""Datos de entrada y CRS de los pasos de una receta de AtlasGeo: - materialize: una entrada de tipo capa que es
+un SUBCONJUNTO de una base espacial (SpatiaLite/GeoPackage registrada o conexion PostGIS, con filtro WHERE) se
+extrae a un GeoPackage del workspace (reproyectado al UTM del workspace si lo tiene). La base global no se
+toca (solo lectura). - harmonize: CRS del paso (del archivo de entrada, del resultado anterior, del workspace
+o manual). Si la tool tiene su propio parametro de CRS se le pasa; si no, las entradas en otro CRS se
+reproyectan antes de llamarla (Regla 2.1) a `<workspace>/outputs/_crs/`."""
 
 from __future__ import annotations
 
@@ -242,7 +234,7 @@ def polygon_bbox(path: str, epsg: int | None = 4326) -> list[float]:
         gdf = _read_polygon(path)
     except DataError:
         raise
-    except Exception as exc:  # noqa: BLE001 - archivo ilegible: el mensaje va al usuario
+    except Exception as exc:  # archivo ilegible: el mensaje va al usuario
         raise DataError(f"No se pudo leer el poligono {Path(path).name}: {exc}") from exc
     if gdf.empty:
         raise DataError(f"{Path(path).name} no tiene ninguna geometria.")
@@ -296,6 +288,7 @@ async def materialize(name: str, spec: dict[str, Any], workspace: dict[str, Any]
         return await layer_extract.extract(source, str(spec.get(LAYER_SOURCES.get(source, "")) or ""),
                                            str(spec.get("table") or ""), workspace,
                                            schema=str(spec.get("schema") or "public"),
-                                           where=str(spec.get("where") or ""), output=dst)
+                                           where=str(spec.get("where") or ""), output=dst,
+                                           replace=True)   # entrada del workflow: se regenera en cada corrida
     except layer_extract.ExtractError as exc:
         raise DataError(f"entrada '{name}': {exc}") from exc

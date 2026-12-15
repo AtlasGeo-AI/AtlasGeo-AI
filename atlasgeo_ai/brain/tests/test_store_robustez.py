@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_store_robustez_tests
-# DESCRIPTION: Tests de robustez del GraphStore: separadores Unicode en registros,
-#   append con lock y salto de linea, truncado/reemplazo del archivo, escrituras
-#   idempotentes (upsert/touch/add_edge), slugify sin colisiones y tombstones.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "atlasgeo_ai.brain.store.GraphStore"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de robustez del GraphStore: separadores Unicode en registros, append con lock y salto de linea,
+truncado/reemplazo del archivo, escrituras idempotentes (upsert/touch/add_edge), slugify sin colisiones y
+tombstones."""
 
 from __future__ import annotations
 
@@ -18,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.brain.store import EDGES_FILE, NODES_FILE, GraphStore, slugify  # noqa: E402
+from atlasgeo_ai.brain.store import EDGES_FILE, NODES_FILE, GraphStore, slugify
 
 
 def _store(tmp_path, name="g"):
@@ -127,3 +120,54 @@ def test_delete_node_deja_tombstone_y_quita_aristas(tmp_path):
     fresh = _store(tmp_path)
     assert fresh.get_node("script:a") is None and fresh.edges() == []
     json.loads((s.root / NODES_FILE).read_text(encoding="utf-8").splitlines()[-1])
+
+
+def test_nodo_borrado_y_recreado_conserva_sus_aristas_nuevas_al_releer(tmp_path):
+    """Un tombstone solo borra las aristas anteriores a el (antes se perdian todas al reiniciar)."""
+    s = _store(tmp_path)
+    s.upsert_node(type="folder", title="carpeta")
+    s.upsert_node(type="script", title="t")
+    s.add_edge("script:t", "folder:carpeta", "part_of")
+    s.delete_node("script:t")
+    s.upsert_node(type="script", title="t")
+    s.add_edge("script:t", "folder:carpeta", "part_of")
+    assert len(s.edges()) == 1
+
+    fresh = _store(tmp_path)          # proceso nuevo: relee desde disco
+    assert fresh.get_node("script:t") is not None
+    assert [(e["src"], e["dst"]) for e in fresh.edges()] == [("script:t", "folder:carpeta")]
+
+
+def test_tombstone_sigue_borrando_las_aristas_viejas_al_releer(tmp_path):
+    s = _store(tmp_path)
+    s.upsert_node(type="folder", title="c")
+    s.upsert_node(type="script", title="t")
+    s.add_edge("script:t", "folder:c", "part_of")
+    s.delete_node("script:t")
+    assert _store(tmp_path).edges() == []
+
+
+def test_compact_deja_solo_lo_vigente_y_los_otros_lectores_releen(tmp_path):
+    """compact() reescribe sin versiones viejas, toques ni borrados; otro proceso con el grafo abierto lo relee igual."""
+    writer = _store(tmp_path)
+    reader = _store(tmp_path)
+    for version in range(5):
+        writer.upsert_node(type="note", title="Nota", node_id="n1", body=f"v{version}")
+    writer.upsert_node(type="note", title="Otra", node_id="n2")
+    writer.upsert_node(type="note", title="Borrada", node_id="n3")
+    writer.touch("n1")
+    writer.add_edge("n1", "n2", "related")
+    writer.add_edge("n1", "n3", "related")
+    writer.delete_node("n3")
+    assert {n["id"] for n in reader.nodes()} == {"n1", "n2"}
+
+    report = writer.compact()
+    assert report[NODES_FILE]["before"] > report[NODES_FILE]["after"] == 2
+    assert report[EDGES_FILE]["after"] == 1
+    lines = (tmp_path / "g" / NODES_FILE).read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2 and json.loads(lines[0])["id"] in {"n1", "n2"}
+    for store in (writer, reader):
+        assert {n["id"]: n.get("body") for n in store.nodes()} == {"n1": "v4", "n2": ""}
+        assert store.get_node("n1")["uses"] == 1 and len(store.edges()) == 1
+    writer.upsert_node(type="note", title="Nueva", node_id="n4")      # sigue agregando despues de compactar
+    assert reader.get_node("n4") is not None

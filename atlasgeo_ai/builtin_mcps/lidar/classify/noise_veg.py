@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_noise_veg
-# DESCRIPTION: Clasificación rápida de ruido (7) y vegetación por altura sobre el suelo (3/4/5).
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Clasificación rápida de ruido (7) y vegetación por altura sobre el suelo (3/4/5)."""
 
 from __future__ import annotations
@@ -27,7 +19,7 @@ def _class_hist(classification: "np.ndarray") -> dict[str, int]:
     return {str(int(v)): int(c) for v, c in zip(vals, counts)}
 
 
-def _classify_noise_impl(
+def classify_noise_impl(
     input_path: str, output_path: str, mean_k: int = 8, multiplier: float = 3.0
 ) -> dict[str, Any]:
     """Marca como ruido (clase 7) los puntos aislados: distancia media a sus `mean_k` vecinos
@@ -85,7 +77,7 @@ def _classify_noise_impl(
         return {"error": f"Falló la clasificación de ruido: {exc}"}
 
 
-def _classify_vegetation_impl(
+def classify_vegetation_impl(
     input_path: str, output_path: str, low: float = 0.5, high: float = 2.0, cell_size: float = 1.0
 ) -> dict[str, Any]:
     """Vegetación por altura sobre el suelo: 3 (baja, < `low`), 4 (media, hasta `high`), 5 (alta, > `high`).

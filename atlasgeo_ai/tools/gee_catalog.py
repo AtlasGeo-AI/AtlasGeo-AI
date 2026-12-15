@@ -1,16 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_catalog
-# DESCRIPTION: Catalogo publico de Earth Engine (STAC) sin sesion de Google: busqueda de colecciones
-#   por texto y "ficha" de cada una (bandas, longitud de onda, escala/offset, banda de calidad,
-#   propiedad de nubes). De la ficha se derivan, sin tablas por sensor, los roles espectrales
-#   (blue, green, red, rededge, nir, swir, swir2) que usan los indices y la regla de mascara de
-#   nubes. El indice y las fichas se guardan en ~/.atlasgeo/cache/gee_catalog/.
-# INPUTS: {"query": "str (texto en ingles)", "collection_id": "str (id de GEE)"}
-# OUTPUTS: {"search": "lista de colecciones", "card": "dict con bandas, roles, mascara y escalas"}
-# DEPENDENCIES: [urllib (stdlib)]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Catalogo STAC publico de Earth Engine y derivacion de roles espectrales y mascara de nubes."""
+"""Catalogo STAC publico de Earth Engine y derivacion de roles espectrales y mascara de nubes.
+
+Catalogo publico de Earth Engine (STAC) sin sesion de Google: busqueda de colecciones por texto y "ficha" de
+cada una (bandas, longitud de onda, escala/offset, banda de calidad, propiedad de nubes). De la ficha se
+derivan, sin tablas por sensor, los roles espectrales (blue, green, red, rededge, nir, swir, swir2) que usan
+los indices y la regla de mascara de nubes. El indice y las fichas se guardan en
+~/.atlasgeo/cache/gee_catalog/.
+"""
 
 from __future__ import annotations
 
@@ -24,8 +19,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
-from atlasgeo_ai.paths import gee_catalog_dir
-from atlasgeo_ai.tools.config_store import atomic_write_text
+from atlasgeo_ai.core.config_store import atomic_write_text
+from atlasgeo_ai.core.http import get_json
+from atlasgeo_ai.paths import gee_catalog_cards_path, gee_catalog_dir, gee_catalog_index_path
 
 STAC_BASE = "https://storage.googleapis.com/earthengine-stac/catalog"
 STAC_ROOT = f"{STAC_BASE}/catalog.json"
@@ -100,16 +96,15 @@ def cache_dir() -> Path:
 
 
 def _index_path() -> Path:
-    return cache_dir() / "index.json"
+    return gee_catalog_index_path()
 
 
 def _cards_path() -> Path:
-    return cache_dir() / "cards.json"
+    return gee_catalog_cards_path()
 
 
 def _fetch_json(url: str) -> dict[str, Any]:
-    with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_S) as resp:  # noqa: S310 - URL fija del catalogo publico
-        return json.loads(resp.read().decode("utf-8"))
+    return get_json(url, timeout=HTTP_TIMEOUT_S)
 
 
 def dataset_url(collection_id: str) -> str:

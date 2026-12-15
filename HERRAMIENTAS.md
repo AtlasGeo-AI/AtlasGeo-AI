@@ -1,6 +1,6 @@
 # Herramientas de AtlasGeo para armar workflows
 
-Las herramientas de **procesamiento** de cada servidor (109 en esta versión): qué parámetros recibe cada una
+Las herramientas de **procesamiento** de cada servidor (107 en esta versión): qué parámetros recibe cada una
 (tomados de sus esquemas reales) y **qué devuelve**, para pasar su resultado al paso siguiente. Qué es una receta,
 sus llaves fijas y un ejemplo completo: [WORKFLOWS.md](WORKFLOWS.md). En la WebUI, la pestaña **Workflows** usa
 esta misma lista para armar la receta arrastrando cajas.
@@ -31,7 +31,7 @@ esta misma lista para armar la receta arrastrando cajas.
 `run_processing` devuelve sus salidas en `output` → un tercer paso usaría `${steps.slope.output.OUTPUT}`.
 
 - Si una herramienta devuelve una **lista**, queda en `items`: `${steps.<id>.items.0.id}`.
-- Si una herramienta lanza un **proceso largo** (Metashape, ODM), la receta espera a que termine y su estado final
+- Si una herramienta lanza un **proceso largo** (Metashape), la receta espera a que termine y su estado final
   queda en `job`: `${steps.<id>.job.products...}`.
 - Si un campo no existe al ejecutar, el paso falla y dice qué campos traía la respuesta.
 - No están aquí las herramientas de consulta y administración (buscar algoritmos, estado de un servidor, cerebro,
@@ -44,7 +44,6 @@ esta misma lista para armar la receta arrastrando cajas.
 - [ArcGIS Pro](#arcgis-pro): 21 herramientas
 - [ENVI](#envi): 4 herramientas
 - [Agisoft Metashape](#agisoft-metashape): 12 herramientas
-- [ODM / WebODM](#odm--webodm): 2 herramientas
 - [Google Earth Engine](#google-earth-engine): 6 herramientas
 - [Remote sensing (STAC)](#remote-sensing-stac): 6 herramientas
 - [LiDAR](#lidar): 10 herramientas
@@ -936,34 +935,6 @@ Exporta el ortomosaico con todas sus bandas a GeoTIFF (job; reflectancia si se c
 | `target` | string |  | `"auto"` |
 
 **Devuelve:** Lanza un job y la receta **espera a que termine**: al acabar, su estado queda en `job` (`job.products`: ruta de las bandas exportadas)
-
-## ODM / WebODM
-
-`server`: `odm`
-
-### `start_reconstruction`
-
-Sube todas las imágenes de una carpeta a NodeODM y lanza una reconstrucción.
-
-| Parámetro | Tipo | Obligatorio | Por defecto |
-|---|---|---|---|
-| `images_dir` | string | sí |  |
-| `odm_url` | string |  | `""` |
-| `options` | object |  | `null` |
-
-**Devuelve:** `task_id`, `images_uploaded`. La receta **espera a que la tarea termine**. Enlace: `${steps.<id>.task_id}`
-
-### `download_outputs`
-
-Descarga y descomprime todos los resultados de una tarea ODM completada.
-
-| Parámetro | Tipo | Obligatorio | Por defecto |
-|---|---|---|---|
-| `task_id` | string | sí |  |
-| `output_dir` | string | sí |  |
-| `odm_url` | string |  | `""` |
-
-**Devuelve:** `output_dir`, `files`, `files_extracted`, `task_id`. Enlace: `${steps.<id>.output_dir}`
 
 ## Google Earth Engine
 

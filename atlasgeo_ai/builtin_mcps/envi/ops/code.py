@@ -57,7 +57,7 @@ def run_code_impl(code: str, timeout: float, gui: bool = False, show: bool = Tru
     text = results.text_lines(res["lines"])
     try:
         hints = code_hint(code, catalog.catalog(str(exe)))
-    except Exception:  # noqa: BLE001 - un aviso nunca debe romper la ejecucion
+    except Exception:
         log.warning("no se pudieron calcular los avisos de run_idl_code", exc_info=True)
         hints = []
     extra = {"hints": hints} if hints else {}

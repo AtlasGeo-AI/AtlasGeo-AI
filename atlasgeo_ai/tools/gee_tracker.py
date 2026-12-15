@@ -1,30 +1,22 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_tracker
-# DESCRIPTION: Rastreo automatico de los repositorios del Code Editor (los del usuario y los que sigue) para que el
-#   cerebro sepa que scripts y tools existen aunque se hayan subido a mano o los haya traido un colega. Un pedido por
-#   repositorio trae el id de contenido de cada archivo; solo se leen los nuevos o cambiados y se registran con su
-#   descripcion, palabras clave, PARAMS, salidas y tools que importan (gee_brain); lo que desaparecio
-#   (script, carpeta o repositorio) sale del cerebro.
-#   Sin LLM ni tokens. Corre en segundo plano en el servidor de GEE (cada TRACK_INTERVAL_S) y bajo demanda con
-#   `atlasgeo gee sync`.
-# INPUTS: {"ee": "modulo earthengine-api con sesion", "force": "bool (ignora el intervalo minimo)"}
-# OUTPUTS: {"dict": "repositorios revisados, scripts leidos, desaparecidos y errores"}
-# DEPENDENCIES: [tools.gee_scripts_repo, tools.gee_brain]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Rastreo automatico de los repositorios del Code Editor (los del usuario y los que sigue) para que el cerebro
+sepa que scripts y tools existen aunque se hayan subido a mano o los haya traido un colega. Un pedido por
+repositorio trae el id de contenido de cada archivo; solo se leen los nuevos o cambiados y se registran con su
+descripcion, palabras clave, PARAMS, salidas y tools que importan (gee_brain); lo que desaparecio (script,
+carpeta o repositorio) sale del cerebro. Sin LLM ni tokens. Corre en segundo plano en el servidor de GEE (cada
+TRACK_INTERVAL_S) y bajo demanda con `atlasgeo gee sync`."""
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.tools import gee_brain, gee_keywords, gee_scripts_repo as repos
+from atlasgeo_ai.core.fsutil import read_json_dict, write_json
+from atlasgeo_ai.tools import gee_brain, gee_keywords
+from atlasgeo_ai.tools import gee_scripts_repo as repos
 
 TRACK_INTERVAL_S = 600          # revision periodica: un pedido por repositorio
 FIRST_DELAY_S = 30              # tras arrancar el servidor, para no competir con su inicio
@@ -40,18 +32,11 @@ def _state_path() -> Path:
 
 
 def _load() -> dict[str, Any]:
-    try:
-        return json.loads(_state_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return read_json_dict(_state_path())
 
 
 def _save(state: dict[str, Any]) -> None:
-    path = _state_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    write_json(_state_path(), state, indent=1)
 
 
 def _is_script(rel: str) -> bool:

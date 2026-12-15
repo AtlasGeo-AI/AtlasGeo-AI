@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_bridge_tests
-# DESCRIPTION: Puente en vivo con Metashape (AtlasGeo Bridge) sin Metashape real: instalacion en la carpeta de
-#   scripts, bucle del buzon con un Qt simulado, cancelacion de pedidos, eleccion de destino y catalogo de la API.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "session/bridge.py, session/manager.py, atlasgeo_metashape/bridge_main.py, core/catalog.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Puente en vivo con Metashape (AtlasGeo Bridge) sin Metashape real: instalacion en la carpeta de scripts, bucle
+del buzon con un Qt simulado, cancelacion de pedidos, eleccion de destino y catalogo de la API."""
 
 from __future__ import annotations
 
@@ -21,6 +14,7 @@ from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import bridge_main, p
 from atlasgeo_ai.builtin_mcps.metashape.core import catalog
 from atlasgeo_ai.builtin_mcps.metashape.ops import api
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, manager
+from atlasgeo_ai.core import procs as core_procs
 
 
 class _Timer:
@@ -48,7 +42,7 @@ QT_WIDGETS = types.SimpleNamespace(QApplication=types.SimpleNamespace(processEve
 @pytest.fixture()
 def ventana(perfil, fake_metashape, monkeypatch):
     """Un 'Metashape abierto' con el puente conectado (proceso simulado = este)."""
-    monkeypatch.setattr(manager, "running", lambda names, exclude=None: [{"name": "metashape.exe",
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [{"name": "metashape.exe",
                                                                           "pid": os.getpid()}])
     b = bridge_main.Bridge(fake_metashape, QT_CORE, QT_WIDGETS)
     b.connect()
@@ -139,7 +133,7 @@ def test_los_pedidos_de_vista_van_primero(ventana):
 
 
 def test_ventana_sin_puente_da_instrucciones(perfil, monkeypatch):
-    monkeypatch.setattr(manager, "running", lambda names, exclude=None: [{"name": "metashape.exe", "pid": 999}])
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [{"name": "metashape.exe", "pid": 999}])
     err = manager.SESSION.ensure(launch=True)
     assert "sin AtlasGeo Bridge" in err and "headless" in err
 
@@ -153,3 +147,15 @@ def test_catalogo_de_la_api_se_genera_y_busca(perfil):
     assert det["kind"] == "class" and "buildOrthomosaic" in det["members"]
     assert "similar" in api.details_impl("Chunk.noExiste")
     assert "kind" in api.search_impl("x", 5, "raro")["error"]
+
+
+def test_submit_barre_respuestas_de_pedidos_abandonados(tmp_path):
+    """Un pedido abandonado por timeout deja .cancel; si el puente lo termino despues, su .out no queda para siempre."""
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
+    from atlasgeo_ai.builtin_mcps.metashape.session.manager import Session
+
+    (tmp_path / ("req_viejo" + protocol.CANCEL_SUFFIX)).write_text("")
+    (tmp_path / ("req_viejo" + protocol.OUT_SUFFIX)).write_text("{}")
+    (tmp_path / ("req_vivo" + protocol.CANCEL_SUFFIX)).write_text("")     # aun sin respuesta: se conserva la marca
+    Session._sweep(tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["req_vivo" + protocol.CANCEL_SUFFIX]

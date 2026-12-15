@@ -1,15 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_files
-# DESCRIPTION: Vista Archivos de la WebUI:
-#   - Soltar archivos/carpetas dentro de un workspace ya creado (drag&drop).
-#   - Buscar en los workspaces registrados y abrir en el sistema (os.startfile).
-#   La creación de workspaces (plantilla) y el mapeo de carpetas viven en la
-#   vista Workspaces. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.helpers, registry]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Vista Archivos de la WebUI: - Soltar archivos/carpetas dentro de un workspace ya creado (drag&drop). - Buscar
+en los workspaces registrados y abrir en el sistema (os.startfile). La creación de workspaces (plantilla) y el
+mapeo de carpetas viven en la vista Workspaces. Sin LLM."""
 
 from __future__ import annotations
 

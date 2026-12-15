@@ -1,33 +1,29 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_router
-# DESCRIPTION: Enrutador central del gateway. Construye la tabla de mapeo
-#   tool_name -> server_name a partir de list_tools() de cada backend y
-#   despacha cada llamada entrante del cliente al MCP que corresponde.
-# INPUTS: {"clients": "list[BackendClient]"}
-# OUTPUTS: {"routes": "dict[str, str]", "call_tool(name, args)"}
-# DEPENDENCIES: [mcp]
-# ==============================================================================
+"""Enrutador central del gateway. Construye la tabla de mapeo tool_name -> server_name a partir de list_tools()
+de cada backend y despacha cada llamada entrante del cliente al MCP que corresponde."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import json
+import logging
 import re
 import time
-from uuid import uuid4
 from typing import Any
+from uuid import uuid4
 
+from mcp.shared.exceptions import McpError
 from mcp.types import Tool
 
+from atlasgeo_ai.core import session as _session
 from atlasgeo_ai.core.metrics import MetricsCollector
+from atlasgeo_ai.gateway import settings, tool_results, workspace_gate, write_guard
 from atlasgeo_ai.gateway.check_first import CheckFirst
-from atlasgeo_ai.gateway import session as _session
-from atlasgeo_ai.gateway import settings, tool_results
-from atlasgeo_ai.gateway import workspace_gate, write_guard
 from atlasgeo_ai.gateway.client import BackendClient, BackendDownError
+from atlasgeo_ai.gateway.tool_policy import SESSION_WORKSPACE_TOOLS as _WORKSPACE_TOOLS
 from atlasgeo_ai.tools import native_registry, tool_registry
 
+log = logging.getLogger(__name__)
 
 LOCAL = "__local__"  # nombre de "servidor" para tools propias del gateway
 NATIVE_DETAILS_TIMEOUT_S = 30.0   # tope para pedir el detalle de un algoritmo nativo (en segundo plano)
@@ -50,7 +46,7 @@ SHARED_TOOL_PICKERS = {"export_layers_to_gpkg": _pick_export_layers_to_gpkg}
 
 
 class CircuitBreaker:
-    """Registra fallos de conexión consecutivos por backend (Fase 1.2): tras
+    """Registra fallos de conexión consecutivos por backend: tras
     ``threshold`` fallos seguidos se abre (OPEN) durante ``timeout`` segundos
     y se dejan de reenviar llamadas a ese backend sin ni siquiera intentarlo,
     para no encadenar errores al LLM. Pasado el timeout se deja pasar un
@@ -99,7 +95,6 @@ _FRIENDLY = {
     "remote_sensing": "el módulo de teledetección (STAC/Sentinel)",
     "gee": "Google Earth Engine",
     "colab": "Google Colab",
-    "odm": "el servicio de fotogrametría ODM/WebODM",
     "metashape": "Agisoft Metashape",
     "envi": "ENVI/IDL",
     "executor": "el ejecutor de scripts",
@@ -164,14 +159,6 @@ def _caller() -> dict[str, str]:
     return {"client": info.client, "session": info.id}
 
 
-# Tools que dependen del workspace en foco: GEE (area/asset activos y carpeta de salida) y ArcGIS Pro (donde se guarda el
-# .aprx por defecto): cada workspace maneja lo suyo.
-_WORKSPACE_TOOLS = {
-    ("gee", "gee_status"), ("gee", "gee_download_export"), ("gee", "gee_run_code"), ("gee", "gee_export"),
-    ("gee", "gee_preview"), ("colab", "colab_download"), ("colab", "colab_drive_download"),
-    ("colab", "colab_get_layer"), ("colab", "colab_report"),
-    ("arcgispro", "save_arcgis_project"), ("arcgispro", "load_layers_in_arcgis"),
-}
 
 
 def _with_session_workspace(server: str, tool: str, arguments: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -180,7 +167,7 @@ def _with_session_workspace(server: str, tool: str, arguments: dict[str, Any] | 
         return arguments
     args = dict(arguments or {})
     if not str(args.get("workspace") or "").strip():
-        from atlasgeo_ai.gateway.workspace import focus_workspace
+        from atlasgeo_ai.workspaces.workspace import focus_workspace
 
         ws = focus_workspace()
         if ws:
@@ -244,8 +231,8 @@ class Router:
         for cb in list(self._on_change):
             try:
                 cb()
-            except Exception:  # noqa: BLE001 - avisar del cambio nunca rompe el registro
-                pass
+            except Exception:
+                log.debug("avisar del cambio nunca rompe el registro", exc_info=True)
 
     def register(self, client: BackendClient) -> None:
         """Indexa las herramientas de un backend en la tabla de rutas.
@@ -382,7 +369,7 @@ class Router:
             except asyncio.CancelledError:
                 await self._publish_call(LOCAL, name, started, success=False, error="cancelada", call_id=call_id)
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 await self._publish_call(
                     LOCAL, name, started, success=False, error=str(exc) or type(exc).__name__, call_id=call_id
                 )
@@ -433,7 +420,10 @@ class Router:
             )
             return {"isError": True, "content": [{"type": "text", "text": f"[gateway] {exc}"}]}
         except Exception as exc:  # noqa: BLE001 - McpError, crash del backend...
-            self.circuit.record_failure(client.name)
+            # Un McpError es la respuesta de un backend VIVO (parametros invalidos, tool desconocida): no lo marca
+            # caido. Solo cuentan los fallos de conexion o de proceso.
+            if not isinstance(exc, McpError):
+                self.circuit.record_failure(client.name)
             self.logger.warning("[gateway] fallo inesperado al llamar '%s': %r", name, exc)
             await self._publish_call(
                 client.name, name, started, success=False,
@@ -479,13 +469,25 @@ class Router:
                 self._background.add(task)
                 task.add_done_callback(self._background.discard)
 
-    @staticmethod
-    async def _describe_native(client: BackendClient, tool: str, arguments: dict[str, Any]) -> None:
+    async def aclose(self) -> None:
+        """Cancela y espera las ayudas del cerebro en segundo plano (al apagar no quedan llamadas colgadas)."""
+        tasks = list(self._background)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._background.clear()
+
+    async def _describe_native(self, client: BackendClient, tool: str, arguments: dict[str, Any]) -> None:
         """Pide al programa el detalle de un algoritmo nativo recien subido al cerebro y completa su ficha."""
-        with contextlib.suppress(Exception):
+        try:
             result = await asyncio.wait_for(client.call_tool(tool, arguments), NATIVE_DETAILS_TIMEOUT_S)
             await asyncio.to_thread(native_registry.record_details, client.name, tool, arguments,
                                     tool_results.payload(result))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self.logger.debug("[gateway] no se pudo describir %s.%s", client.name, tool, exc_info=True)
 
     def _description(self, server: str) -> str:
         client = self._clients.get(server)
@@ -562,7 +564,7 @@ class Router:
         }
 
     def health(self) -> dict[str, Any]:
-        """Salud agregada de todos los backends (Fase 7): usado por la tool MCP
+        """Salud agregada de todos los backends: usado por la tool MCP
         local ``gateway_health`` para que el LLM pueda diagnosticar el sistema
         sin depender de la WebUI (proceso separado, sin memoria compartida)."""
         return {

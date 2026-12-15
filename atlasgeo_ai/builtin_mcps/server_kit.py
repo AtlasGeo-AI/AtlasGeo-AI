@@ -20,11 +20,10 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from pydantic import ValidationError
 
-from atlasgeo_ai.core.logs import setup_process_logging
+from atlasgeo_ai.core.logs import REDACTED, is_secret_key, redact, setup_process_logging
 from atlasgeo_ai.gateway.tool_results import failure, payload_failure
 
 ARG_CHARS = 200
-SECRET_KEY_HINTS = ("password", "passwd", "pwd", "token", "secret", "api_key", "apikey", "authorization", "credential")
 
 _log = logging.getLogger(__name__)
 
@@ -37,8 +36,8 @@ def describe_arguments(arguments: Any) -> str:
         return "{}"
     parts = []
     for key, value in arguments.items():
-        secret = any(hint in str(key).lower() for hint in SECRET_KEY_HINTS)
-        parts.append(f"{key}={'***' if secret else repr(value)[:ARG_CHARS]}")
+        shown = REDACTED if is_secret_key(key) else repr(redact(value))[:ARG_CHARS]
+        parts.append(f"{key}={shown}")
     return ", ".join(parts)
 
 

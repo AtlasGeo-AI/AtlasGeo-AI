@@ -1,45 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: commands_mcp_cmd
-# DESCRIPTION: Comandos CLI de MCPs (FASE 3). Subcomandos de `atlasgeo mcp`:
-#   list                      -> tabla rich con los MCPs de fabrica (builtin_mcps/).
-#   connect/disconnect/connections -> conexiones MCP remotas (Supabase).
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [rich, tools.mcp_connect, paths]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Comandos CLI de MCPs (FASE 3). Subcomandos de `atlasgeo mcp`: list -> tabla rich con los MCPs de fabrica
+(builtin_mcps/). connect/disconnect/connections -> conexiones MCP remotas (Supabase)."""
 
 from __future__ import annotations
 
 from atlasgeo_ai.paths import builtin_mcps_dir
-from atlasgeo_ai.tools.config_store import AtlasConfig
-
-try:  # rich es opcional (fallback a texto plano)
-    from rich.console import Console
-    from rich.table import Table
-    from rich.text import Text
-
-    _HAS_RICH = True
-except Exception:  # noqa: BLE001
-    _HAS_RICH = False
-
-
-def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
-    if _HAS_RICH:
-        table = Table(title=Text(title), title_justify="left")
-        for col in columns:
-            table.add_column(col)
-        for row in rows:
-            # Text(...) evita que Rich interprete "[...]" de rutas/alias como markup
-            # (un "[/x]" suelto lanza MarkupError y tumbaba el comando).
-            table.add_row(*(Text(str(cell)) for cell in row))
-        Console().print(table)
-    else:
-        print(title)
-        print("  " + " | ".join(columns))
-        for row in rows:
-            print("  " + " | ".join(row))
-    print()
+from atlasgeo_ai.core.config_store import AtlasConfig
+from atlasgeo_ai.core.ux import data_table as _table
 
 
 def _builtin_mcps() -> list[tuple[str, str]]:

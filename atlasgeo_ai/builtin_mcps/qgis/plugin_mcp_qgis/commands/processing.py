@@ -8,6 +8,8 @@ from ..ui import LOG_TAG, MSG_WARNING
 MAX_SEARCH_RESULTS = 15
 DEFERRED = object()      # run_processing en segundo plano: el servidor no responde ahora, responde al terminar
 TEMPORARY_OUTPUT = "TEMPORARY_OUTPUT"
+# Marca de las capas temporales que AtlasGeo paso al proyecto: remove_temporary_layers quita solo estas.
+ATLASGEO_TEMP_PROPERTY = "atlasgeo/temporary"
 
 
 def adopt_temporary_layers(algorithm, results, context) -> dict:
@@ -30,6 +32,7 @@ def adopt_temporary_layers(algorithm, results, context) -> dict:
                     layer = store.takeMapLayer(found) if found is not None else None
                 if layer is not None and layer.id() == value:  # solo si el valor ES el id de esa capa
                     layer.setName(f"{base}_{key}")
+                    layer.setCustomProperty(ATLASGEO_TEMP_PROPERTY, True)
                     QgsProject.instance().addMapLayer(layer)
                     out[key] = layer.id()
                     adopted = True
@@ -163,9 +166,9 @@ class ProcessingCommands:
                 import processing
             try:
                 results = processing.run(algorithm, params, context=context, feedback=feedback)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 detail = feedback.htmlLog() if hasattr(feedback, "htmlLog") else ""
-                raise Exception(f"{exc}" + (f" | log: {detail}" if detail else ""))
+                raise RuntimeError(f"{exc}" + (f" | log: {detail}" if detail else "")) from exc
             return {"algorithm": algorithm, "output": adopt_temporary_layers(algorithm, results, context)}
         except Exception as e:
-            raise Exception(f"Processing error: {e!s}")
+            raise RuntimeError(f"Processing error: {e!s}") from e

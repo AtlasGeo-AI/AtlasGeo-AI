@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import math
 from datetime import date
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import ORBIT_PASSES
-from atlasgeo_ai.tools import gee_recipes
+from atlasgeo_ai.tools import gee_inputs
 
 
 def _check_bbox(bbox: Any) -> str | None:
@@ -48,14 +47,5 @@ def _check_orbit(orbit_pass: str) -> tuple[str, str | None]:
     return o, None
 
 
-def _scale_or(scale: Any, default: float) -> float:
-    """`scale` si es un numero finito > 0; si no (0, negativo, NaN, inf, texto), el valor por defecto."""
-    try:
-        s = float(scale)
-    except (TypeError, ValueError):
-        return float(default)
-    return s if math.isfinite(s) and s > 0 else float(default)
-
-
 def _safe_name(text: str) -> str:
-    return gee_recipes.slug(text)
+    return gee_inputs.slug(text)

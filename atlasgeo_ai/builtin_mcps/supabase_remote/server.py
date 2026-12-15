@@ -1,15 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: supabase_remote_mcp_server
-# DESCRIPTION: Puente MCP (stdio) entre el gateway de AtlasGeo y el servidor MCP ALOJADO de Supabase. El usuario solo
-#   configura en la WebUI: token (PAT con alcance) + ID del proyecto (+ permiso de escritura opcional). AtlasGeo
-#   fija el alcance (proyecto unico, solo lectura por defecto, grupos de tools acotados), renombra las tools con el
-#   prefijo `supabase_` y pasa las llamadas por sus controles (circuit breaker, metricas, logs). No requiere Node.
-# INPUTS: {"env": "SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_REF, SUPABASE_ALLOW_WRITE, SUPABASE_FEATURES"}
-# OUTPUTS: {"tools": "supabase_* (ver supabase_status)"}
-# DEPENDENCIES: [mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""MCP puente: Supabase (servidor alojado) a traves de AtlasGeo."""
+"""MCP puente: Supabase (servidor alojado) a traves de AtlasGeo.
+
+Puente MCP (stdio) entre el gateway de AtlasGeo y el servidor MCP ALOJADO de Supabase. El usuario solo
+configura en la WebUI: token (PAT con alcance) + ID del proyecto (+ permiso de escritura opcional). AtlasGeo
+fija el alcance (proyecto unico, solo lectura por defecto, grupos de tools acotados), renombra las tools con
+el prefijo `supabase_` y pasa las llamadas por sus controles (circuit breaker, metricas, logs). No requiere
+Node.
+"""
 
 from __future__ import annotations
 

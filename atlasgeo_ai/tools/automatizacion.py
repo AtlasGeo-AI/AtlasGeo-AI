@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: automatizacion
-# DESCRIPTION: Configuracion POR WORKSPACE, guardada en `<workspace>/.atlasgeo/settings.json` (viaja con el
-#   proyecto). Automatizacion: `errores` = "resolver" (el LLM corrige y retoma solo, max. 3 intentos) o
-#   "confirmar" (propone el arreglo y espera al usuario); `vigilante` = true/false (un script vigila los
-#   procesos largos y despierta al LLM solo ante un error o al terminar). Por defecto: confirmar y sin vigilante.
-#   Fotogrametria: `geoide` (""|EGM2008) y `calibracion_fija`.
-# INPUTS: {"workspace": "str nombre", "errores": "resolver|confirmar", "vigilante": "bool",
-#          "geoide": "str", "calibracion_fija": "bool"}
-# OUTPUTS: {"dict": "configuracion efectiva del workspace"}
-# DEPENDENCIES: [gateway.workspace, tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Configuracion POR WORKSPACE, guardada en `<workspace>/.atlasgeo/settings.json` (viaja con el proyecto).
+Automatizacion: `errores` = "resolver" (el LLM corrige y retoma solo, max. 3 intentos) o "confirmar" (propone
+el arreglo y espera al usuario); `vigilante` = true/false (un script vigila los procesos largos y despierta al
+LLM solo ante un error o al terminar). Por defecto: confirmar y sin vigilante. Fotogrametria: `geoide`
+(""|EGM2008) y `calibracion_fija`."""
 
 from __future__ import annotations
 
@@ -18,8 +10,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.core.config_store import atomic_write_text, file_lock
 from atlasgeo_ai.paths import workspace_meta_dir
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
 
 ERRORES = ("resolver", "confirmar")
 DEFAULTS: dict[str, Any] = {"errores": "confirmar", "vigilante": False}
@@ -34,7 +26,7 @@ FOTO_DEFAULTS: dict[str, Any] = {"geoide": "", "calibracion_fija": False}
 
 
 def _root(workspace: str) -> Path:
-    from atlasgeo_ai.gateway import workspace as ws_mod
+    from atlasgeo_ai.workspaces import workspace as ws_mod
 
     entry = ws_mod.list_workspaces().get(workspace)
     if not entry:
@@ -109,7 +101,7 @@ def set_(workspace: str, errores: str | None = None, vigilante: bool | None = No
 
 def for_path(path: str | Path) -> dict[str, Any] | None:
     """Configuracion del workspace que contiene `path` (p. ej. la carpeta de un job), o None si no esta en uno."""
-    from atlasgeo_ai.gateway.pathguard import workspace_containing
+    from atlasgeo_ai.workspaces.pathguard import workspace_containing
 
     name = workspace_containing(path)
     return get(name) if name else None

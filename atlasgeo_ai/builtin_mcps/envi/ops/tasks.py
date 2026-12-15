@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +17,25 @@ from atlasgeo_ai.builtin_mcps.envi.session import manager
 log = logging.getLogger(__name__)
 
 OUTPUTS_SUBDIR = "envi_outputs"          # salidas por defecto: <carpeta de la primera entrada>/envi_outputs
-_FALLBACK_OUTPUTS = "atlasgeo_envi"      # ...o <temp>/atlasgeo_envi si la tarea no tiene entradas de archivo
+WORKSPACE_OUTPUTS = ("outputs", "envi")  # ...o <workspace>/outputs/envi si la tarea no tiene entradas de archivo
 _OUTPUT_NAME_RE = re.compile(r"(OUTPUT|OUT_)")   # solo para tareas sin `uri_param` en su .task
+
+
+def default_out_root(first_input: Path | None) -> Path:
+    """Carpeta de salida cuando no se indica `output_dir`: junto a la primera entrada o, si la tarea no tiene entradas
+    de archivo, `outputs/envi` del workspace en foco (los productos nunca van a la carpeta temporal del sistema)."""
+    if first_input is not None:
+        return first_input / OUTPUTS_SUBDIR
+    from atlasgeo_ai.workspaces.workspace import focus_workspace, workspace_root
+
+    name = focus_workspace()
+    if not name:
+        raise _Rejected("La tarea no tiene entradas de archivo y no hay un workspace activo: indica output_dir o "
+                        "elige un workspace (workspace_select).")
+    try:
+        return workspace_root(name).joinpath(*WORKSPACE_OUTPUTS)
+    except KeyError as exc:
+        raise _Rejected(f"El workspace '{name}' no esta registrado: indica output_dir.") from exc
 
 
 class _Rejected(Exception):
@@ -149,8 +165,7 @@ def run_task_impl(task_name: str, params: dict[str, Any] | None, *, output_dir: 
     try:
         _validate(task, given, defs)
         first_input = _input_folder(given, defs)
-        out_root = Path(output_dir) if output_dir else (
-            first_input / OUTPUTS_SUBDIR if first_input else Path(tempfile.gettempdir()) / _FALLBACK_OUTPUTS)
+        out_root = Path(output_dir) if output_dir else default_out_root(first_input)
         uri_params = _output_uri_params(task, given)
         _assign_outputs(task, given, uri_params, out_root, overwrite)
         _protect_inputs(given, defs, uri_params)

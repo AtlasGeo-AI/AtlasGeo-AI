@@ -8,7 +8,7 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, exporter, regions
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
-from atlasgeo_ai.tools import gee_auth, gee_brain, gee_lib, gee_recipes, gee_running, gee_runner, gee_scripts_repo
+from atlasgeo_ai.tools import gee_auth, gee_brain, gee_inputs, gee_lib, gee_runner, gee_running, gee_scripts_repo
 
 
 def _stored_code(ee: Any, script_id: str) -> tuple[dict[str, Any] | None, str | None]:
@@ -68,10 +68,10 @@ def _run_code_impl(
         code, lang, stored = saved["code"], saved["lang"], True
     if not str(code or "").strip():
         return {"error": "code vacio."}
-    lang = (lang or "").strip().lower() or gee_recipes.SCRIPT_LANG
+    lang = (lang or "").strip().lower() or gee_inputs.SCRIPT_LANG
     if lang not in ("js", "javascript"):
         return {"error": ONLY_JS}
-    lang = gee_recipes.SCRIPT_LANG
+    lang = gee_inputs.SCRIPT_LANG
 
     r = None
     if (region and str(region).strip()) or bbox:

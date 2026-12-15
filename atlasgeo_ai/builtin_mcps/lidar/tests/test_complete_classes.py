@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_complete_classes_tests
-# DESCRIPTION: Clasificación completa sobre una nube sintética con suelo, una casa
-#   (techo plano, un retorno), árboles (rugosos, varios retornos), arbustos y un
-#   punto bajo: 6, 3/4/5, 7 y nada en 0. Sin red ni PDAL.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de classify.complete"}
-# DEPENDENCIES: [pytest, numpy, scipy, laspy]
-# EPSG_TARGET: 32718 (sintetico)
-# ==============================================================================
+"""Clasificación completa sobre una nube sintética con suelo, una casa (techo plano, un retorno), árboles
+(rugosos, varios retornos), arbustos y un punto bajo: 6, 3/4/5, 7 y nada en 0. Sin red ni PDAL."""
 
 from __future__ import annotations
 
@@ -30,7 +22,7 @@ def _cloud(path):
                       np.full(len(x), c, np.uint8), np.full(len(x), nr, np.uint8)))
 
     gx, gy = rng.uniform(0, 100, 40000), rng.uniform(0, 100, 40000)
-    ground_z = lambda a, b: 100 + 0.02 * a                       # noqa: E731
+    ground_z = lambda a, b: 100 + 0.02 * a
     add(gx, gy, ground_z(gx, gy), 2, 1)
     hx, hy = rng.uniform(20, 32, 3000), rng.uniform(20, 30, 3000)          # casa 12x10 m, techo plano a 6 m
     add(hx, hy, ground_z(hx, hy) + 6.0 + rng.normal(0, 0.02, 3000), 0, 1)

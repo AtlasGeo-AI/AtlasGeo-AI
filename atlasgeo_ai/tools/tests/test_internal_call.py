@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: internal_call_tests
-# DESCRIPTION: Canal interno gateway -> servidores: solo vale la firma del mismo codigo con la clave del gateway;
-#   "gateway:" escrito a mano no cuenta, y sin clave (gateway antiguo) se informa como legado.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools.internal_call"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Canal interno gateway -> servidores: solo vale la firma del mismo codigo con la clave del gateway; "gateway:"
+escrito a mano no cuenta, y sin clave (gateway antiguo) se informa como legado."""
 
 from __future__ import annotations
 

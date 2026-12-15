@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: executor_ast_inspector_tests
-# DESCRIPTION: Tests unitarios del AST Inspector (Fase 5.2): código con
-#   llamadas peligrosas debe reportar violaciones, código limpio debe
-#   devolver lista vacía, y código con error de sintaxis debe reportarse
-#   como hallazgo en vez de lanzar una excepción no controlada.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de inspect() / SecurityViolation"}
-# DEPENDENCIES: [pytest, executor.ast_inspector]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests unitarios del AST Inspector (Fase 5.2): código con llamadas peligrosas debe reportar violaciones, código
+limpio debe devolver lista vacía, y código con error de sintaxis debe reportarse como hallazgo en vez de
+lanzar una excepción no controlada."""
 
 from __future__ import annotations
 
@@ -17,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.ast_inspector import inspect  # noqa: E402
+from atlasgeo_ai.executor.ast_inspector import inspect
 
 
 def test_eval_is_detected():
@@ -137,3 +129,32 @@ def test_custom_blocked_set_still_resolves_aliases():
 
 def test_high_calls_are_blocked_by_default():
     assert HIGH_CALLS <= DEFAULT_BLOCKED_CALLS
+
+
+@pytest.mark.parametrize("code", [
+    "import os\nvars(os)['system']('calc')",
+    "import os\nos.__dict__['system']('calc')",
+    "import os\ngetattr(os, 'sys' + 'tem')('calc')",
+    "import sys\nsys.modules['os'].system('calc')",
+    "import runpy\nrunpy.run_path('x.py')",
+    "import _winapi\n_winapi.CreateProcess(None, 'calc', None, None, 0, 0, None, None, None)",
+    "import webbrowser\nwebbrowser.open('file:///C:/Windows/System32/calc.exe')",
+    "import asyncio.subprocess as sp\nsp.create_subprocess_shell('calc')",
+    "globals()['__builtins__']",
+    "f = lambda m=__builtins__: m",
+])
+def test_escapes_de_la_auditoria_bloqueados(code):
+    assert inspect(code)
+
+
+def test_multiprocessing_y_pickle_solo_avisan():
+    from atlasgeo_ai.executor.ast_inspector import warnings_for
+
+    code = "import multiprocessing, pickle\nmultiprocessing.Pool(2)\npickle.loads(b'')"
+    assert not inspect(code)
+    avisos = warnings_for(code)
+    assert any("pickle.loads" in a for a in avisos) and any("multiprocessing" in a for a in avisos)
+
+
+def test_variables_comunes_no_son_falsos_positivos():
+    assert not inspect("code = 'x'\nprint(code.strip())\nobj = object()\nd = obj.__class__.__name__")

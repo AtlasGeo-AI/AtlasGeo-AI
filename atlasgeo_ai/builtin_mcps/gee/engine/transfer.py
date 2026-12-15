@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -36,7 +37,7 @@ def _fetch(
         try:
             with opener(
                 url, timeout=min(300, remaining)
-            ) as resp:  # noqa: S310 - URL temporal firmada por Earth Engine
+            ) as resp:  # URL temporal firmada por Earth Engine
                 chunks: list[bytes] = []
                 got = 0
                 while True:
@@ -74,7 +75,8 @@ def _fetch(
 
 def _replace_unlocked(tmp: str, path: str) -> str:
     """os.replace(tmp, path). Si `path` esta abierto en otro programa (QGIS, ENVI...) Windows no deja
-    sobrescribirlo (WinError 5): se guarda como `<nombre>_2.tif`, `_3`... y se devuelve la ruta usada."""
+    sobrescribirlo (WinError 5): se guarda como `<nombre>_2.tif`, `_3`... y se devuelve la ruta usada. Esas copias
+    quedan en el workspace (no se borran solas): quien llama avisa con `_saved`, que agrega la `note` al resultado."""
     try:
         os.replace(tmp, path)
         return path
@@ -136,7 +138,7 @@ def _resolve_crs(crs: str, bbox: list[float], workspace_name: str = "") -> tuple
     if c in ("workspace", "utm", "auto"):
         epsg = None
         try:
-            from atlasgeo_ai.tools.config_store import AtlasConfig
+            from atlasgeo_ai.core.config_store import AtlasConfig
 
             entry = AtlasConfig().list_workspaces().get(workspace_name) if workspace_name else None
             epsg = int((entry or {}).get("epsg") or 0) or None
@@ -194,7 +196,8 @@ def _download(url: str, out_path: str) -> dict[str, Any]:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             if sum(i.file_size for i in zf.infolist()) > settings.MAX_UNZIPPED_BYTES:
                 raise RuntimeError(
-                    "el zip descomprimido supera el limite de seguridad (1 GB)"
+                    "el zip descomprimido supera el limite de seguridad "
+                    f"({settings.MAX_UNZIPPED_BYTES / 1024 ** 3:g} GB)"
                 )
             tifs = [n for n in zf.namelist() if n.lower().endswith((".tif", ".tiff"))]
             if len(tifs) == 1:
@@ -202,7 +205,8 @@ def _download(url: str, out_path: str) -> dict[str, Any]:
                 return _saved(used, out_path)
             folder = os.path.splitext(out_path)[0]
             os.makedirs(folder, exist_ok=True)
-            zf.extractall(folder)
+            for name in tifs:   # solo las bandas; ZipFile.extract neutraliza '..' y rutas absolutas
+                zf.extract(name, folder)
             return {
                 "output_dir": folder,
                 "files": sorted(tifs),
@@ -223,8 +227,6 @@ def _saved(used: str, wanted: str) -> dict[str, Any]:
 
 def _geojson_to_gpkg_bytes(data: bytes, layer: str) -> bytes:
     """GEE no exporta GPKG: se baja GeoJSON y se convierte aqui (un solo GeoPackage final)."""
-    import tempfile
-
     import geopandas as gpd
 
     gdf = gpd.read_file(io.BytesIO(data))

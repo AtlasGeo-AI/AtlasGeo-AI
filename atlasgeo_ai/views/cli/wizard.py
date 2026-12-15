@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_wizard
-# DESCRIPTION: Asistente `atlasgeo init`: (1) escaneo por secciones (software GIS, clientes LLM, herramientas, nube,
-#   piezas de AtlasGeo), (2) checklist de componentes, (3) datos opcionales que solo el usuario puede dar (cliente LLM,
-#   PostGIS, Supabase, GEE; Enter = omitir y completar luego en la WebUI), (4) instalacion con progreso y
-#   (5) resumen con los pendientes exactos. Los secretos se piden con entrada oculta y nunca se imprimen.
-#   `--default` no pregunta nada.
-# INPUTS: {"default": "bool (sin preguntas)"}
-# OUTPUTS: {"stdout": "escaneo, progreso y resumen"}
-# DEPENDENCIES: [tools.installer, tools.clients, tools.knowledge, tools.gee_auth, tools.supabase_mcp, views.cli.ux]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Asistente `atlasgeo init`: (1) escaneo por secciones (software GIS, clientes LLM, herramientas, nube, piezas
+de AtlasGeo), (2) checklist de componentes, (3) datos opcionales que solo el usuario puede dar (cliente LLM,
+PostGIS, Supabase, GEE; Enter = omitir y completar luego en la WebUI), (4) instalacion con progreso y (5)
+resumen con los pendientes exactos. Los secretos se piden con entrada oculta y nunca se imprimen. `--default`
+no pregunta nada."""
 
 from __future__ import annotations
 
@@ -20,7 +13,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any
 
-from atlasgeo_ai.views.cli import ux
+from atlasgeo_ai.core import ux
 
 # clave, nombre, descripcion (el valor por defecto lo decide la deteccion)
 COMPONENTS: list[tuple[str, str, str]] = [
@@ -87,9 +80,9 @@ def _find_metashape() -> str | None:
 
 
 def _metashape_bridge_installed() -> bool:
-    from atlasgeo_ai.commands import metashape_cmd
+    from atlasgeo_ai.builtin_mcps.metashape import bridge_setup as metashape_bridge
 
-    st = metashape_cmd.status()
+    st = metashape_bridge.status()
     return bool(st.get("bridge_installed") and st.get("bridge_current"))
 
 
@@ -119,16 +112,18 @@ def scan() -> dict[str, Any]:
 
 
 def _envi_extension_installed() -> bool:
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
-    st = envi_cmd.status()
+    st = envi_bridge.status()
     return bool(st.get("extension_installed") and st.get("extension_current"))
 
 
 def _scan() -> dict[str, Any]:
-    from atlasgeo_ai.commands import arcgis_cmd, doctor_cmd
+    from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
+    from atlasgeo_ai.commands import doctor_cmd
     from atlasgeo_ai.paths import user_home
-    from atlasgeo_ai.tools import config_store, gee_auth, gee_runner
+    from atlasgeo_ai.tools import gee_auth, gee_runner
+    from atlasgeo_ai.core import config_store
     from atlasgeo_ai.tools.clients import detect
     from atlasgeo_ai.tools.installer import (
         _detect_arcgis_pro,
@@ -154,7 +149,7 @@ def _scan() -> dict[str, Any]:
         "qgis_txt": qgis_txt,
         "arcgis": _safe(_detect_arcgis_pro, {"instalado": False}),
         "rustgis": _safe(_detect_rustgis, {"instalado": False}),
-        "arcgis_addin": bool(_safe(arcgis_cmd._installed, None)),
+        "arcgis_addin": bool(_safe(arcgis_bridge.installed_addin, None)),
         "envi": envi_lvl == "ok",
         "envi_txt": envi_txt,
         "envi_ext": envi_lvl == "ok" and bool(_safe(_envi_extension_installed, False)),
@@ -327,7 +322,7 @@ def _base(res: Result, plan: Plan, sc: dict[str, Any]) -> None:
     from atlasgeo_ai.paths import ensure_user_environment
     from atlasgeo_ai.tools import knowledge
     from atlasgeo_ai.tools.clients import autoconfigure
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     ux.phase("Instalando", "◈")
     env = ux.step_run("Perfil y carpetas en ~/.atlasgeo", ensure_user_environment, pause=0.1)
@@ -392,7 +387,7 @@ def _postgis(res: Result, plan: Plan, sc: dict[str, Any]) -> None:
 
 
 def _arcgis(res: Result) -> None:
-    from atlasgeo_ai.commands import arcgis_cmd
+    from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
     from atlasgeo_ai.tools.installer import _configure_arcgis_pro
 
     r = ux.step_run("ArcGIS Pro (arcpy)", _configure_arcgis_pro, pause=0.1)
@@ -400,7 +395,7 @@ def _arcgis(res: Result) -> None:
         res.add("ArcGIS Pro", "no detectado", "warn")
         res.later("arcgis", "ArcGIS Pro")
         return
-    a = ux.step_run("Add-in «AtlasGeo AI Bridge» de ArcGIS Pro", arcgis_cmd.install, pause=0.1)
+    a = ux.step_run("Add-in «AtlasGeo AI Bridge» de ArcGIS Pro", arcgis_bridge.install, pause=0.1)
     if a.get("ok"):
         res.add("ArcGIS Pro", f"arcpy + add-in ({a.get('variant')})", "ok")
         res.pending.append(("ArcGIS Pro", "abre (o reinicia) ArcGIS Pro: el puente conecta al iniciar"))
@@ -411,9 +406,9 @@ def _arcgis(res: Result) -> None:
 
 
 def _envi(res: Result) -> None:
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
-    a = ux.step_run("Extensión «AtlasGeo Bridge» de ENVI", envi_cmd.install, pause=0.1)
+    a = ux.step_run("Extensión «AtlasGeo Bridge» de ENVI", envi_bridge.install, pause=0.1)
     if a.get("ok"):
         res.add("Extensión de ENVI", "instalada", "ok")
         res.pending.append(("ENVI", "abre (o reinicia) ENVI: el puente conecta al iniciar (menú «AtlasGeo Bridge»)"))
@@ -448,9 +443,9 @@ def _metashape(res: Result) -> None:
     os.environ["METASHAPE_EXE"] = exe
     res.add("Metashape", "registrado", "ok")
 
-    from atlasgeo_ai.commands import metashape_cmd
+    from atlasgeo_ai.builtin_mcps.metashape import bridge_setup as metashape_bridge
 
-    b = ux.step_run("Puente «AtlasGeo Bridge» de Metashape", metashape_cmd.install, pause=0.1)
+    b = ux.step_run("Puente «AtlasGeo Bridge» de Metashape", metashape_bridge.install, pause=0.1)
     if b.get("ok"):
         res.add("Puente de Metashape", "instalado", "ok")
         res.pending.append(("Metashape", "abre (o reinicia) Metashape: el puente conecta al iniciar (menú «AtlasGeo»)"))
@@ -462,7 +457,7 @@ def _metashape(res: Result) -> None:
 
 def _supabase(res: Result, plan: Plan) -> None:
     from atlasgeo_ai.tools import supabase_mcp as sm
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     if not (plan.sb_ref and plan.sb_token):
         res.add("Supabase", "pendiente de datos", "warn")

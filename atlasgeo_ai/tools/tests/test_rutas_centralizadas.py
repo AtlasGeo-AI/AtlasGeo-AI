@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_rutas_centralizadas_tests
-# DESCRIPTION: Las rutas del perfil salen SOLO de atlasgeo_ai/paths.py: ningun modulo arma `user_home() / "..."` ni
-#   deduce ~/.atlasgeo por su cuenta. El perfil nuevo tiene en su raiz solo los archivos y carpetas permitidos, y el
-#   manifiesto gateway/paths.json trae las rutas que leen los programas externos.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "sin rutas armadas fuera de paths.py; raiz del perfil limpia"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Las rutas del perfil salen SOLO de atlasgeo_ai/paths.py: ningun modulo arma `user_home() / "..."` ni deduce
+~/.atlasgeo por su cuenta. El perfil nuevo tiene en su raiz solo los archivos y carpetas permitidos, y el
+manifiesto gateway/paths.json trae las rutas que leen los programas externos."""
 
 from __future__ import annotations
 
@@ -26,6 +19,10 @@ FORBIDDEN = (
     re.compile(r"user_home\(\)\s*/"),
     re.compile(r"""Path\.home\(\)\s*/\s*["']\.atlasgeo"""),
     re.compile(r"""["']ATLASGEO_HOME["']"""),
+    # Un archivo fijo colgado de una zona del perfil (`logs_dir() / "x.log"`): va como funcion en paths.py. Las rutas
+    # con un nombre variable (`workspace_dir() / nombre`) si pueden armarse fuera.
+    re.compile(r"""\b(?:logs|cache|workflows|biblioteca|workspace|brain_learning|gateway|trash|skills)_dir\(\)\s*/\s*"""
+               r"""(?:["'][^"'{}]+["']|[A-Z][A-Z0-9_]+\b)"""),
 )
 SOURCE_SUFFIXES = {".py", ".cs"}
 

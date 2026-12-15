@@ -29,8 +29,8 @@ Variables de entorno:
 * ``ARCPY_PYTHON_PATH``        (obligatoria para ejecutar tools reales) --
   ruta al python.exe de la instalacion de ArcGIS Pro.
 * ``ARCGIS_MCP_ALLOWED_ROOTS`` -- raices permitidas para rutas de archivo
-  (separadas por os.pathsep). Sin esta variable, PathGuard rechaza toda
-  ruta (fail-closed).
+  (separadas por os.pathsep), ademas de las carpetas de los workspaces registrados. Sin ninguna,
+  PathGuard rechaza toda ruta (fail-closed).
 * ``ARCGIS_MCP_EXTRA_TOOLBOXES`` -- toolboxes adicionales (coma) a la lista permitida de ``run_arcpy_tool``.
 * ``ATLASGEO_ARCGIS_LIVE_MAX_WAIT`` -- tope (s) de espera de respuesta del puente en vivo (defecto 300).
 * ``ATLASGEO_ARCGIS_DEFAULT_PROJECT`` -- .aprx por defecto del modo "project" (si no, la unica raiz permitida o la raiz
@@ -42,6 +42,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import re
 import sys
@@ -52,6 +53,7 @@ from typing import Any, Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
+from arcgis_mcp import atlasgeo_tools, live_bridge, symbology
 from arcgis_mcp.bridge import (
     BridgeConfigError,
     WorkerFailure,
@@ -60,8 +62,9 @@ from arcgis_mcp.bridge import (
     arcpy_python_path,
     run_job,
 )
-from arcgis_mcp import atlasgeo_tools, live_bridge, symbology
-from arcgis_mcp.pathguard import PathAccessError, PathGuard
+from atlasgeo_ai.builtin_mcps.path_guard import PathAccessError, PathGuard
+
+log = logging.getLogger(__name__)
 
 
 def _create_server(**settings: Any) -> FastMCP:
@@ -108,13 +111,15 @@ _ALLOWED_TOOLBOXES = frozenset({
 TOOLBOX_ALIASES = {"3d": "ddd"}
 _MERGE_OUTPUT_KEYS = ("out", "output")
 
+ENV_ALLOWED_ROOTS = "ARCGIS_MCP_ALLOWED_ROOTS"
 _path_guard_singleton: PathGuard | None = None
 
 
 def _path_guard() -> PathGuard:
+    """Guarda de rutas del servidor: relee la variable y los workspaces registrados en cada consulta."""
     global _path_guard_singleton
     if _path_guard_singleton is None:
-        _path_guard_singleton = PathGuard.from_env()
+        _path_guard_singleton = PathGuard.from_env(ENV_ALLOWED_ROOTS)
     return _path_guard_singleton
 
 
@@ -201,6 +206,12 @@ def _live_wait(timeout: float) -> float:
     return max(1.0, min(float(timeout), cap if cap > 0 else 300.0))
 
 
+def _failed(payload: dict[str, Any]) -> dict[str, Any]:
+    """Error de una tool con la forma comun de los servidores (`error` con el mensaje), sin perder `status`,
+    `error_type` y `message`, que el LLM y las skills usan para decidir el siguiente paso."""
+    return {**payload, "error": payload.get("message") or payload.get("error_type") or "error"}
+
+
 async def _call_worker(action: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
     """Invoca el worker de arcpy y traduce cualquier fallo conocido a un
     envelope de error legible para el LLM (nunca deja escapar un traceback
@@ -209,19 +220,19 @@ async def _call_worker(action: str, params: dict[str, Any], timeout: float) -> d
         result = await run_job(action, params, timeout=timeout)
         return {"status": "ok", "result": result}
     except BridgeConfigError as exc:
-        return {"status": "error", "error_type": "BridgeConfigError", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "BridgeConfigError", "message": str(exc)})
     except WorkerTimeoutError as exc:
-        return {"status": "error", "error_type": "WorkerTimeoutError", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "WorkerTimeoutError", "message": str(exc)})
     except WorkerProtocolError as exc:
-        return {"status": "error", "error_type": "WorkerProtocolError", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "WorkerProtocolError", "message": str(exc)})
     except WorkerFailure as exc:
-        return {
+        return _failed({
             "status": "error",
             "error_type": exc.error.get("type", "WorkerFailure"),
             "message": str(exc),
-        }
+        })
     except Exception as exc:  # noqa: BLE001 - ultima red de seguridad
-        return {"status": "error", "error_type": type(exc).__name__, "message": str(exc)}
+        return _failed({"status": "error", "error_type": type(exc).__name__, "message": str(exc)})
 
 
 async def _guarded_job(
@@ -242,7 +253,7 @@ async def _guarded_job(
             else:
                 resolved[key] = None if raw_value is None else str(guard.resolve(raw_value))
     except PathAccessError as exc:
-        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "PathAccessError", "message": str(exc)})
     return await _call_worker(action, resolved, timeout)
 
 
@@ -288,11 +299,11 @@ async def run_arcpy_tool(
     toolbox = TOOLBOX_ALIASES.get(str(toolbox).strip().lower(), toolbox)
     atlasgeo_tool = str(toolbox).strip().lower() == atlasgeo_tools.ALIAS
     if not atlasgeo_tool and str(toolbox).strip().lower() not in _allowed_toolboxes():
-        return {
+        return _failed({
             "status": "error",
             "error_type": "ToolboxNotAllowed",
             "message": f"El toolbox {toolbox!r} no esta permitido. Permitidos: {sorted(_allowed_toolboxes())}.",
-        }
+        })
     if _looks_destructive(tool_name, params) and not confirm:
         return {
             "status": "confirmation_required",
@@ -321,7 +332,7 @@ async def run_arcpy_tool(
             for candidate in _iter_path_values(value):
                 guard.resolve(candidate)
     except PathAccessError as exc:
-        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "PathAccessError", "message": str(exc)})
 
     if atlasgeo_tool:
         return await _run_atlasgeo_tool(tool_name, raw_params, timeout)
@@ -373,7 +384,7 @@ async def arcgis_run_model(toolbox: str, tool: str, params: dict[str, Any] | Non
     el alias registrado. La caja debe estar registrada como workflow o dentro de un workspace; toda ruta de
     ``params`` (entradas y salidas) pasa por PathGuard."""
     if not os.path.isfile(toolbox) or not toolbox.lower().endswith((".atbx", ".tbx")):
-        return {"status": "error", "error_type": "NotFound", "message": f"No existe la caja .atbx/.tbx: {toolbox}"}
+        return _failed({"status": "error", "error_type": "NotFound", "message": f"No existe la caja .atbx/.tbx: {toolbox}"})
     guard = _path_guard()
     try:
         if not _registered_workflow(toolbox):
@@ -384,7 +395,7 @@ async def arcgis_run_model(toolbox: str, tool: str, params: dict[str, Any] | Non
             for candidate in _iter_path_values(value):
                 guard.resolve(candidate)
     except PathAccessError as exc:
-        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "PathAccessError", "message": str(exc)})
     job = {"toolbox": os.path.abspath(toolbox), "tool": tool, "params": dict(params or {})}
     return await _call_worker("curated:run_toolbox_tool", job, timeout)
 
@@ -477,7 +488,7 @@ async def export_layers_to_gpkg(
     "name": "nombre de la capa en el gpkg"}]. `overwrite=true` reemplaza el .gpkg si existe; si no, anade
     capas al existente. Solo los resultados finales se escriben: los intermedios quedan en el workspace 'memory'."""
     if not items:
-        return {"status": "error", "message": "items vacio"}
+        return _failed({"status": "error", "message": "items vacio"})
     guard = _path_guard()
     resolved_items: list[dict[str, str]] = []
     try:
@@ -486,7 +497,7 @@ async def export_layers_to_gpkg(
             path = raw if _IN_MEMORY_RE.match(raw.strip()) else str(guard.resolve(raw))
             resolved_items.append({"path": path, "name": str(it.get("name") or "")})
     except (KeyError, PathAccessError) as exc:
-        return {"status": "error", "error_type": type(exc).__name__, "message": str(exc)}
+        return _failed({"status": "error", "error_type": type(exc).__name__, "message": str(exc)})
     return await _guarded_job(
         "curated:export_layers_to_gpkg",
         resolve_paths={"gpkg_path": gpkg_path},
@@ -619,16 +630,16 @@ async def repair_data_sources(
         resolved_project = str(guard.resolve(project_path))
         resolved_new = str(guard.resolve(new_path))
     except PathAccessError as exc:
-        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "PathAccessError", "message": str(exc)})
     # Editar en disco un .aprx que Pro tiene abierto se pisa con su proximo guardado (o corrompe el cambio).
     for session in live_bridge.sessions():
         if _same_path(session.get("project"), resolved_project):
-            return {
+            return _failed({
                 "status": "error", "error_type": "ProjectOpenInPro", "pid": session.get("pid"),
                 "message": f"El proyecto '{resolved_project}' esta abierto en ArcGIS Pro (pid {session.get('pid')}): "
                            "reparar el archivo en disco entraria en conflicto con la sesion. Cierra el proyecto en Pro "
                            "(close_arcgis_pro con save=true, o desde Pro) y repite.",
-            }
+            })
     return await _call_worker(
         "curated:repair_data_sources",
         {"project_path": resolved_project, "old_path": old_path, "new_path": resolved_new},
@@ -688,7 +699,7 @@ def _active_workspace_root(roots: tuple, preferred: str | None = None) -> str | 
     """Carpeta del workspace ``preferred`` (el FOCO de la sesion, que pasa el gateway) si cae dentro de las raices
     permitidas; si no, la del primer workspace ACTIVO de AtlasGeo que lo haga (None si no hay)."""
     try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         cfg = AtlasConfig()
         workspaces = cfg.list_workspaces()
@@ -703,8 +714,8 @@ def _active_workspace_root(roots: tuple, preferred: str | None = None) -> str | 
                 if _same_path(path, root) or os.path.normcase(os.path.abspath(path)).startswith(
                         os.path.normcase(str(root)) + os.sep):
                     return path
-    except Exception:  # noqa: BLE001 - sin paquete atlasgeo_ai o sin config: se usa otra regla
-        pass
+    except Exception:
+        log.debug("sin paquete atlasgeo_ai o sin config: se usa otra regla", exc_info=True)
     return None
 
 
@@ -733,19 +744,9 @@ def _default_project_path(workspace: str | None = None) -> str:
 
 def _pro_running() -> bool:
     """True si hay un proceso ArcGISPro.exe en marcha (con o sin el add-in)."""
-    if not sys.platform.startswith("win"):
-        return False
-    try:
-        import subprocess
+    from atlasgeo_ai.core.procs import running
 
-        out = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq ArcGISPro.exe", "/NH", "/FO", "CSV"],
-            capture_output=True, text=True, timeout=10, check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        ).stdout
-        return "arcgispro.exe" in out.lower()
-    except Exception:  # noqa: BLE001 - si no se puede saber, se asume que no hay
-        return False
+    return bool(running(("ArcGISPro.exe",)))
 
 
 def _open_in_pro(project_path: str) -> dict[str, Any]:
@@ -792,14 +793,15 @@ async def _send_live(resolved: list[str], map_name: str | None, layer_names: lis
     result = await asyncio.to_thread(live_bridge.wait_result, request_id, wait)
     if result is None:
         cancelled = live_bridge.cancel(request_id)
-        return {"status": "error", "error_type": "BridgeTimeout", "request_id": request_id, "cancelled": cancelled,
+        return _failed({"status": "error", "error_type": "BridgeTimeout", "request_id": request_id, "cancelled": cancelled,
                 "message": f"El puente no respondio en {wait:.0f}s (Pro ocupado o cerrado). "
                            + ("La peticion se cancelo: no se ejecutara mas tarde." if cancelled else
-                              "Pro ya la habia tomado: puede terminar de aplicarse (comprueba el mapa antes de repetirla).")}
+                              "Pro ya la habia tomado: puede terminar de aplicarse (comprueba el mapa antes de repetirla).")})
     result["errors"] = list(pre_errors or []) + list(result.get("errors", []))
-    ok = bool(result.get("added"))
-    return {"status": "ok" if ok else "error", "mode": "live", "result": result,
-            **({} if ok else {"error_type": "LayerLoadError", "message": "; ".join(e.get("error", "") for e in result.get("errors", []))})}
+    if result.get("added"):
+        return {"status": "ok", "mode": "live", "result": result}
+    return _failed({"status": "error", "mode": "live", "result": result, "error_type": "LayerLoadError",
+                    "message": "; ".join(e.get("error", "") for e in result.get("errors", []))})
 
 
 @mcp.tool()
@@ -825,12 +827,12 @@ async def load_layers_in_arcgis(
     proyecto; `session_pid` elige otra (ver arcgis_bridge_status).
     """
     if mode not in ("auto", "live", "project"):
-        return {"status": "error", "error_type": "ValueError", "message": "mode debe ser auto, live o project."}
+        return _failed({"status": "error", "error_type": "ValueError", "message": "mode debe ser auto, live o project."})
     guard = _path_guard()
     try:
         resolved = [str(guard.resolve(p)) for p in data_paths]
     except PathAccessError as exc:
-        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "PathAccessError", "message": str(exc)})
 
     target = live_bridge.heartbeat(session_pid)
     bridge_up = target is not None
@@ -840,17 +842,17 @@ async def load_layers_in_arcgis(
             return prepared
         live_paths, live_names, pre_errors = prepared
         if not live_paths:
-            return {"status": "error", "error_type": "NoValidDatasets",
-                    "message": "; ".join(e["error"] for e in pre_errors) or "No hay datasets que cargar."}
+            return _failed({"status": "error", "error_type": "NoValidDatasets",
+                    "message": "; ".join(e["error"] for e in pre_errors) or "No hay datasets que cargar."})
         return await _send_live(live_paths, map_name, live_names, wait=_live_wait(timeout), pre_errors=pre_errors, pid=target["pid"])
     if mode == "live":
-        return {"status": "error", "error_type": "BridgeNotActive",
-                "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
+        return _failed({"status": "error", "error_type": "BridgeNotActive",
+                "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT})
 
     try:
         project = str(guard.resolve(project_path or _default_project_path(workspace)))
     except PathAccessError as exc:
-        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "PathAccessError", "message": str(exc)})
     outcome = await _call_worker(
         "curated:add_layers_to_project",
         {"project_path": project, "data_paths": resolved, "map_name": map_name, "layer_names": layer_names or []},
@@ -901,28 +903,28 @@ async def _run_live_action(action: str, payload: dict[str, Any], session_pid: in
     la introdujo (con uno anterior se avisa en vez de mandar una peticion que no entenderia)."""
     target = live_bridge.heartbeat(session_pid)
     if target is None:
-        return {"status": "error", "error_type": "BridgeNotActive",
-                "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
+        return _failed({"status": "error", "error_type": "BridgeNotActive",
+                "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT})
     if min_bridge and live_bridge.is_outdated(target.get("bridge_version"), min_bridge):
-        return {"status": "error", "error_type": "BridgeOutdated",
+        return _failed({"status": "error", "error_type": "BridgeOutdated",
                 "message": f"El puente de ArcGIS Pro ({target.get('bridge_version') or 'sin version'}) no tiene esta "
-                           f"funcion: necesita la {min_bridge}. " + _INSTALL_HINT}
+                           f"funcion: necesita la {min_bridge}. " + _INSTALL_HINT})
     wait = _live_wait(timeout)
     request_id = live_bridge.submit_action(action, payload, pid=target["pid"], ttl=wait)
     result = await asyncio.to_thread(live_bridge.wait_result, request_id, wait)
     if result is None:
         cancelled = live_bridge.cancel(request_id)
-        return {"status": "error", "error_type": "BridgeTimeout", "request_id": request_id, "cancelled": cancelled,
+        return _failed({"status": "error", "error_type": "BridgeTimeout", "request_id": request_id, "cancelled": cancelled,
                 "message": f"El puente no respondio en {wait:.0f}s (Pro ocupado, con un dialogo abierto, o cerrado). "
                            + ("La peticion se cancelo: no se ejecutara mas tarde." if cancelled else
-                              "Pro ya la habia tomado: puede terminar de aplicarse (comprueba el estado antes de repetirla).")}
+                              "Pro ya la habia tomado: puede terminar de aplicarse (comprueba el estado antes de repetirla).")})
     errors = result.get("errors") or []
     ok = bool(result.get("ok")) and not errors
-    outcome: dict[str, Any] = {"status": "ok" if ok else "error", "result": result}
-    if not ok:
-        outcome["error_type"] = "LiveBridgeError"
-        outcome["message"] = "; ".join(e.get("error", "") for e in errors) or result.get("message") or "La operacion no se pudo completar."
-    return outcome
+    if ok:
+        return {"status": "ok", "result": result}
+    return _failed({"status": "error", "result": result, "error_type": "LiveBridgeError",
+                    "message": "; ".join(e.get("error", "") for e in errors) or result.get("message")
+                    or "La operacion no se pudo completar."})
 
 
 @mcp.tool()
@@ -974,7 +976,7 @@ async def set_layer_symbology(
         request = symbology.vector_request(layer, mode, field, field_colors, fill_color, outline_color, outline_width,
                                            color_ramp, colors, invert, classes, method, breaks)
     except symbology.SymbologyError as exc:
-        return {"status": "error", "error_type": "InvalidSymbology", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "InvalidSymbology", "message": str(exc)})
     min_bridge = symbology.SYMBOLOGY_MIN_BRIDGE if symbology.needs_new_bridge(request) else None
     return await _run_live_action("set_symbology", {"layer": layer, "map": map_name, **request},
                                   session_pid, timeout, min_bridge)
@@ -1020,7 +1022,7 @@ async def set_raster_symbology(
         request = symbology.raster_request(mode, bands, stretch_type, min_percent, max_percent, std_devs, color_ramp,
                                            colors, invert, field, classes, method, breaks, value_colors)
     except symbology.SymbologyError as exc:
-        return {"status": "error", "error_type": "InvalidSymbology", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "InvalidSymbology", "message": str(exc)})
     return await _run_live_action("set_raster_symbology", {"layer": layer, "map": map_name, **request},
                                   session_pid, timeout, symbology.SYMBOLOGY_MIN_BRIDGE)
 
@@ -1076,7 +1078,7 @@ async def save_arcgis_project(
             except PathAccessError:
                 target = None        # sin workspace claro: el add-in pedira project_path solo si el proyecto no tiene titulo
     except PathAccessError as exc:
-        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+        return _failed({"status": "error", "error_type": "PathAccessError", "message": str(exc)})
     return await _run_live_action("save_project", {"project_path": target}, session_pid, timeout)
 
 
@@ -1250,6 +1252,7 @@ def _code_outcome(raw: dict[str, Any], mode: str, extra: dict[str, Any] | None =
     if not raw.get("ok"):
         out.setdefault("error_type", "CodeError")
         out["message"] = raw.get("error") or "El codigo fallo."
+        return _failed(out)
     return out
 
 
@@ -1305,23 +1308,23 @@ async def run_arcpy_code(
     if problem:
         return {"status": "rejected", "error_type": "CodeRejected", "message": problem}
     if args is not None and not isinstance(args, dict):
-        return {"status": "error", "error_type": "InvalidArgs", "message": "`args` debe ser un objeto {nombre: valor}."}
+        return _failed({"status": "error", "error_type": "InvalidArgs", "message": "`args` debe ser un objeto {nombre: valor}."})
     beat = None if project else live_bridge.heartbeat(session_pid)
     if mode == "live" or (mode == "auto" and beat is not None):
         if beat is None:
-            return {"status": "error", "error_type": "BridgeNotActive",
-                    "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
+            return _failed({"status": "error", "error_type": "BridgeNotActive",
+                    "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT})
         if live_bridge.is_outdated(beat.get("bridge_version"), RUN_CODE_MIN_BRIDGE):
-            return {"status": "error", "error_type": "BridgeOutdated",
+            return _failed({"status": "error", "error_type": "BridgeOutdated",
                     "message": f"El puente de ArcGIS Pro es anterior a {RUN_CODE_MIN_BRIDGE} y no ejecuta codigo. "
-                               + _INSTALL_HINT}
+                               + _INSTALL_HINT})
         return await _run_code_live(code, args or {}, beat["pid"], timeout)
     resolved: dict[str, Any] = {"code": code, "args": args or {}}
     if project:
         try:
             resolved["project"] = str(_path_guard().resolve(project))
         except PathAccessError as exc:
-            return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+            return _failed({"status": "error", "error_type": "PathAccessError", "message": str(exc)})
     outcome = await _call_worker("run_code", resolved, timeout)
     if outcome["status"] != "ok":
         return {**outcome, "mode": "headless"}
@@ -1390,6 +1393,7 @@ async def health_check() -> dict[str, Any]:
         report["error_type"] = "BridgeConfigError"
         report["message"] = ("ARCPY_PYTHON_PATH no esta configurado o no apunta a un python.exe existente: "
                              "las tools que usan arcpy no funcionaran (el puente en vivo si).")
+        return _failed(report)
     return report
 
 

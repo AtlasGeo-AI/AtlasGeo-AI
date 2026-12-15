@@ -1,16 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_workflow_editor
-# DESCRIPTION: La pestaña Workflows como una aplicacion de dibujo (al estilo draw.io): barra de menus (Archivo,
-#   Editar, Ver, Receta) con el nombre de la receta, Ejecutar y Guardar, barra de iconos, panel izquierdo con buscador
-#   y las herramientas por servidor (fichas que se arrastran al lienzo), el lienzo al centro, panel derecho de
-#   propiedades (pestañas Receta y Parámetros) y barra de estado. Mis workflows, registrar, la carpeta y ejecutar se abren
-#   en ventanas emergentes; mientras corre una receta, cada caja muestra su estado. Solo el esqueleto y los estilos: la interaccion vive en static/js/workflow_editor.js (Drawflow
-#   vendorizado) y la API en routes/workflow_editor.py.
-# INPUTS: {}
-# OUTPUTS: {"str": "html de la aplicacion"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""La pestaña Workflows como una aplicacion de dibujo (al estilo draw.io): barra de menus (Archivo, Editar, Ver,
+Receta) con el nombre de la receta, Ejecutar y Guardar, barra de iconos, panel izquierdo con buscador y las
+herramientas por servidor (fichas que se arrastran al lienzo), el lienzo al centro, panel derecho de
+propiedades (pestañas Receta y Parámetros) y barra de estado. Mis workflows, registrar, la carpeta y ejecutar
+se abren en ventanas emergentes; mientras corre una receta, cada caja muestra su estado. Solo el esqueleto y
+los estilos: la interaccion vive en static/js/workflow_editor.js (Drawflow vendorizado) y la API en
+routes/workflow_editor.py."""
 
 from __future__ import annotations
 

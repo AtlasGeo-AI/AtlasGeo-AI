@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_robustez_tests
-# DESCRIPTION: Auditoria de robustez del MCP de Metashape: indice/progreso corruptos, interprete inexistente,
-#   cancelacion que NO debe matar un PID reciclado y rutas hostiles. Sin Metashape real.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "estado coherente ante entradas malformadas"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de robustez del MCP de Metashape: indice/progreso corruptos, interprete inexistente, cancelacion que
+NO debe matar un PID reciclado y rutas hostiles. Sin Metashape real."""
 
 from __future__ import annotations
 
@@ -68,8 +61,7 @@ def test_progress_corrupto_da_estado_unknown_o_coherente(perfil, contenido):
 
 def _sin_matar(monkeypatch):
     matados = []
-    monkeypatch.setattr(headless.subprocess, "run", lambda cmd, **k: matados.append(cmd))
-    monkeypatch.setattr(headless.os, "kill", lambda *a: matados.append(a), raising=False)
+    monkeypatch.setattr(headless, "kill_tree", lambda pid, *a, **k: matados.append(pid))
     return matados
 
 

@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_overview_tests
-# DESCRIPTION: La WebUI muestra las tools del gateway como las ve el LLM: por servidor, con su forma de llamada
-#   (directa / atlas_call / solo directa), parametros y protecciones de confirmacion.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "resumen del router, comando del daemon, ruta y vista de la WebUI"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""La WebUI muestra las tools del gateway como las ve el LLM: por servidor, con su forma de llamada (directa /
+atlas_call / solo directa), parametros y protecciones de confirmacion."""
 
 from __future__ import annotations
 

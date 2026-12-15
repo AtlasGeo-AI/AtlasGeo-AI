@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gee_webui_cli_tests
-# DESCRIPTION: WebUI y CLI de Google Earth Engine: vista registrada, endpoints (estado, login,
-#   proyecto, procesar con 401 cuando no hay sesion) y comando `atlasgeo gee`. Sin tocar Google.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "rutas, parser, mensajes"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""WebUI y CLI de Google Earth Engine: vista registrada, endpoints (estado, login, proyecto, procesar con 401
+cuando no hay sesion) y comando `atlasgeo gee`. Sin tocar Google."""
 
 from __future__ import annotations
 
@@ -18,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.tools import gee_auth  # noqa: E402
+from atlasgeo_ai.tools import gee_auth
 
 
 @pytest.fixture()

@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_tests
-# DESCRIPTION: Tests de la WebUI modular de AtlasGeo AI: registro automático de
-#   vistas, render de cada fragmento, estáticos (index.html/css/js) y endpoints
-#   FastAPI. Sin LLM.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de registry + estaticos + server"}
-# DEPENDENCIES: [pytest, views.webui]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Tests de la WebUI modular de AtlasGeo AI: registro automático de vistas, render de cada fragmento, estáticos
+(index.html/css/js) y endpoints FastAPI. Sin LLM."""
 
 from __future__ import annotations
 
@@ -18,10 +10,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
+from atlasgeo_ai.core import log_view
 from atlasgeo_ai.paths import logs_dir
-from atlasgeo_ai.views.webui import registry  # noqa: E402
-from atlasgeo_ai.views.webui.routes import connections, logs  # noqa: E402
-from atlasgeo_ai.tools import console  # noqa: E402
+from atlasgeo_ai.views.webui import jobs, registry
+from atlasgeo_ai.views.webui.routes import connections
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
@@ -35,7 +27,7 @@ def test_all_views_registered():
 
 
 def test_views_render_fragments():
-    state = console.state()
+    state = jobs.state()
     for v in registry.all_views():
         html = registry.render(v["key"], state)
         assert len(html) > 50
@@ -82,9 +74,9 @@ def test_workspaces_registry_not_in_config():
     NO dentro de atlasgeo_config.json (que guarda solo configuracion del sistema)."""
     import json
 
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.paths import user_home
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
 
     config = AtlasConfig()
     # El registro es un archivo propio (workspaces.json); el conftest lo aísla del perfil real, así que aquí se escribe
@@ -161,7 +153,8 @@ def test_projects_single_registry_no_dup_files(monkeypatch, tmp_path):
     """Al registrar un proyecto NO se crea .atlasgeo/atlasgeo.json: el estado vive solo en workspaces.json."""
     import json
 
-    from atlasgeo_ai.tools import config_store, resources
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.tools import resources
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
     monkeypatch.setattr(config_store, "WORKSPACES_PATH", ws_reg)
@@ -186,8 +179,8 @@ def test_projects_single_registry_no_dup_files(monkeypatch, tmp_path):
 
 def test_active_workspace_config_store(monkeypatch, tmp_path):
     """Los workspaces activos se guardan en workspaces.json (pueden ser varios)."""
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
     ws_reg.parent.mkdir(parents=True, exist_ok=True)
@@ -229,8 +222,9 @@ def test_workspace_tools_use_active(monkeypatch, tmp_path):
     import asyncio
     import json
 
-    from atlasgeo_ai.gateway import local_tools, workspace as gw_ws
-    from atlasgeo_ai.tools import config_store
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.workspaces import workspace as gw_ws
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
     ws_reg.parent.mkdir(parents=True, exist_ok=True)
@@ -258,8 +252,8 @@ def test_add_spatial_dbs_handler(monkeypatch, tmp_path):
     """Registra VARIAS BDs espaciales en un solo job (nombre = stem del archivo)."""
     import asyncio
 
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlasgeo_config.json")
     dbs = tmp_path / "dbs"
@@ -271,8 +265,8 @@ def test_add_spatial_dbs_handler(monkeypatch, tmp_path):
         con.commit()
         con.close()
 
-    job = console.Job("add-spatial-dbs", "Cargar BDs")
-    asyncio.run(console.h_add_spatial_dbs(job, {"files": [
+    job = jobs.Job("add-spatial-dbs", "Cargar BDs")
+    asyncio.run(jobs.h_add_spatial_dbs(job, {"files": [
         str(dbs / "catastro.gpkg"), str(dbs / "predios.sqlite"), str(dbs / "noexiste.db"),
     ]}))
 
@@ -334,7 +328,7 @@ def test_parse_conn_endpoint(tmp_path):
 def test_job_emit_writes_system_log(monkeypatch, tmp_path):
     """Cada línea del job se persiste en ~/.atlasgeo/logs/system.log (consola en vivo)."""
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
-    job = console.Job("test-x", "X")
+    job = jobs.Job("test-x", "X")
     job.emit("ok", "mensaje_de_prueba")
     logp = logs_dir() / "system.log"
     assert logp.exists()
@@ -363,28 +357,28 @@ def test_logs_endpoint_tail(tmp_path, monkeypatch):
 def test_logs_parse_python_and_mcp_levels(tmp_path):
     """La consola unifica los logs python (gateway/MCPs) y los de jobs (system),
     etiquetando el nivel y el origen de cada línea."""
-    row = logs._parse_log_line(
+    row = log_view.parse_line(
         "gateway", "2026-08-14 01:54:16 - atlasgeo.supervisor - INFO - [gateway] 'qgis' up (pid=123)")
     assert row["level"] == "mcp" and row["src"] == "gateway"
     assert "'qgis' up" in row["text"]
 
-    row = logs._parse_log_line(
+    row = log_view.parse_line(
         "qgis", "2026-08-14 02:00:00 - QgisMCPServer - ERROR - fallo al procesar")
     assert row["level"] == "err" and row["src"] == "qgis"
 
-    row = logs._parse_log_line(
+    row = log_view.parse_line(
         "postgis", "2026-08-14 02:00:01 - postgis-mcp - WARNING - consulta lenta")
     assert row["level"] == "warn"
 
-    row = logs._parse_log_line("system", "[12:00:00] [sys] mensaje de info")
+    row = log_view.parse_line("system", "[12:00:00] [sys] mensaje de info")
     assert row["level"] == "info" and row["src"] == "system"
 
 
 def test_views_include_filters_and_edit_buttons():
     """Las vistas CRUD exponen input[data-filter] y template[data-edit-tpl]."""
-    from atlasgeo_ai.tools import console
+    from atlasgeo_ai.views.webui import jobs
 
-    state = console.state()
+    state = jobs.state()
     for key, table in (("workspaces", "tbl-workspaces"), ("skills", "tbl-skills")):
         html = registry.render(key, state)
         assert f'data-filter="#{table}"' in html
@@ -406,8 +400,8 @@ def test_views_include_filters_and_edit_buttons():
 
 
 def test_rename_workspace_config_store(monkeypatch, tmp_path):
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
     ws_reg.parent.mkdir(parents=True, exist_ok=True)
@@ -428,16 +422,16 @@ def test_rename_workspace_config_store(monkeypatch, tmp_path):
 def test_edit_mcp_and_skill_handlers(monkeypatch, tmp_path):
     import asyncio
 
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     cfg_path = tmp_path / "perfil" / "atlasgeo_config.json"
     monkeypatch.setattr(config_store, "CONFIG_PATH", cfg_path)
     cfg = AtlasConfig()
     cfg.register_skill("gis_ml", path=str(tmp_path), active=True)
 
-    job = console.Job("edit-skill", "Editar skill")
-    asyncio.run(console.h_edit_skill(job, {"name": "gis_ml", "active": "0"}))
+    job = jobs.Job("edit-skill", "Editar skill")
+    asyncio.run(jobs.h_edit_skill(job, {"name": "gis_ml", "active": "0"}))
     assert cfg.list_skills()["gis_ml"]["active"] is False
 
 
@@ -446,8 +440,8 @@ def test_edit_spatial_db_and_postgis_handlers(monkeypatch, tmp_path):
 
     db = tmp_path / "catastro.gpkg"
     db.write_text("x", encoding="utf-8")
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlasgeo_config.json")
     cfg = AtlasConfig()
@@ -455,10 +449,10 @@ def test_edit_spatial_db_and_postgis_handlers(monkeypatch, tmp_path):
     cfg.add_postgis_conn("geo", host="192.168.1.5", port=5432,
                          user="admin", password="x", dbname="sig")
 
-    job = console.Job("edit-spatial-db", "Editar BD")
-    asyncio.run(console.h_edit_spatial_db(job, {"name": "catastro", "path": str(db)}))
-    job = console.Job("edit-postgis", "Editar PostGIS")
-    asyncio.run(console.h_edit_postgis(job, {
+    job = jobs.Job("edit-spatial-db", "Editar BD")
+    asyncio.run(jobs.h_edit_spatial_db(job, {"name": "catastro", "path": str(db)}))
+    job = jobs.Job("edit-postgis", "Editar PostGIS")
+    asyncio.run(jobs.h_edit_postgis(job, {
         "name": "geo", "new_name": "geo_prod", "host": "10.0.0.1", "port": "5433",
     }))
     conns = cfg.list_postgis_conns()
@@ -471,7 +465,7 @@ def test_rename_delete_file_handlers(monkeypatch, tmp_path):
     import asyncio
 
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
-    from atlasgeo_ai.gateway import workspace as gw_ws
+    from atlasgeo_ai.workspaces import workspace as gw_ws
 
     proj = tmp_path / "ws_archivos"
     proj.mkdir()
@@ -479,12 +473,12 @@ def test_rename_delete_file_handlers(monkeypatch, tmp_path):
     gw_ws.add_workspace("ws_archivos", str(proj))
 
     src = proj / "ndvi.tif"
-    job = console.Job("rename-file", "Renombrar")
-    asyncio.run(console.h_rename_file(job, {"path": str(src), "new_name": "ndvi2.tif"}))
+    job = jobs.Job("rename-file", "Renombrar")
+    asyncio.run(jobs.h_rename_file(job, {"path": str(src), "new_name": "ndvi2.tif"}))
     assert (proj / "ndvi2.tif").exists()
 
-    job = console.Job("delete-file", "Eliminar")
-    asyncio.run(console.h_delete_file(job, {"path": str(proj / "ndvi2.tif")}))
+    job = jobs.Job("delete-file", "Eliminar")
+    asyncio.run(jobs.h_delete_file(job, {"path": str(proj / "ndvi2.tif")}))
     assert not (proj / "ndvi2.tif").exists()
     from atlasgeo_ai.paths import trash_dir
     assert (trash_dir() / "ndvi2.tif").exists()
@@ -492,9 +486,9 @@ def test_rename_delete_file_handlers(monkeypatch, tmp_path):
     # Fuera de workspaces -> error
     out = tmp_path / "fuera.txt"
     out.write_text("x", encoding="utf-8")
-    job = console.Job("rename-file", "Renombrar")
+    job = jobs.Job("rename-file", "Renombrar")
     try:
-        asyncio.run(console.h_rename_file(job, {"path": str(out), "new_name": "x.txt"}))
+        asyncio.run(jobs.h_rename_file(job, {"path": str(out), "new_name": "x.txt"}))
         assert False, "debió fallar (fuera de workspace)"
     except SystemExit:
         pass
@@ -564,6 +558,29 @@ def test_server_rechaza_host_y_origin_ajenos():
     r = c.post("/api/action", json={"kind": "nope"}, headers={"x-atlasgeo-token": "falso"})
     assert r.status_code == 403
     assert c.post("/api/action", json={"kind": "nope"}).status_code == 400
+
+
+def test_get_de_la_api_desde_otro_sitio_rechazado():
+    """Un <img src=".../api/..."> en una web cualquiera no debe ejecutar GET con efectos (registrar recetas,
+    listar carpetas o forzar un acceso SMB a una ruta UNC)."""
+    from fastapi.testclient import TestClient
+
+    from atlasgeo_ai.views.webui.security import TOKEN, check_request
+    from atlasgeo_ai.views.webui.server import app
+
+    assert "cross-site" in check_request("127.0.0.1:8787", "GET", sec_fetch_site="cross-site", path="/api/dirs")
+    assert "Origin" in check_request("127.0.0.1:8787", "GET", origin="https://evil.example.com", path="/api/dirs")
+    assert check_request("127.0.0.1:8787", "GET", sec_fetch_site="same-origin", path="/api/dirs", token=TOKEN) is None
+    assert check_request("127.0.0.1:8787", "GET", sec_fetch_site="same-origin", path="/api/dirs", cookie=TOKEN) is None
+    assert "Sesion" in check_request("127.0.0.1:8787", "GET", path="/api/dirs")    # sin sesion no se lee la API
+    assert check_request("127.0.0.1:8787", "GET", sec_fetch_site="cross-site", path="/") is None   # abrir la WebUI
+
+    c = TestClient(app)
+    cross = {"sec-fetch-site": "cross-site", "origin": "https://evil.example.com"}
+    r = c.get("/api/wfe/open", params={"path": r"\\atacante\s\x.atlas.json"}, headers=cross)
+    assert r.status_code == 403
+    assert c.get("/api/dirs", params={"path": "C:/Windows"}, headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert c.get("/api/views", headers={"sec-fetch-site": "same-origin"}).status_code == 200
 
 
 def test_index_inyecta_token_y_cabeceras_de_seguridad():
@@ -639,7 +656,9 @@ def test_upload_no_sobrescribe_ni_sale_del_workspace(tmp_path, monkeypatch):
                files=[("files", ("a.txt", b"x", "text/plain"))])
     assert r.status_code == 400
     # tope de tamano
-    monkeypatch.setattr(server, "MAX_UPLOAD_MB", 0)
+    from atlasgeo_ai.views.webui.routes import common as webui_common
+
+    monkeypatch.setattr(webui_common, "MAX_UPLOAD_MB", 0)
     r = c.post("/api/upload", data={"workspace": "demo", "ingest": "0"},
                files=[("files", ("grande.bin", b"x" * 10, "application/octet-stream"))])
     assert r.status_code == 413 and not (ws / "grande.bin").exists()
@@ -806,7 +825,7 @@ def test_supabase_rechaza_un_token_que_no_lo_parece_y_no_lo_guarda(tmp_path, mon
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     from fastapi.testclient import TestClient
 
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.views.webui import server
 
     client = TestClient(server.app)
@@ -816,3 +835,25 @@ def test_supabase_rechaza_un_token_que_no_lo_parece_y_no_lo_guarda(tmp_path, mon
     assert AtlasConfig().get_supabase_mcp_public()["token_set"] is False          # nada se guardo
     ok = client.post("/api/supabase-mcp", json={"project_ref": ref, "token": "sbp_" + "a" * 40})
     assert ok.status_code == 200 and ok.json()["token_set"] is True
+
+
+
+def test_la_pagina_solo_se_entrega_con_sesion():
+    """El token no se sirve a cualquiera: el enlace de `atlasgeo ui` deja una cookie; sin ella, pagina de aviso."""
+    from fastapi.testclient import TestClient
+
+    from atlasgeo_ai.views.webui import security
+    from atlasgeo_ai.views.webui.server import app
+
+    anon = TestClient(app)
+    anon.headers.pop("X-AtlasGeo-Token", None)
+    r = anon.get("/")
+    assert r.status_code == 401 and security.TOKEN not in r.text
+    assert anon.get("/api/views").status_code == 403
+    r = anon.get("/", params={"t": security.TOKEN}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert security.SESSION_COOKIE in r.headers["set-cookie"] and "httponly" in r.headers["set-cookie"].lower()
+    r = anon.get("/")                                            # la cookie ya esta en el cliente
+    assert r.status_code == 200 and security.TOKEN in r.text
+    assert anon.get("/api/views").status_code == 200
+    assert anon.get("/api/wfe/open", params={"path": "x"}).status_code == 405       # abrir receta: solo POST

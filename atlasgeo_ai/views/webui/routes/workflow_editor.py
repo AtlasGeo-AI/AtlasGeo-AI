@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_workflow_editor
-# DESCRIPTION: API del editor visual de workflows: catalogo de herramientas de procesamiento (del daemon del gateway;
-#   sin gateway, la ultima copia guardada), leer una receta de AtlasGeo, validarla mientras se dibuja y guardarla.
-# INPUTS: {"request": "HTTP"}
-# OUTPUTS: {"response": "JSON"}
-# DEPENDENCIES: [fastapi, gateway.daemon, tools.workflows, tools.recipes]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""API del editor visual de workflows: catalogo de herramientas de procesamiento (del daemon del gateway; sin
+gateway, la ultima copia guardada), leer una receta de AtlasGeo, validarla mientras se dibuja y guardarla."""
 
 from __future__ import annotations
 
@@ -17,7 +10,8 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from atlasgeo_ai.tools.config_store import read_json_dict, write_json
+from atlasgeo_ai.paths import workflow_algorithms_cache_path, workflow_catalog_cache_path
+from atlasgeo_ai.core.config_store import read_json_dict, write_json
 from atlasgeo_ai.tools.recipes import LAYER_SOURCES
 from atlasgeo_ai.views.webui.routes.common import daemon_command
 
@@ -30,9 +24,8 @@ BAD_LAYER_SOURCE = "source debe ser " + " o ".join(LAYER_SOURCES)        # lanza
 
 
 def _cache_path() -> Path:
-    from atlasgeo_ai.paths import workflows_dir
 
-    return workflows_dir() / "catalog_cache.json"
+    return workflow_catalog_cache_path()
 
 
 async def _daemon_catalog() -> dict[str, Any] | None:
@@ -71,9 +64,20 @@ async def api_catalog() -> JSONResponse:
         except OSError:
             pass
         return JSONResponse({"online": True, **payload})
-    cached = read_json_dict(_cache_path()) or {"servers": [], "total": 0}
+    cached = _current_servers_only(read_json_dict(_cache_path()) or {"servers": [], "total": 0})
     _editor_flags(cached)
     return JSONResponse({"online": False, **cached, "message": OFFLINE_MESSAGE})
+
+
+def _current_servers_only(catalog: dict[str, Any]) -> dict[str, Any]:
+    """La copia guardada sin los servidores que ya no existen en esta instalacion (la guardo una version anterior)."""
+    from atlasgeo_ai.tools.gateway_activity import known_backends
+
+    known = known_backends()
+    if known is None:
+        return catalog
+    servers = [server for server in catalog.get("servers") or [] if server.get("server") in known]
+    return {**catalog, "servers": servers, "total": sum(len(server.get("tools") or []) for server in servers)}
 
 
 def _editor_flags(catalog: dict[str, Any]) -> None:
@@ -123,12 +127,13 @@ async def api_recipe(name: str = "") -> JSONResponse:
     return _reply(res)
 
 
-@router.get("/api/wfe/open")
-async def api_open(path: str = "") -> JSONResponse:
-    """Abre la receta del archivo elegido con el dialogo del sistema (Archivo -> Abrir)."""
+@router.post("/api/wfe/open")
+async def api_open(payload: dict[str, Any]) -> JSONResponse:
+    """Abre la receta del archivo elegido con el dialogo del sistema (Archivo -> Abrir). POST: registra la receta en
+    los workflows del usuario, asi que no puede dispararse con un enlace o una imagen de otra pagina."""
     from atlasgeo_ai.tools import workflows
 
-    res = await asyncio.to_thread(workflows.open_recipe_file, path)
+    res = await asyncio.to_thread(workflows.open_recipe_file, str(payload.get("path") or ""))
     return _reply(res)
 
 
@@ -187,9 +192,8 @@ async def api_describe(payload: dict[str, Any]) -> JSONResponse:
 
 
 def _algorithms_cache() -> Path:
-    from atlasgeo_ai.paths import workflows_dir
 
-    return workflows_dir() / "algorithms_cache.json"
+    return workflow_algorithms_cache_path()
 
 
 def _remember_algorithms(tool: str, items: list[dict[str, Any]]) -> None:
@@ -248,7 +252,7 @@ async def api_lookup(kind: str = "", q: str = "", collection: str = "") -> JSONR
     if kind == workflow_catalog.LOOKUP_SPATIAL_TABLE:     # capas de la base local elegida en la caja
         if not collection.strip():
             return JSONResponse({"items": [], "message": "Elige primero la base."})
-        from atlasgeo_ai.gateway import spatial
+        from atlasgeo_ai.databases import spatial
 
         try:
             import pyogrio
@@ -262,7 +266,7 @@ async def api_lookup(kind: str = "", q: str = "", collection: str = "") -> JSONR
         return JSONResponse({"items": [{"id": n, "title": n, "description": "", "group": ""}
                                        for n in names[:workflow_catalog.LOOKUP_LIMIT]]})
     if kind == workflow_catalog.LOOKUP_POSTGIS_TABLE:     # tablas con geometria de la conexion elegida en la caja
-        from atlasgeo_ai.gateway import postgis
+        from atlasgeo_ai.databases import postgis
 
         if not collection.strip():
             return JSONResponse({"items": [], "message": "Elige primero la conexión."})
@@ -284,7 +288,7 @@ async def api_lookup(kind: str = "", q: str = "", collection: str = "") -> JSONR
 @router.get("/api/wfe/sources")
 async def api_sources() -> JSONResponse:
     """Bases espaciales que se pueden usar como entrada de una receta (registradas por el usuario)."""
-    from atlasgeo_ai.gateway import postgis, spatial
+    from atlasgeo_ai.databases import postgis, spatial
 
     dbs = await asyncio.to_thread(spatial.registered_dbs)
     conns = await asyncio.to_thread(postgis.registered_conns)
@@ -294,7 +298,7 @@ async def api_sources() -> JSONResponse:
 @router.get("/api/wfe/layers")
 async def api_layers(source: str = "", name: str = "", schema: str = "public") -> JSONResponse:
     """Capas con geometria de una base registrada (para elegir la tabla de una entrada)."""
-    from atlasgeo_ai.gateway import postgis, spatial
+    from atlasgeo_ai.databases import postgis, spatial
 
     try:
         if source == "postgis":
@@ -339,7 +343,7 @@ async def api_db_layer_geojson(payload: dict[str, Any]) -> JSONResponse:
 @router.get("/api/wfe/fields")
 async def api_fields(source: str = "", name: str = "", table: str = "", schema: str = "public") -> JSONResponse:
     """Campos de una tabla de una base registrada (para armar el filtro campo = valor sin escribir SQL)."""
-    from atlasgeo_ai.gateway import postgis, spatial
+    from atlasgeo_ai.databases import postgis, spatial
 
     try:
         if source == "postgis":

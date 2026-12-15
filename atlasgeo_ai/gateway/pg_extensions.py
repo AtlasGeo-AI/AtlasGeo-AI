@@ -1,22 +1,17 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_pg_extensions
-# DESCRIPTION: Extensiones espaciales de PostgreSQL que el usuario puede instalar desde AtlasGeo (WebUI, CLI o la
-#   tool `enable_extension` del gateway) con una LISTA CERRADA. `execute_write_query` sigue bloqueando
-#   CREATE EXTENSION: esta es la unica via, y exige el consentimiento explicito del usuario (clic, comando o
-#   confirm_install=true tras mostrarle el plan). El nombre de la extension nunca se interpola desde la entrada:
-#   solo se usan las constantes de ALLOWED.
-# INPUTS: {"conn": "str nombre de una conexion PostGIS registrada", "name": "str extension de la lista cerrada"}
-# OUTPUTS: {"status": "dict estado por extension", "install": "dict resultado de la instalacion"}
-# DEPENDENCIES: [asyncpg]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Extensiones espaciales de PostgreSQL que el usuario puede instalar desde AtlasGeo (WebUI, CLI o la tool
+`enable_extension` del gateway) con una LISTA CERRADA. `execute_write_query` sigue bloqueando CREATE
+EXTENSION: esta es la unica via, y exige el consentimiento explicito del usuario (clic, comando o
+confirm_install=true tras mostrarle el plan). El nombre de la extension nunca se interpola desde la entrada:
+solo se usan las constantes de ALLOWED."""
+
 from __future__ import annotations
 
 from typing import Any
 
 import asyncpg
 
-from atlasgeo_ai.gateway import migrate, postgis
+from atlasgeo_ai.gateway import migrate
+from atlasgeo_ai.databases import postgis
 from atlasgeo_ai.gateway.migrate import MigrationError, is_supabase_host, postgis_install_sql
 
 # Lista cerrada. `requires` se instala antes si falta (solo nombres de esta misma lista o "postgis").

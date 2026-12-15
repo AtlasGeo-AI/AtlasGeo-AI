@@ -6,16 +6,14 @@ que Metashape ejecuta al arrancar. Al abrir Metashape el puente escribe `bridge.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
-import json
 import os
 import shutil
-import time
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import RUNTIME_VERSION, protocol
+from atlasgeo_ai.builtin_mcps.desktop_bridge import mailbox
 from atlasgeo_ai.paths import bridge_dir as profile_bridge_dir
 from atlasgeo_ai.paths import publish_layout
 
@@ -46,34 +44,16 @@ def bridge_dir() -> Path:
 
 
 def box_dir() -> Path:
-    return bridge_dir() / protocol.BOX
+    return bridge_dir() / mailbox.BOX
 
 
 def state() -> dict[str, Any]:
-    """{"state": "alive" | "stale" | "none", "age_s", "owner", "bridge_version", "pid"}."""
-    d = bridge_dir()
-    try:
-        info = json.loads((d / protocol.ANNOUNCE).read_text(encoding="utf-8", errors="replace"))
-    except (OSError, ValueError):
-        return {"state": "none"}
-    if not isinstance(info, dict):
-        return {"state": "none"}
-    try:
-        age = max(0.0, time.time() - (d / protocol.HEARTBEAT).stat().st_mtime)
-    except OSError:
-        age = float("inf")
-    out: dict[str, Any] = {"state": "alive" if age < FRESH_S else "stale",
-                           "age_s": round(age, 1) if age != float("inf") else None}
-    for key in ("owner", "bridge_version", "pid", "metashape_version"):
-        if info.get(key) is not None:
-            out[key] = info[key]
-    return out
+    """{"state": "alive" | "stale" | "none", "age_s", "owner", "bridge_version", "pid", "metashape_version"}."""
+    return mailbox.read_state(bridge_dir(), FRESH_S, ("owner", "bridge_version", "pid", "metashape_version"))
 
 
 def clear_announce() -> None:
-    for name in (protocol.ANNOUNCE, protocol.HEARTBEAT):
-        with contextlib.suppress(OSError):
-            (bridge_dir() / name).unlink()
+    mailbox.clear_announce(bridge_dir())
 
 
 # ---- instalacion ---------------------------------------------------------------------------------------------
