@@ -64,9 +64,20 @@ async def api_catalog() -> JSONResponse:
         except OSError:
             pass
         return JSONResponse({"online": True, **payload})
-    cached = read_json_dict(_cache_path()) or {"servers": [], "total": 0}
+    cached = _current_servers_only(read_json_dict(_cache_path()) or {"servers": [], "total": 0})
     _editor_flags(cached)
     return JSONResponse({"online": False, **cached, "message": OFFLINE_MESSAGE})
+
+
+def _current_servers_only(catalog: dict[str, Any]) -> dict[str, Any]:
+    """La copia guardada sin los servidores que ya no existen en esta instalacion (la guardo una version anterior)."""
+    from atlasgeo_ai.tools.gateway_activity import known_backends
+
+    known = known_backends()
+    if known is None:
+        return catalog
+    servers = [server for server in catalog.get("servers") or [] if server.get("server") in known]
+    return {**catalog, "servers": servers, "total": sum(len(server.get("tools") or []) for server in servers)}
 
 
 def _editor_flags(catalog: dict[str, Any]) -> None:

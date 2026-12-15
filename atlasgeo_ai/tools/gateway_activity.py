@@ -227,7 +227,8 @@ _LOCAL = "__local__"
 # Tools nativas del gateway que sirven PostGIS con las conexiones registradas en la WebUI (sin proceso MCP propio).
 POSTGIS_LOCAL_TOOLS = ("postgis_conn_list", "postgis_conn_schema", "postgis_conn_query", "db_migrate", "enable_extension")
 _CATALOG_TTL_S = 20.0
-_catalog_cache: tuple[float, dict[str, dict[str, Any]]] | None = None
+# (instante, backends, si el registro de servidores se pudo leer)
+_catalog_cache: tuple[float, dict[str, dict[str, Any]], bool] | None = None
 
 
 def catalog_backends() -> dict[str, dict[str, Any]]:
@@ -243,11 +244,13 @@ def catalog_backends() -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {
         _LOCAL: {"status": "idle", "tools": 0, "last_seen": None, "note": "herramientas locales del gateway"},
     }
+    registry_read = False
     try:
         from atlasgeo_ai.gateway.config import get_server_registry
 
         for spec in get_server_registry():
             out[spec.name] = {"status": "idle", "tools": 0, "last_seen": None, "note": spec.description[:80]}
+        registry_read = True
     except Exception:  # noqa: BLE001 - config ilegible: se muestra al menos lo opcional
         log.debug("config ilegible: se muestra al menos lo opcional", exc_info=True)
     try:                # conexiones PostGIS registradas en la WebUI: las sirven las tools nativas postgis_conn_*
@@ -260,13 +263,25 @@ def catalog_backends() -> dict[str, dict[str, Any]]:
         log.debug("catalog_backends: fallo no critico ignorado", exc_info=True)
     for name, note in _OPTIONAL_BACKENDS.items():
         out.setdefault(name, {"status": "unconfigured", "tools": 0, "last_seen": None, "note": note})
-    _catalog_cache = (now, out)
+    _catalog_cache = (now, out, registry_read)
     return out
 
 
+def known_backends() -> set[str] | None:
+    """Nombres de los backends que existen hoy en esta instalacion; None si el registro de servidores no se pudo
+    leer (entonces no se puede saber cuales se retiraron)."""
+    backends = catalog_backends()
+    return set(backends) if _catalog_cache and _catalog_cache[2] else None
+
+
 def _with_catalog(data: dict[str, Any]) -> dict[str, Any]:
-    """Anade al estado los backends del catalogo que aun no tienen eventos (sin pisar los reales)."""
+    """Anade al estado los backends del catalogo que aun no tienen eventos (sin pisar los reales) y quita los que
+    solo quedan en eventos viejos de un servidor que ya no existe."""
     backends = data.setdefault("backends", {})
+    known = known_backends()
+    if known is not None:
+        for name in [name for name in backends if name not in known]:
+            del backends[name]
     for name, info in catalog_backends().items():
         backends.setdefault(name, dict(info))
     return data

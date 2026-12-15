@@ -127,3 +127,24 @@ def test_api_de_la_webui(perfil, monkeypatch):
         assert piece in html, piece
     assert "wf-mode" not in html and 'class="card"' not in html and "<aside" not in html   # vista limpia
     assert 'data-wfe-open="Pendiente"' in html                                       # boton Editar de la receta
+
+
+def test_copia_guardada_del_catalogo_sin_servidores_retirados(perfil, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from atlasgeo_ai.tools import gateway_activity
+    from atlasgeo_ai.views.webui import server
+    from atlasgeo_ai.views.webui.routes import workflow_editor
+
+    async def sin_gateway():
+        return None
+
+    monkeypatch.setattr(workflow_editor, "_daemon_catalog", sin_gateway)
+    monkeypatch.setattr(gateway_activity, "_catalog_cache", None)
+    cache = workflow_editor._cache_path()
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"servers": [{"server": "lidar", "tools": [{"name": "las_info"}]},
+                                             {"server": "servidor_retirado", "tools": [{"name": "x"}, {"name": "y"}]}],
+                                 "total": 3}), encoding="utf-8")
+    r = TestClient(server.app).get("/api/wfe/catalog").json()
+    assert [s["server"] for s in r["servers"]] == ["lidar"] and r["total"] == 1

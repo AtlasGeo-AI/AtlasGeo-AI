@@ -219,3 +219,28 @@ def test_nombre_legible_del_cliente_llm():
     assert client_label("gemini-cli-mcp-client") == "Gemini"
     assert client_label("algo-raro") == "algo-raro"
     assert client_label("") == "cliente"
+
+
+def test_backend_retirado_no_aparece_aunque_tenga_eventos_viejos(monkeypatch):
+    """Un servidor que ya no existe (p. ej. uno retirado) y solo queda en el historial de eventos no se dibuja."""
+    from atlasgeo_ai.tools import gateway_activity as ga
+
+    monkeypatch.setattr(ga, "_catalog_cache", None)
+    data = ga._with_catalog({"backends": {"servidor_retirado": {"status": "up", "tools": 6, "last_seen": "x"},
+                                          "qgis": {"status": "up", "tools": 3, "last_seen": "x"}}})
+    assert "servidor_retirado" not in data["backends"]
+    assert data["backends"]["qgis"]["tools"] == 3
+
+
+def test_sin_registro_legible_no_se_quita_ningun_backend(monkeypatch):
+    from atlasgeo_ai.gateway import config
+    from atlasgeo_ai.tools import gateway_activity as ga
+
+    def registro_roto():
+        raise ValueError("config ilegible")
+
+    monkeypatch.setattr(ga, "_catalog_cache", None)
+    monkeypatch.setattr(config, "get_server_registry", registro_roto)
+    assert ga.known_backends() is None
+    data = ga._with_catalog({"backends": {"otro": {"status": "up", "tools": 1, "last_seen": "x"}}})
+    assert "otro" in data["backends"]
