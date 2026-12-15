@@ -215,15 +215,11 @@ async def api_colab_upload(file: UploadFile = File(...), remote: str = Form(""))
     return await _call(_using_spooled, tmp, lambda p: session.shared().contents().upload(p, remote or p.name))
 
 
-def _download(remote: str, workspace: str) -> dict[str, Any]:
-    root = settings.workspace_root(workspace_roots(), workspace)
-    return session.shared().contents().download(remote, settings.download_dest(root, remote))
-
-
 @router.post("/api/colab/download")
 async def api_colab_download(payload: dict[str, Any]) -> JSONResponse:
     """Baja un archivo de la maquina a <workspace>/outputs/colab/ (sin sobrescribir)."""
-    return await _call(_download, str(payload.get("remote") or ""), str(payload.get("workspace") or ""))
+    return await _call(session.shared().download_to_workspace, str(payload.get("remote") or ""), workspace_roots(),
+                       str(payload.get("workspace") or ""))
 
 
 # ------------------------------------------------------------------ carpeta de Drive

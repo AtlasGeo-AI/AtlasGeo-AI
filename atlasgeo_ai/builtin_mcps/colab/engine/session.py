@@ -308,6 +308,12 @@ class ColabSession:
         state = self._read()
         return Contents(state["url"], state["token"])
 
+    def download_to_workspace(self, remote: str, roots: dict[str, Path], workspace: str) -> dict[str, Any]:
+        """Baja un archivo de la maquina a <workspace>/outputs/colab/ (sin sobrescribir). `roots` son los workspaces
+        que puede usar quien llama (el gateway, la WebUI o la CLI)."""
+        root = settings.workspace_root(roots, workspace)
+        return self.contents().download(remote, settings.download_dest(root, remote))
+
     # ------------------------------------------------------------------ ejecucion
     def run(self, code: str, *, source: str = "user", idle_timeout: float | None = None,
             accelerator: str = runtimes.CPU, execution_id: str | None = None,

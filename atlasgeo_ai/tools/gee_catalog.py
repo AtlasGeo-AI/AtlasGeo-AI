@@ -19,8 +19,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
-from atlasgeo_ai.paths import gee_catalog_cards_path, gee_catalog_dir, gee_catalog_index_path
 from atlasgeo_ai.core.config_store import atomic_write_text
+from atlasgeo_ai.core.http import get_json
+from atlasgeo_ai.paths import gee_catalog_cards_path, gee_catalog_dir, gee_catalog_index_path
 
 STAC_BASE = "https://storage.googleapis.com/earthengine-stac/catalog"
 STAC_ROOT = f"{STAC_BASE}/catalog.json"
@@ -103,8 +104,7 @@ def _cards_path() -> Path:
 
 
 def _fetch_json(url: str) -> dict[str, Any]:
-    with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_S) as resp:  # URL fija del catalogo publico
-        return json.loads(resp.read().decode("utf-8"))
+    return get_json(url, timeout=HTTP_TIMEOUT_S)
 
 
 def dataset_url(collection_id: str) -> str:

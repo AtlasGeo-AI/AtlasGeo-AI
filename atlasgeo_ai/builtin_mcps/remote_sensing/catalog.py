@@ -7,7 +7,6 @@ nivel 1), búsqueda de escenas, listado de colecciones y descarga de la escena c
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import os
 import posixpath
@@ -18,6 +17,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from atlasgeo_ai.core.http import get_json
 
 log = logging.getLogger(__name__)
 
@@ -66,8 +66,7 @@ def _is_planetary(stac_url: str) -> bool:
 
 
 def _http_get_json(url: str, timeout: float = 20.0) -> dict[str, Any]:
-    with urllib.request.urlopen(url, timeout=timeout) as resp:  # URL fija de Planetary Computer
-        return json.loads(resp.read().decode("utf-8"))
+    return get_json(url, timeout=timeout)
 
 
 def _append_query(href: str, token: str) -> str:

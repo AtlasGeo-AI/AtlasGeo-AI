@@ -175,8 +175,7 @@ def cmd_upload(args) -> None:
 
 @_guard
 def cmd_download(args) -> None:
-    root = settings.workspace_root(workspace_roots(), args.workspace)
-    res = session.shared().contents().download(args.remoto, settings.download_dest(root, args.remoto))
+    res = session.shared().download_to_workspace(args.remoto, workspace_roots(), args.workspace)
     print(f"Guardado en {res['path']}")
 
 

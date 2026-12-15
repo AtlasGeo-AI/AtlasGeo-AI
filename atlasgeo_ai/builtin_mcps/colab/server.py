@@ -113,17 +113,12 @@ async def colab_upload(path: str, remote: str = "") -> dict[str, Any]:
     return await _call(_upload, path, remote)
 
 
-def _download(remote: str, workspace: str) -> dict[str, Any]:
-    root = settings.workspace_root(workspace_roots(), workspace)
-    return session.shared().contents().download(remote, settings.download_dest(root, remote))
-
-
 @mcp.tool()
 async def colab_download(remote: str, workspace: str = "") -> dict[str, Any]:
     """Baja un producto de la carpeta de trabajo de Colab a `<workspace>/outputs/colab/` (nunca sobrescribe: si el
     nombre existe agrega _2, _3...). Para carpetas, comprimelas antes en Colab (shutil.make_archive); un archivo
     demasiado grande se guarda en Drive desde Colab (el error lo indica)."""
-    return await _call(_download, remote, workspace)
+    return await _call(session.shared().download_to_workspace, remote, workspace_roots(), workspace)
 
 
 @mcp.tool()

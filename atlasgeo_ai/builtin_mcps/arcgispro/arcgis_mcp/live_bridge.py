@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.builtin_mcps.arcgispro.bridge_setup import BRIDGE_VERSION, version_tuple
 from atlasgeo_ai.paths import bridge_dir as profile_bridge_dir
 
 HEARTBEAT_MAX_AGE_S = 8.0
@@ -27,23 +28,15 @@ def bridge_dir() -> Path:
     return profile_bridge_dir("arcgis")
 
 
-def _version_tuple(raw: Any) -> tuple[int, ...]:
-    return tuple(int(p) for p in str(raw or "").split(".") if p.isdigit())
-
-
 def expected_bridge_version() -> str:
-    """Version minima esperada del add-in: ``bridge_version`` de addin/variants.json (fuente unica con build.py y bridge_setup)."""
-    try:
-        data = json.loads((Path(__file__).resolve().parents[1] / "addin" / "variants.json").read_text(encoding="utf-8"))
-        return str(data.get("bridge_version") or "")
-    except (OSError, ValueError):
-        return ""
+    """Version minima esperada del add-in: ``bridge_version`` de addin/variants.json, leida por bridge_setup."""
+    return BRIDGE_VERSION
 
 
 def is_outdated(reported: Any, expected: str | None = None) -> bool:
     """True si el add-in reporta una version menor que la esperada (o ninguna: era anterior al campo)."""
-    want = _version_tuple(expected if expected is not None else expected_bridge_version())
-    return bool(want) and _version_tuple(reported) < want
+    want = version_tuple(expected if expected is not None else expected_bridge_version())
+    return bool(want) and version_tuple(reported) < want
 
 
 def sessions() -> list[dict[str, Any]]:

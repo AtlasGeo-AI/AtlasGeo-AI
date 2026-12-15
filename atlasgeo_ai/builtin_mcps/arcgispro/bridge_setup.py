@@ -29,7 +29,8 @@ _FALLBACK_MATRIX = {
 }
 
 
-def _version_tuple(raw: str | None) -> tuple[int, ...]:
+def version_tuple(raw: object) -> tuple[int, ...]:
+    """Version en tupla: "3.4.1" -> (3, 4, 1); lo que no es numero se ignora."""
     return tuple(int(p) for p in str(raw or "").split(".") if p.isdigit())
 
 
@@ -45,7 +46,7 @@ def _load_matrix() -> dict:
 
 
 _MATRIX = _load_matrix()
-MIN_PRO = _version_tuple(_MATRIX.get("min_pro")) or (3, 1)
+MIN_PRO = version_tuple(_MATRIX.get("min_pro")) or (3, 1)
 BRIDGE_VERSION = str(_MATRIX.get("bridge_version") or "")   # version minima esperada del puente instalado
 
 
@@ -65,10 +66,10 @@ def pro_version() -> tuple[int, ...] | None:
 
 def variant_for(version: tuple[int, ...]) -> str:
     """Variante segun la matriz de variants.json: Pro 3.1-3.2 corre sobre .NET 6; Pro 3.3+ sobre .NET 8."""
-    variants = sorted(_MATRIX["variants"], key=lambda v: _version_tuple(v.get("pro_min")))
+    variants = sorted(_MATRIX["variants"], key=lambda v: version_tuple(v.get("pro_min")))
     chosen = variants[0]
     for v in variants:
-        if version[:2] >= _version_tuple(v.get("pro_min"))[:2]:
+        if version[:2] >= version_tuple(v.get("pro_min"))[:2]:
             chosen = v
     return chosen["name"]
 
@@ -140,7 +141,7 @@ def status() -> dict:
     beat = live_bridge.heartbeat()
     sessions = live_bridge.sessions()
     reported = (beat or {}).get("bridge_version") or (beat or {}).get("version")
-    outdated = bool(beat) and (not reported or _version_tuple(reported) < _version_tuple(BRIDGE_VERSION))
+    outdated = bool(beat) and (not reported or version_tuple(reported) < version_tuple(BRIDGE_VERSION))
     return {
         "pro_version": ".".join(map(str, version)) if version else None,
         "variant": variant_for(version) if version else None,
