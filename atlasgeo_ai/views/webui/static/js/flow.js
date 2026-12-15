@@ -92,12 +92,19 @@ class FlowView {
 
   label(n) { return n === '__local__' ? 'gateway·local' : n; }
 
-  // ---- posiciones (arrastrables, guardadas por nombre en localStorage) ----
-  loadPos() {
-    try { return JSON.parse(localStorage.getItem('flow:pos2') || '{}') || {}; } catch (e) { return {}; }
+  // ---- posiciones (arrastrables, guardadas en localStorage para un conjunto de backends) ----
+  // Si aparece o desaparece un backend, la disposicion guardada ya no vale y vuelve la automatica.
+  loadPos(names) {
+    try {
+      const stored = JSON.parse(localStorage.getItem('flow:pos3') || '{}') || {};
+      return stored.layout === names.join('|') && stored.pos ? stored.pos : {};
+    } catch (e) { return {}; }
   }
   savePos() {
-    try { localStorage.setItem('flow:pos2', JSON.stringify(this.saved)); } catch (e) { /* noop */ }
+    try {
+      localStorage.setItem('flow:pos3', JSON.stringify({ layout: (this.names || []).join('|'), pos: this.saved }));
+      localStorage.removeItem('flow:pos2');
+    } catch (e) { /* noop */ }
   }
   linkPaths(name) {
     const g = this.geo, h = g.hub, n = g.nodes[name], cy = n.y + g.cardH / 2;
@@ -160,7 +167,7 @@ class FlowView {
     const H = split ? Math.max(420, rows * slot + 150) : Math.max(380, names.length * slot + 60);
     const lx = split ? W / 2 : 90, gx = split ? W / 2 : 350, sx = 560, cy = split ? H / 2 + 40 : H / 2;
     const cardW = 250, cardH = 58;
-    this.saved = this.loadPos();
+    this.saved = this.loadPos(names);
     const clampX = (x) => Math.max(8, Math.min(W - cardW - 8, x));
     const clampY = (y) => Math.max(8, Math.min(H - cardH - 8, y));
     const nodes = {};
