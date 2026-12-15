@@ -10,9 +10,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
+from atlasgeo_ai.core import log_view
 from atlasgeo_ai.paths import logs_dir
 from atlasgeo_ai.views.webui import jobs, registry
-from atlasgeo_ai.views.webui.routes import connections, logs
+from atlasgeo_ai.views.webui.routes import connections
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
@@ -356,20 +357,20 @@ def test_logs_endpoint_tail(tmp_path, monkeypatch):
 def test_logs_parse_python_and_mcp_levels(tmp_path):
     """La consola unifica los logs python (gateway/MCPs) y los de jobs (system),
     etiquetando el nivel y el origen de cada línea."""
-    row = logs._parse_log_line(
+    row = log_view.parse_line(
         "gateway", "2026-08-14 01:54:16 - atlasgeo.supervisor - INFO - [gateway] 'qgis' up (pid=123)")
     assert row["level"] == "mcp" and row["src"] == "gateway"
     assert "'qgis' up" in row["text"]
 
-    row = logs._parse_log_line(
+    row = log_view.parse_line(
         "qgis", "2026-08-14 02:00:00 - QgisMCPServer - ERROR - fallo al procesar")
     assert row["level"] == "err" and row["src"] == "qgis"
 
-    row = logs._parse_log_line(
+    row = log_view.parse_line(
         "postgis", "2026-08-14 02:00:01 - postgis-mcp - WARNING - consulta lenta")
     assert row["level"] == "warn"
 
-    row = logs._parse_log_line("system", "[12:00:00] [sys] mensaje de info")
+    row = log_view.parse_line("system", "[12:00:00] [sys] mensaje de info")
     assert row["level"] == "info" and row["src"] == "system"
 
 

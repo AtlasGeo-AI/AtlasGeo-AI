@@ -711,6 +711,7 @@ atlasgeo gateway reload        # recarga EN CALIENTE: MCPs nuevos/quitados/cambi
 atlasgeo gateway restart       # stop + start: recarga código, config y backends
 atlasgeo gateway stop          # apaga el daemon compartido y todos sus backends
 atlasgeo gateway stop --all    # además cierra relays, daemon y backends huérfanos: todo proceso que corre desde la instalación
+atlasgeo gateway logs --lines 200 --server qgis -f   # registro centralizado (como la consola de la WebUI); -f sigue en vivo
 atlasgeo gateway running       # llamadas a tools en ejecución, con su id
 atlasgeo gateway cancel        # descarta las llamadas que quedaron «en ejecución» (un id, --server <srv> o todas)
 atlasgeo gateway kill envi     # cierra el programa trabado que abrió AtlasGeo y descarta sus llamadas (--todas, --yes)
@@ -722,6 +723,7 @@ atlasgeo gateway kill envi     # cierra el programa trabado que abrió AtlasGeo 
 - **`gateway restart`**: apaga el daemon (misma lógica que `stop`), espera a que libere el puerto y lo vuelve a lanzar. Útil tras `git pull`, tras editar `atlasgeo_config.json` o al actualizar un MCP. Las ventanas conectadas reconectan solas en su siguiente llamada.
 - **`gateway stop`**: envía la orden de apagado al puerto de control; si no responde, cierra el PID del lock file. Afecta a **todas** las ventanas conectadas: sus relays relanzan el daemon en la siguiente llamada a una tool.
 - **Por qué «el proceso sigue vivo» tras `stop`**: `stop` solo controla el **daemon compartido**. Los procesos `atlasgeo-gateway.exe` que ves en el administrador de tareas los lanza **cada ventana de tu cliente LLM** (relays, o gateways autónomos con sus propios backends) y le pertenecen al cliente, no al daemon. Si no hay daemon (lock obsoleto o puerto libre), `stop` dice «No hay ningún daemon» y lista los `atlasgeo-gateway` que quedan. Para cerrarlos usa `stop --all`, o cierra/reinicia el MCP en tu cliente; el cliente los relanza al abrir una ventana nueva.
+- **`gateway logs [--lines N] [--server <srv>] [-f|--follow]`**: las últimas líneas de todos los logs del perfil (`system`, `gateway` y el de cada servidor) en una sola cola ordenada por hora, igual que la consola de la WebUI. `--server` muestra solo uno (el nombre del archivo en `~/.atlasgeo/logs/`); `--follow` sigue mostrando lo nuevo hasta Ctrl+C.
 - **`gateway running` / `gateway cancel [id] [--server <srv>]`**: lo mismo que destrabar la vista **Workflow** de la WebUI. `cancel` solo quita de la vista las llamadas que quedaron «en ejecución» (sin id, todas; con `--server`, las de ese servidor); no toca el proceso real.
 - **`gateway kill <envi|qgis|metashape|arcgispro> [--todas] [--yes]`**: cierra el programa con sus procesos hijos y descarta sus llamadas. Por defecto solo cierra lo que abrió AtlasGeo; si el programa abierto es tuyo lo dice y no lo toca, y `--todas` lo cierra igual. Pide confirmación (se pierde lo que no esté guardado).
 - **`stop --all`**: cierra cada árbol `atlasgeo-gateway` con sus backends (`taskkill /T` en Windows, `SIGTERM` en POSIX). El cliente LLM los verá desconectados hasta que reinicie su MCP. No toca `atlasgeo ui`.
@@ -1067,6 +1069,8 @@ Requiere el extra `lidar` (laspy + xgboost; scikit-learn y scipy vienen de serie
 ```
 atlasgeo lidar classify nube.laz                      # ML "auto": aprende de la propia nube, sin calibrar nada -> nube_ml.laz
 atlasgeo lidar classify nube.laz --preview            # queda en vista_previa_lidar/ junto a la nube (WebUI > LiDAR: guardar o descartar)
+atlasgeo lidar commit vista_previa_lidar/nube_ml.las --nombre final   # lo guarda junto a la nube original (nunca sobrescribe)
+atlasgeo lidar discard vista_previa_lidar/nube_ml.las # lo borra de la vista previa (el original no se toca)
 atlasgeo lidar classify nube.laz --save-model zona    # guarda el modelo para reutilizarlo en otras hojas
 atlasgeo lidar classify hoja2.laz --model zona        # aplica el modelo guardado (misma clasificación entre hojas)
 atlasgeo lidar train oficial1.laz oficial2.laz --name zona   # supervisado: aprende de nubes YA clasificadas

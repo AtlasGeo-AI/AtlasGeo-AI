@@ -163,3 +163,32 @@ def lidar_info(args) -> None:
     for cls, n in rep["classification_histogram"].items():
         print(f"    clase {cls}: {n:,}")
     print()
+
+
+def lidar_commit(args) -> None:
+    """Guarda un resultado de `vista_previa_lidar/` junto a su nube original (nombre unico; nunca sobrescribe)."""
+    from atlasgeo_ai.tools import lidar_stage, resources
+    from atlasgeo_ai.workspaces.pathguard import workspace_containing
+
+    path = Path(args.path).expanduser().resolve()
+    if not lidar_stage.is_staged(path):
+        _fail("No es un resultado en vista previa (carpeta vista_previa_lidar de un workspace).")
+    try:
+        dest = lidar_stage.commit(str(path), args.nombre)
+    except OSError as exc:
+        _fail(str(exc))
+    workspace = workspace_containing(dest)
+    if workspace:
+        resources.rescan_workspace(workspace)
+    print(ux.ok(f"Guardado en {dest}"))
+
+
+def lidar_discard(args) -> None:
+    """Borra un resultado de la vista previa (con sus metadatos); la nube original no se toca."""
+    from atlasgeo_ai.tools import lidar_stage
+
+    try:
+        origin = lidar_stage.discard(str(Path(args.path).expanduser().resolve()))
+    except ValueError as exc:
+        _fail(str(exc))
+    print(ux.ok("Descartado" + (f"; original: {origin}" if origin else "")))

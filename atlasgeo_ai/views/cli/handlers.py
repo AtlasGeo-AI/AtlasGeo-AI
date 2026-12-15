@@ -550,6 +550,8 @@ def _cmd_lidar(args) -> None:
         "models": lidar_cmd.lidar_models,
         "info": lidar_cmd.lidar_info,
         "dem": lidar_cmd.lidar_dem,
+        "commit": lidar_cmd.lidar_commit,
+        "discard": lidar_cmd.lidar_discard,
     }[args.action](args)
 
 
@@ -693,7 +695,7 @@ def _cmd_memory_save(args) -> None:
 
 
 def _cmd_gateway(args) -> None:
-    from atlasgeo_ai.commands import processes_cmd
+    from atlasgeo_ai.commands import logs_cmd, processes_cmd
 
     {
         "status": _cmd_gateway_status,
@@ -701,6 +703,7 @@ def _cmd_gateway(args) -> None:
         "start": _cmd_gateway_start,
         "restart": _cmd_gateway_restart,
         "reload": _cmd_gateway_reload,
+        "logs": logs_cmd.cmd_logs,
         "running": processes_cmd.cmd_running,
         "cancel": processes_cmd.cmd_cancel,
         "kill": processes_cmd.cmd_kill,
