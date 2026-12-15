@@ -169,12 +169,25 @@ main{padding:88px 28px 120px;gap:18px;max-width:1500px;width:100%;margin:0 auto}
   opacity:1;box-shadow:var(--shadow-sm),0 0 0 1px var(--line);
   transition:transform .35s var(--ease),width .35s var(--ease)}
 
-.header-actions{position:absolute;right:16px;top:50%;transform:translateY(-50%);display:flex;gap:8px;align-items:center;z-index:10}
-.header-config{
+.tabs-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 4px}
+.tabs{flex:1 1 auto;min-height:44px;position:relative;display:inline-flex;gap:2px;padding:4px;margin:0;border-radius:12px;
+  background:var(--card-high);border:1px solid var(--line);backdrop-filter:none;min-width:0}
+.tabs[hidden]{display:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs-actions{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding-left:8px;white-space:nowrap}
+.tabs-config{
   border:none;background:var(--brand);color:var(--on-brand);
   padding:8px 16px;border-radius:9px;font:500 13px var(--body);
   white-space:nowrap;cursor:pointer;box-shadow:var(--shadow-sm);}
-.header-config:hover{filter:brightness(1.1)}
+.tabs-config:hover{filter:brightness(1.1)}
+
+/* Responsive: on small screens, wrap tabs and button */
+@media (max-width: 768px) {
+  .tabs-wrap{flex-direction:column;align-items:stretch;gap:4px}
+  .tabs{width:100%}
+  .tabs-actions{justify-content:flex-end;padding-left:0}
+  .tabs-config{width:100%;text-align:center}
+}
 
 /* ---------- Tarjetas y KPIs ---------- */
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;

@@ -175,11 +175,11 @@ function setViewMeta(key, crumb) {
   $('#nav').querySelectorAll('.nav-item').forEach(n => n.classList.toggle('on', !!g && n.dataset.g === g.id));
   if (g) lsSet('tab:' + g.id, key);
   renderTabs(key);
-  // Config button for colab view (in page header, not tabs)
-  const headerActions = document.querySelector('.page-head .header-actions');
-  if (headerActions) {
-    headerActions.innerHTML = key === 'colab'
-      ? '<button class="btn header-config" data-goto="config">Configurar Colab</button>'
+  // Config button for colab view (in tabs wrapper, same level as tabs)
+  const tabsActions = document.querySelector('.tabs-actions');
+  if (tabsActions) {
+    tabsActions.innerHTML = key === 'colab'
+      ? '<button class="btn tabs-config" data-goto="config">Configurar Colab</button>'
       : '';
   }
 }
