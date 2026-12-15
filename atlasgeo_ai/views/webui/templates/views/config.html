@@ -1,0 +1,49 @@
+{# Vista Configuración - todas las tarjetas de configuración en un solo sitio #}
+<div class="cfg-page">
+  <div class="cfg-chips"><span class="lbl">Ir a:</span>
+    <button type="button" class="ghost sm" data-cfg-go="cfg-supabase">Supabase</button>
+    <button type="button" class="ghost sm" data-cfg-go="cfg-gee">Google Earth Engine</button>
+    <button type="button" class="ghost sm" data-cfg-go="cfg-colab">Google Colab</button>
+    <button type="button" class="ghost sm" data-cfg-go="cfg-desktop">QGIS, ArcGIS Pro, ENVI y Metashape</button>
+    <button type="button" class="ghost sm" data-cfg-go="cfg-clients">Clientes LLM</button>
+  </div>
+
+  <section class="cfg-sec" id="cfg-supabase">
+    <div class="cfg-head"><h2>Supabase</h2>
+    <p class="sub">Token del MCP para que el LLM use las herramientas supabase_*. La conexión a la base está en Datos.</p></div>
+    {% include "partials/supabase_mcp.html" %}
+  </section>
+
+  <section class="cfg-sec" id="cfg-gee">
+    <div class="cfg-head"><h2>Google Earth Engine</h2>
+    <p class="sub">Cuenta de Google, proyecto, cliente JavaScript y repositorio del Code Editor.</p></div>
+    {% include "partials/gee_connection.html" %}
+  </section>
+
+  <section class="cfg-sec" id="cfg-colab">
+    <div class="cfg-head"><h2>Google Colab</h2>
+    <p class="sub">Cuenta de Google, proyecto de cuota y apagado automatico de la maquina de Colab.</p></div>
+    {% include "partials/colab_connection.html" %}
+  </section>
+
+  <section class="cfg-sec" id="cfg-desktop">
+    <div class="cfg-head"><h2>QGIS, ArcGIS Pro, ENVI y Metashape</h2>
+    <p class="sub">Plugins y puentes que conectan tus programas de escritorio con el gateway.</p></div>
+    {# desktop_card se renderiza con los datos de state.bridges #}
+    {% set bridges = [
+      ("ArcGIS Pro", "Add-in «AtlasGeo AI Bridge»", state.bridges.arcgis if state.bridges else {}, "install-arcgis-addin", "Cierra ArcGIS Pro antes de instalar; se activa al abrirlo"),
+      ("ENVI", "Extensión «AtlasGeo Bridge»", state.bridges.envi if state.bridges else {}, "install-envi-extension", "Cierra ENVI antes de instalar; se activa al abrirlo"),
+      ("Metashape", "Script «AtlasGeo Bridge»", state.bridges.metashape if state.bridges else {}, "install-metashape-bridge", "Se activa al abrir (o reiniciar) Metashape"),
+    ] %}
+    {% include "partials/system_cards.html" %}
+  </section>
+
+  <section class="cfg-sec" id="cfg-clients">
+    <div class="cfg-head"><h2>Clientes LLM</h2>
+    <p class="sub">Cómo se instala AtlasGeo y en qué clientes LLM está disponible.</p></div>
+    {% include "partials/system_cards.html" ignore missing %}
+  </section>
+</div>
+
+{# Guías de Supabase #}
+{% include "partials/supabase_guides.html" %}

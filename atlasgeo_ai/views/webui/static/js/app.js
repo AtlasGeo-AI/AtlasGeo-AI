@@ -93,11 +93,13 @@ function setPickLabel(el, path) {
 const NAV_GROUPS = [
   { id: 'home',  label: 'Inicio',        icon: 'dashboard',  views: ['dashboard', 'workflow'] },
   { id: 'work',  label: 'Trabajo',       icon: 'workspaces', views: ['workspaces', 'files', 'documents'] },
-  { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'biblioteca', 'workflows'] },
+  { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'biblioteca', 'workflows', 'workflow_editor'] },
   { id: 'rs',    label: 'Teledetección', icon: 'lidar',      views: ['lidar', 'gee', 'colab'] },
   { id: 'know',  label: 'Conocimiento',  icon: 'brain',      views: ['brain', 'skills'] },
   { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system', 'config', 'tools', 'atlastools'] },
 ];
+// Views in nav groups that should NOT appear as tabs (hidden from tab bar)
+const HIDDEN_TAB_VIEWS = new Set(['workflow_editor']);
 const TAB_LABELS = {
   dashboard: 'Panel', workflow: 'Workflow en vivo', workspaces: 'Workspaces', files: 'Archivos',
   lidar: 'LiDAR', documents: 'Documentos', databases: 'Bases de datos', biblioteca: 'Biblioteca global',
@@ -152,9 +154,12 @@ function renderTabs(key) {
   if (geeRow) { geeRow.parentNode.insertBefore(bar, geeRow); geeRow.remove(); }
   unwrapTabRow();
   const g = groupOf(key);
-  if (!g || g.views.length < 2) { bar.hidden = true; bar.innerHTML = ''; return; }
+  if (!g) { bar.hidden = true; bar.innerHTML = ''; return; }
+  // Filter out views that shouldn't appear as tabs
+  const visibleViews = g.views.filter(v => !HIDDEN_TAB_VIEWS.has(v.key));
+  if (visibleViews.length < 2) { bar.hidden = true; bar.innerHTML = ''; return; }
   bar.hidden = false;
-  bar.innerHTML = g.views.map(v =>
+  bar.innerHTML = visibleViews.map(v =>
     `<button class="tab${v.key === key ? ' on' : ''}" data-v="${esc(v.key)}">${esc(TAB_LABELS[v.key] || v.label)}</button>`).join('') +
     '<i class="tab-ink"></i>';
   bar.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => loadView(t.dataset.v)));
@@ -170,6 +175,13 @@ function setViewMeta(key, crumb) {
   $('#nav').querySelectorAll('.nav-item').forEach(n => n.classList.toggle('on', !!g && n.dataset.g === g.id));
   if (g) lsSet('tab:' + g.id, key);
   renderTabs(key);
+  // Config button for colab view (in tabs wrapper, same level as tabs)
+  const tabsActions = document.querySelector('.tabs-actions');
+  if (tabsActions) {
+    tabsActions.innerHTML = key === 'colab'
+      ? '<button class="btn tabs-config" data-goto="config">Configurar Colab</button>'
+      : '';
+  }
 }
 
 function savedView() {

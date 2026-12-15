@@ -1,0 +1,72 @@
+{# Tarjeta de migración de bases de datos (solo la tarjeta, sin guías ni mcp_card) #}
+<div class="card mg">
+  <div class="mg-head">
+    <span class="mg-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13"/><path d="m14 4 4 4-4 4"/><path d="M20 16H7"/><path d="m10 12-4 4 4 4"/></svg></span>
+    <div>
+      <h3>Migrar una base</h3>
+      <p class="sub">Elige de qué base sale cada tabla y a cuál va: un servidor PostGIS (Supabase u otro) o un GeoPackage. Primero ves el plan y no se escribe nada hasta que confirmes.</p>
+    </div>
+    <button class="ghost sm" data-guide="g-migrar">Ver guía</button>
+  </div>
+
+  <div class="mg-flow">
+    <div class="mg-end">
+      <span class="mg-step"><b>1</b>Origen</span>
+      <input class="mg-search" data-select-filter="#sb-source" placeholder="Buscar origen…" aria-label="Buscar origen" hidden>
+      <select id="sb-source" aria-label="Origen">{{ src_options|safe }}</select>
+      <span class="mg-kind" id="sb-source-kind"></span>
+      <div class="mg-sub" id="sb-source-schema-row" hidden>
+        <label for="sb-source-schema">Esquema de origen</label>
+        <select id="sb-source-schema" aria-label="Esquema de origen"></select>
+      </div>
+    </div>
+    <div class="mg-link" aria-hidden="true"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></span></div>
+    <div class="mg-end">
+      <span class="mg-step"><b>2</b>Destino</span>
+      <input class="mg-search" data-select-filter="#sb-target" placeholder="Buscar destino…" aria-label="Buscar destino" hidden>
+      <select id="sb-target" aria-label="Destino">{{ dst_options|safe }}</select>
+      <span class="mg-kind" id="sb-target-kind"></span>
+      <div class="mg-sub" id="sb-newgpkg-row" hidden>
+        <label for="sb-newgpkg-dir">Carpeta donde se crea</label>
+        <div class="mg-pick">
+          <input id="sb-newgpkg-dir" placeholder="Elige una carpeta de tu equipo" autocomplete="off">
+          <button type="button" class="ghost sm" data-pick="#sb-newgpkg-dir">Elegir carpeta…</button>
+        </div>
+        <label for="sb-newgpkg-name">Nombre del archivo</label>
+        <input id="sb-newgpkg-name" placeholder="ej. migracion_oxapampa" autocomplete="off">
+        <span class="mg-help">Se guarda como <code>&lt;carpeta&gt;/&lt;nombre&gt;.gpkg</code>. Puede estar en cualquier carpeta.</span>
+      </div>
+    </div>
+  </div>
+
+  <details class="mg-opts"><summary>Qué migrar y cómo<small>tablas, filtros, columnas y esquema</small></summary>
+    <div class="mg-opts-body">
+      <div class="sb-grid">
+        <div class="sb-field"><label>Tablas</label>
+          <details class="sb-dd"><summary id="sb-tables-sum">Todas</summary>
+            <div id="sb-tables-list" class="sb-dd-list"></div></details>
+          <span class="mg-help">Sin marcar ninguna se migran todas.</span></div>
+        <div class="sb-field"><label for="sb-ifexists">Si la tabla ya existe</label>
+          <select id="sb-ifexists"><option value="fail">Fallar (no toca nada)</option><option value="append">Agregar filas</option>
+          <option value="replace">Reemplazar</option></select>
+          <span class="mg-help">«Reemplazar» borra la tabla del destino y la crea de nuevo.</span></div>
+        <div class="sb-field" id="sb-schema-field"><label for="sb-schema">Esquema destino</label>
+          <input id="sb-schema" placeholder="atlasgeo_&lt;origen&gt;">
+          <span class="mg-help">Vacío = un esquema nuevo con el nombre del origen.</span></div>
+        <div class="sb-field"><label for="sb-where">Filtrar filas <span style="text-transform:none;letter-spacing:0">(opcional)</span></label>
+          <textarea id="sb-where" rows="2" placeholder="una línea por tabla:&#10;predios: distrito = 'Yanacancha' AND area &gt; 500"></textarea></div>
+        <div class="sb-field"><label for="sb-columns">Solo estas columnas <span style="text-transform:none;letter-spacing:0">(opcional)</span></label>
+          <textarea id="sb-columns" rows="2" placeholder="una línea por tabla:&#10;predios: id, nombre, geom"></textarea></div>
+      </div>
+    </div>
+  </details>
+
+  <div class="mg-foot">
+    <p>Pulsa <b>Ver plan</b> para revisar tablas, filas y avisos. <b>Migrar</b> se activa solo después del plan y con los mismos parámetros.</p>
+    <div class="sb-actions">
+      <button class="ghost" id="sb-plan">Ver plan</button>
+      <button class="primary" id="sb-run" disabled>Migrar</button>
+    </div>
+  </div>
+  <div id="sb-result" class="mg-result" aria-live="polite"></div>
+</div>

@@ -1,0 +1,66 @@
+{# Vista Colab - Python en Google Colab #}
+<div id="colab-root">
+<div class="cb-top">
+  <button class="btn sm" id="colab-add" title="Agrega una celda de código al final">＋ Código</button>
+  <button class="btn sm" id="colab-add-text" title="Agrega una celda de texto (Markdown) al final">＋ Texto</button>
+  <button class="btn sm" id="colab-run-all" title="Ejecuta todas las celdas en orden">▶▶ Ejecutar todo</button>
+  <button class="btn sm" id="colab-layer-send" title="Trae una capa de tus bases (también PostGIS y Supabase), de un workspace o de la biblioteca global como variable">＋ Capa</button>
+  <button class="btn sm ghost" id="colab-layers" title="Capas del kernel: verlas en un mapa o abrirlas en QGIS o ArcGIS Pro">Capas</button>
+  <button class="btn sm ghost" id="colab-report" title="Informe HTML con texto, resultados y linaje de los datos, en el workspace">Informe</button>
+  <button class="btn sm ghost" id="colab-tool" title="Guarda el cuaderno como herramienta reutilizable con PARAMS, o ejecuta una guardada">Herramienta</button>
+  <span class="sp"></span>
+  <button class="btn sm ghost" id="colab-new" title="Guarda el actual en Drive y empieza uno en blanco">Nuevo</button>
+  <button class="btn sm ghost" id="colab-open-drive" title="Abre un cuaderno de tu Drive con sus resultados">Abrir de Drive</button>
+  <label class="btn sm ghost" title="Agrega al cuaderno las celdas de código de un .ipynb de tu equipo">Abrir del equipo
+    <input type="file" id="colab-nb-open" accept=".ipynb" hidden></label>
+  <button class="btn sm ghost" id="colab-nb-save" title="Guarda el cuaderno (código y salidas) en tu Drive; con el mismo nombre lo actualiza">Guardar .ipynb</button>
+  <button class="btn sm ghost" id="colab-nb-drive" title="Guarda el cuaderno en tu Drive y lo abre en Colab">Abrir en Colab</button>
+  <div class="cb-menu">
+    <button class="cb-chip" id="colab-chip" title="Máquina de Colab"><i></i><span id="colab-chip-text">…</span> ▾</button>
+    <div class="cb-drop hidden" id="colab-drop">
+      <div class="sub" id="colab-drop-info"></div>
+      <div class="row"><select id="colab-acc" title="Máquina que tu cuenta puede usar"><option value="CPU">CPU</option></select>
+        <button class="btn sm primary" id="colab-connect">Conectar</button></div>
+      <button class="item" id="colab-interrupt">■ Interrumpir ejecución</button>
+      <button class="item" id="colab-restart">↻ Reiniciar kernel (borra las variables)</button>
+      <button class="item" id="colab-stop">⏻ Desconectar y borrar la máquina</button>
+      <hr>
+      <button class="item" data-goto="config">⚙ Cuenta y ajustes</button>
+    </div>
+  </div>
+</div>
+<div id="colab-problem" class="sub hidden" style="margin:-4px 0 10px"></div>
+<details class="cb-meta" id="colab-meta">
+  <summary title="Nombre del cuaderno y workspace de destino"><b id="colab-meta-name"></b><span class="sub" id="colab-meta-ws"></span></summary>
+  <div class="cb-meta-row">
+    <label>Nombre del cuaderno en Drive<input id="colab-nb-name" placeholder="atlasgeo_notebook.ipynb"></label>
+    <label>Workspace (lo que bajas va a outputs/colab)<select id="colab-ws"><option value="">Elige un workspace</option></select></label>
+  </div>
+</details>
+
+<div class="cb-grid">
+  <div>
+    <div class="cb-nb" id="colab-nb"></div>
+    <div class="cb-add" style="margin-top:10px"><button class="btn sm ghost" id="colab-add-bottom">＋ Código</button>
+      <button class="btn sm ghost" id="colab-add-text-bottom">＋ Texto</button></div>
+  </div>
+  <div class="card cb-side" style="margin:0">
+    <div class="cb-top" style="margin:0">
+      <div class="seg" id="colab-side-tabs"><button type="button" class="on" data-side="files">Archivos</button>
+        <button type="button" data-side="drive">Drive</button></div><span class="sp"></span>
+      <button class="btn sm" id="colab-side-refresh" title="Actualizar">↻</button></div>
+    <div data-side-pane="files">
+      <div class="sub cb-crumbs" id="colab-files-path" data-root="/content"></div>
+      <div id="colab-files" class="cb-files"><div class="empty">Conecta una máquina.</div></div>
+      <button class="btn sm ghost" id="colab-drive-save-all" style="margin-top:8px"
+        title="Guarda en tu Drive toda la carpeta de trabajo: sobrevive al apagado de la máquina">☁ Guardar todo en Drive</button>
+      <label>Subir desde tu equipo<input type="file" id="colab-upload"></label>
+    </div>
+    <div data-side-pane="drive" class="hidden">
+      <div class="sub" style="margin:8px 0"><code>Mi unidad/AtlasGeo/Colab</code> · solo lo que guardó AtlasGeo</div>
+      <div id="colab-drive" class="cb-files"><div class="empty">Pulsa ↻ para ver lo guardado.</div></div>
+      <label class="hidden" id="colab-drive-hidden-row"><input type="checkbox" id="colab-drive-show-hidden" style="width:auto"> Mostrar carpetas ocultas</label>
+    </div>
+  </div>
+</div>
+</div>

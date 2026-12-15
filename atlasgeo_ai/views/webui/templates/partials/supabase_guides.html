@@ -1,0 +1,56 @@
+{# Guías emergentes de Supabase #}
+<template data-guide-tpl="g-token"><div class="sb-guide">
+  <h3>Token de Supabase para el LLM</h3>
+  <ol>
+    <li>En Supabase: <b>Account → Access Tokens</b> → crea un token <b>con alcance</b> (solo ese proyecto).</li>
+    <li>Pégalo en «Token de acceso». El <b>ID del proyecto</b> es lo que va después de <code>postgres.</code> en tu usuario
+      (también está en <b>Project Settings → General → Reference ID</b>).</li>
+    <li>Pulsa <b>Guardar token</b>, luego <b>Probar</b>.</li>
+  </ol>
+  <h4>Qué verá el LLM</h4>
+  <ul>
+    <li>Herramientas <code>supabase_*</code> dentro de AtlasGeo, de <b>un solo proyecto</b>.</li>
+    <li>Solo lectura, salvo que marques «Permitir escritura».</li>
+    <li>El token queda en tu equipo; el LLM nunca lo ve.</li>
+  </ul>
+  <p class="sb-note">No es una API key: es el token personal de tu cuenta (empieza con <code>sbp_</code>).
+    No reemplaza a la conexión a la base: esa se necesita para consultar y migrar datos.</p>
+</div></template>
+
+<template data-guide-tpl="g-json"><div class="sb-guide">
+  <h3>Conectar en tu cliente LLM</h3>
+  <ol>
+    <li>Abre la guía de Supabase (botón <b>Supabase ↗</b>) y elige tu cliente.</li>
+    <li>Copia el JSON que te muestra y pégalo aquí.</li>
+    <li>Elige el cliente en la lista y pulsa <b>Guardar y configurar</b>.</li>
+    <li>Reinicia tu cliente LLM para que cargue el MCP.</li>
+  </ol>
+  <h4>Parámetros útiles de la URL</h4>
+  <ul>
+    <li><code>?project_ref=ID</code>: limita el acceso a un proyecto.</li>
+    <li><code>&amp;read_only=true</code>: solo lectura.</li>
+  </ul>
+  <p class="sb-note">AtlasGeo valida que sea un servidor de Supabase y hace una copia <code>.bak</code> del archivo del cliente.
+    Codex, Hermes y Aider usan otro formato: cópialo a mano.</p>
+</div></template>
+
+<template data-guide-tpl="g-migrar"><div class="sb-guide">
+  <h3>Migrar a Supabase</h3>
+  <h4>1. Registra tu proyecto como conexión (una vez)</h4>
+  <ol>
+    <li>En Supabase: botón <b>Connect</b> → <b>Session pooler</b>.</li>
+    <li>Copia host, usuario (<code>postgres.&lt;ID&gt;</code>) y la contraseña de la base de datos.</li>
+    <li>En la pestaña <b>Remoto</b> pulsa <b>+ Nueva conexión</b>, elige <b>Supabase</b>, completa y guarda (el botón <b>Guía</b> te explica cada dato).</li>
+    <li>Al guardarla, AtlasGeo te ofrece <b>instalar PostGIS</b> en el proyecto (requisito). También puedes hacerlo
+      después con el botón <b>PostGIS</b> de la conexión.</li>
+  </ol>
+  <h4>2. Migra</h4>
+  <ul>
+    <li>En la pestaña <b>Migrar</b> elige el <b>origen</b> (archivo o servidor; en un servidor, también su esquema) y el <b>destino</b>: un servidor PostGIS, un GeoPackage registrado o uno nuevo en la carpeta que elijas. También puedes pulsar <b>Migrar…</b> en la fila de una base.</li>
+    <li>Pulsa <b>Ver plan</b> y, si todo está bien, <b>Migrar</b>.</li>
+    <li>Crea un esquema nuevo <code>atlasgeo_&lt;origen&gt;</code>, índices espaciales y seguridad por filas (RLS).</li>
+    <li>No sobrescribe tablas existentes salvo que lo elijas.</li>
+  </ul>
+  <h4>También por el LLM</h4>
+  <p class="sb-note">«Migra campo.gpkg a mi Supabase»: te mostrará el plan y pedirá confirmación.</p>
+</div></template>

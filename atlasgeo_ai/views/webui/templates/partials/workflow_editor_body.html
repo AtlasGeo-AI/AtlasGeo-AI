@@ -1,0 +1,47 @@
+{# Cuerpo principal del editor de workflows #}
+<div class="wfa" id="wfe-root">
+  <div class="wfa-menubar">
+    <span class="material-symbols-outlined wfa-logo">account_tree</span>
+    <span class="wfa-title" id="wfe-title">Receta sin título</span>
+    {{ menus.archivo|safe }}
+    {{ menus.editar|safe }}
+    {{ menus.ver|safe }}
+    {{ menus.receta|safe }}
+    <span class="wfa-spacer"></span>
+    <button class="ghost sm" data-wfe-act="run"><span class="material-symbols-outlined">play_arrow</span> Ejecutar</button>
+    <button class="primary sm" data-wfe-act="save"><span class="material-symbols-outlined">save</span> Guardar</button>
+  </div>
+  <div class="wfa-toolbar">{{ toolbar|safe }}</div>
+  <div class="wfa-body" id="wfe-body">
+    <div class="wfa-left" id="wfe-pal">
+      <label class="wfa-search"><input id="wfe-search" placeholder="Buscar herramienta…">
+        <span class="material-symbols-outlined">search</span></label>
+      <div class="wfa-left-list" id="wfe-palette"></div>
+    </div>
+    <div class="wfa-canvas" id="wfe-canvas" title="Usa la rueda del mouse para acercar o alejar">
+      <div id="wfe-drawflow"></div>
+      <div class="wfe-empty" id="wfe-empty">Arrastra una herramienta del panel izquierdo (o haz clic en ella).<br>
+        Une la salida de una caja con la entrada de otra para usar su resultado.</div>
+      <div class="wfe-menu" id="wfe-menu" hidden>
+        <button data-wfe-menu="config"><span class="material-symbols-outlined">tune</span>Configurar</button>
+        <button data-wfe-menu="resume"><span class="material-symbols-outlined">resume</span>Retomar desde aquí</button>
+        <button data-wfe-menu="duplicate"><span class="material-symbols-outlined">content_copy</span>Duplicar</button>
+        <button data-wfe-menu="delete" class="danger"><span class="material-symbols-outlined">delete</span>Eliminar</button>
+      </div>
+    </div>
+    <div class="wfa-right wfe-props" id="wfe-right">
+      <div class="wfa-ptabs"><button class="on" data-ptab="recipe">Receta</button><button data-ptab="step">Parámetros</button></div>
+      <div class="wfa-pane" data-pane="recipe">
+        <div><label for="wfe-name">Nombre</label><input id="wfe-name" maxlength="60" placeholder="Nombre de la receta"></div>
+        <div><label for="wfe-desc">Descripción</label><input id="wfe-desc" maxlength="300" placeholder="Qué hace"></div>
+        <details class="wfa-sec" id="wfe-sec-inputs" open><summary>Datos que se piden al ejecutar</summary><div id="wfe-inputs"></div></details>
+        <details class="wfa-sec" id="wfe-sec-outputs" open><summary>Salidas</summary><div id="wfe-outputs"></div></details>
+        <details class="wfa-sec" id="wfe-sec-problems" open><summary>Problemas</summary><div id="wfe-problems"></div></details>
+        <details class="wfa-sec" id="wfe-sec-run" open><summary>Última corrida</summary><div id="wfe-run"></div></details>
+      </div>
+      <div class="wfa-pane" data-pane="step" hidden><div id="wfe-props" style="display:grid;gap:10px"></div></div>
+    </div>
+  </div>
+  <div class="wfa-status"><span id="wfe-status">Cargando herramientas…</span><span id="wfe-folder"></span>
+    <span id="wfe-count"></span></div>
+</div>

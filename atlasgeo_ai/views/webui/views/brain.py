@@ -6,37 +6,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.registry import view
 
 
 @view("brain", "Cerebro", "brain", "Cerebro de aprendizaje",
       "Lo que AtlasGeo va aprendiendo, en vivo", order=24)
 def render(state: dict[str, Any]) -> str:
-    return """
-<div class="brain-wrap">
-  <div class="brain-stage">
-    <div id="brain-graph" class="brain-canvas"></div>
-    <div id="brain-empty" class="brain-empty" style="display:none">
-      <div><b>El cerebro está vacío</b><p>Cada script validado, lección, documento o instalación
-      que AtlasGeo aprenda aparecerá aquí como un nodo nuevo, en tiempo real.</p></div>
-    </div>
-    <div class="brain-hud brain-hud-top">
-      <span id="brain-stats" class="brain-stats"></span>
-      <input id="brain-search" class="brain-search" placeholder="Buscar en el cerebro…">
-      <button type="button" id="brain-orbit" class="btn">Rotar</button>
-      <button type="button" id="brain-reset" class="btn">Centrar</button>
-    </div>
-    <div id="brain-legend" class="brain-hud brain-hud-bottom"></div>
-  </div>
-  <div class="brain-side">
-    <div class="card" id="brain-detail-card">
-      <h3>Detalle</h3>
-      <div id="brain-detail"><p class="sub">Haz clic en un nodo para ver lo que AtlasGeo aprendió y sus conexiones.</p></div>
-    </div>
-    <div class="card">
-      <h3>Aprendido ahora</h3>
-      <div id="brain-feed" class="brain-feed"><p class="sub">Los nodos nuevos aparecen aquí.</p></div>
-    </div>
-  </div>
-</div>
-"""
+    return templates.render_template("views/brain.html", state=state)

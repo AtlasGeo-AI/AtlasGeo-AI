@@ -1,0 +1,49 @@
+{# Vista Archivos - soltar archivos en workspaces y buscarlos #}
+<div class="card">
+  <div class="card-head"><h3>Soltar archivos en un workspace</h3></div>
+  <div class="upload-layout">
+    <div class="upload-side">
+      <label class="field-label" for="drop-workspace">Workspace destino</label>
+      <select id="drop-workspace">
+        <option value="">Todos los workspaces</option>
+        {% for w in (state.workspaces or []) %}
+          <option value="{{ w.name|e }}" {% if w.name == (state.active_workspace or "") %}selected{% endif %}>{{ w.name|e }}</option>
+        {% endfor %}
+      </select>
+      <p class="sub">AtlasGeo copia los archivos dentro del workspace y re-escanea su catálogo (soporta
+         subcarpetas). Los documentos (Word, PDF, Excel, PowerPoint, HTML) se convierten solos a
+         Markdown, sin gastar tokens: normas y teoría van a Docs del cerebro y los procedimientos
+         ejecutables se registran como skill.</p>
+    </div>
+    <div class="dropzone drop-wide" id="dropzone">
+      <span class="material-symbols-outlined drop-ico">cloud_upload</span>
+      <div class="big">Arrastra archivos o carpetas aquí</div>
+      <small>o elige archivos sueltos / una carpeta completa (con subcarpetas)</small>
+      <div class="drop-actions">
+        <span class="drop-pick" id="pick-files-btn">Seleccionar archivos</span>
+        <span class="drop-pick" id="pick-folder-btn">Seleccionar carpeta</span>
+      </div>
+    </div>
+  </div>
+  <input type="file" id="pick-files-input" multiple hidden>
+  <input type="file" id="pick-folder-input" webkitdirectory hidden>
+  <div id="upload-body"></div>
+  <div class="upload-progress hidden" id="upload-bar"><div class="bar"></div></div>
+</div>
+
+<div class="card">
+  <div class="card-head"><h3>Buscar archivos</h3></div>
+  <p class="sub">Busca por nombre o ruta dentro de los workspaces registrados y ábrelos en el sistema operativo.</p>
+  <div class="search-bar">
+    <select id="files-workspace">
+      <option value="">Todos los workspaces</option>
+      {% for w in (state.workspaces or []) %}
+        <option value="{{ w.name|e }}" {% if w.name == (state.active_workspace or "") %}selected{% endif %}>{{ w.name|e }}</option>
+      {% endfor %}
+    </select>
+    <input id="files-search" placeholder="Término (ej. ndvi, graph, atlas)…">
+  </div>
+  <div class="scroll-y" id="files-results">
+    <div class="empty">Escribe un término o elige un workspace para buscar.</div>
+  </div>
+</div>

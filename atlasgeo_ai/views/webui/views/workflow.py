@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from atlasgeo_ai.tools.gateway_activity import gateway_activity
-from atlasgeo_ai.views.webui.helpers import empty
+from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.registry import view
 
 
@@ -17,29 +17,4 @@ from atlasgeo_ai.views.webui.registry import view
 def render(state: dict[str, Any]) -> str:
     data = gateway_activity()
     live = any(i.get("last_seen") for i in data["backends"].values())
-    empty_html = "" if live else empty(
-        "Aún no hay actividad: los backends aparecen en cuanto tu cliente LLM (o 'atlasgeo gateway start') "
-        "arranque el gateway. Los marcados «sin configurar» necesitan un paso previo."
-    )
-
-    return f"""
-<div class="card flow-card">
-  <div class="flow-head"><h3>Flujo en vivo</h3><span class="flow-live"><i></i>en directo</span></div>
-  {empty_html}
-  <div id="workflow-diagram"></div>
-</div>
-<div class="card">
-  <h3>En ejecución ahora</h3>
-  <div id="workflow-running"></div>
-</div>
-<div class="section-head">
-  <h2>Estadísticas del gateway</h2>
-  <p class="sub">Acumulado desde que el gateway empezó a registrar: qué se usa de verdad, cuánto tarda y cuánto falla.</p>
-</div>
-<div id="workflow-stats"></div>
-<div class="card">
-  <h3>Jobs recientes</h3>
-  <p class="sub">Validación de scripts y demás trabajos con seguimiento paso a paso.</p>
-  <div id="workflow-jobs"></div>
-</div>
-"""
+    return templates.render_template("views/workflow.html", state=state, workflow_live=live)

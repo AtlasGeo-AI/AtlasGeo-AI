@@ -1,0 +1,53 @@
+{# Ventanas modales del editor de workflows: mis workflows, registrar, carpeta #}
+{% macro wf_intro() %}
+<p class="sub">Tus workflows registrados. El LLM los ve con <code>workflow_list</code> y los usa
+  tal cual. Registra solo; al editarlo, AtlasGeo vuelve a leer sus pasos.</p>
+{% endmacro %}
+
+<template id="tpl-wf-list">
+  {{ wf_intro() }}
+  <p class="sub">{{ folder_info }}</p>
+  {{ wf_rows|safe }}
+</template>
+
+<template id="tpl-wf-register">
+  <p class="sub">Elige el archivo: <code>.xml</code> (Metashape), <code>.model3</code> (QGIS), <code>.atbx</code>/<code>.tbx</code>
+    (ArcGIS Pro), <code>.model</code> (ENVI) o <code>.atlas.json</code> (AtlasGeo).</p>
+  <form data-kind="add-workflow" style="display:grid;gap:10px;margin-top:10px">
+    <div class="dropzone drop-wide" data-pick-file="#wf-path" data-pick-label="Elegir archivo del workflow"
+         data-pick-filter="{{ workflow_file_filter|e }}">
+      <span class="material-symbols-outlined drop-ico">schema</span>
+      <div class="big">Elegir archivo del workflow</div><small>haz clic para buscar en tu computador</small>
+    </div>
+    <input type="hidden" name="path" id="wf-path">
+    <div><label class="field-label" for="wf-name">Alias</label>
+      <input id="wf-name" name="name" maxlength="60" placeholder="por defecto, el nombre del archivo"></div>
+    <label><input type="checkbox" name="copiar" value="1"> copiar a mi carpeta de workflows</label>
+    <button class="primary">Registrar workflow</button>
+  </form>
+</template>
+
+<template id="tpl-wf-folder">
+  <p class="sub">La carpeta principal de tus workflows. AtlasGeo crea dentro una subcarpeta por programa
+    (<code>atlas</code>, <code>qgis</code>, <code>arcgis</code>, <code>metashape</code>, <code>envi</code>): lo que
+    guardes ahí se registra solo y ahí guarda el LLM sus recetas.{{ " Actual: " ~ folder_path|code if folder_path else "" }}</p>
+  <form data-kind="set-workflows-folder" style="margin-top:12px">
+    <label class="field-label">Usar una carpeta que ya tengo</label>
+    <div class="dropzone drop-wide" data-pick="#wf-dir-use" data-pick-label="Elegir carpeta">
+      <span class="material-symbols-outlined drop-ico">folder_open</span>
+      <div class="big">Elegir carpeta</div><small>haz clic para buscar en tu computador</small>
+    </div>
+    <input type="hidden" name="path" id="wf-dir-use">
+    <button class="primary">Usar esta carpeta</button>
+  </form>
+  <form data-kind="set-workflows-folder" style="margin-top:18px">
+    <label class="field-label">Crear una carpeta nueva</label>
+    <div class="dropzone drop-wide" data-pick="#wf-dir-parent" data-pick-label="Elegir dónde crearla">
+      <span class="material-symbols-outlined drop-ico">create_new_folder</span>
+      <div class="big">Elegir dónde crearla</div><small>haz clic para buscar en tu computador</small>
+    </div>
+    <input type="hidden" name="path" id="wf-dir-parent">
+    <input name="nombre" required maxlength="80" placeholder="Nombre de la carpeta, p. ej. Mis workflows">
+    <button class="primary">Crear carpeta</button>
+  </form>
+</template>

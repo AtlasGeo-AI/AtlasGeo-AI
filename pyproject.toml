@@ -31,6 +31,7 @@ dependencies = [
     "asyncpg>=0.31.0",
     "fastapi>=0.115.0",
     "fastmcp>=3.4.6,<4",
+    "jinja2>=3.1",
     "markitdown[pdf,docx,xlsx,xls,pptx]>=0.1.7",
     "mcp[cli]>=1.29.0,<2",
     "uvicorn[standard]>=0.52.1",

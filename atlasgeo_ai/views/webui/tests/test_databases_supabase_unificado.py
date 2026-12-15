@@ -99,7 +99,8 @@ def test_ya_no_hay_pestana_supabase_y_hay_grupo_teledeteccion():
     assert "config" in {v["key"] for v in registry.all_views()}
     groups = JS.split("const NAV_GROUPS")[1].split("];")[0]
     assert "label: 'Teledetección'" in groups and "views: ['lidar', 'gee', 'colab']" in groups
-    assert "views: ['databases', 'biblioteca', 'workflows']" in groups and "views: ['system', 'config', 'tools', 'atlastools']" in groups
+    # workflow_editor is in data group but hidden from tabs (HIDDEN_TAB_VIEWS)
+    assert "views: ['databases', 'biblioteca', 'workflows', 'workflow_editor']" in groups and "views: ['system', 'config', 'tools', 'atlastools']" in groups
     assert "'lidar'" not in groups.split("id: 'work'")[1].split("\n")[0]
 
 
@@ -241,5 +242,6 @@ def test_aviso_de_supabase_solo_mientras_no_haya_una_conexion_de_supabase():
 
 def test_las_celdas_cortas_de_las_listas_no_se_parten_en_dos_lineas():
     """Regresion: la regla `td.nw` (tipo, base, contrasena) se perdio en una edicion y los nombres salian partidos."""
+    css = (Path(__file__).resolve().parent.parent / "static" / "css" / "views" / "databases.css").read_text(encoding="utf-8")
     html = registry.render("databases", STATE)
-    assert ".db-scroll td.nw" in html and 'class="nw"' in html
+    assert ".db-scroll td.nw" in css and 'class="nw"' in html

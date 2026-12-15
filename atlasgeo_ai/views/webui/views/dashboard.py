@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from atlasgeo_ai.tools.gateway_activity import gateway_activity
-from atlasgeo_ai.views.webui.helpers import esc, icons_svg, render_pending_alerts, stat_bars
+from atlasgeo_ai.views.webui import templates
+from atlasgeo_ai.views.webui.helpers import esc, render_pending_alerts, stat_bars
 from atlasgeo_ai.views.webui.registry import view
 
 
@@ -46,11 +47,6 @@ def render(state: dict[str, Any]) -> str:
         ("BDs", len(state.get("spatial_dbs") or []) + len(state.get("postgis_conns") or []), "", "databases"),
         ("Workspaces", len(state.get("workspaces") or []), "", "workspaces"),
     ]
-    kpi_html = "".join(
-        f'<div class="kpi"><div class="kpi-head"><span class="l">{esc(label)}</span>'
-        f'{icons_svg(icon)}</div><div class="n {cls}">{n}</div></div>'
-        for label, n, cls, icon in kpis
-    )
 
     try:
         from atlasgeo_ai.tools import experts as _experts
@@ -73,11 +69,11 @@ def render(state: dict[str, Any]) -> str:
     except Exception:  # noqa: BLE001 - el dashboard no debe caer por esta tarjeta
         experts_card = ""
 
-    return f"""
-{alerts_html}
-<div class="kpis">{kpi_html}</div>
-<div class="cols-main">
-  {experts_card}
-  {usage_card}
-</div>
-"""
+    return templates.render_template(
+        "views/dashboard.html",
+        state=state,
+        alerts_html=alerts_html,
+        kpis=kpis,
+        experts_card=experts_card,
+        usage_card=usage_card,
+    )

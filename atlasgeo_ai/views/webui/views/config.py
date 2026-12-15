@@ -7,49 +7,44 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlasgeo_ai.views.webui.helpers import esc
+from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.registry import view
-from atlasgeo_ai.views.webui.views import colab as _colab
-from atlasgeo_ai.views.webui.views import gee as _gee
-from atlasgeo_ai.views.webui.views import supabase as _sb
-from atlasgeo_ai.views.webui.views import system as _system
-
-_CSS = """
-<style>
-.cfg-page{display:grid;gap:26px}
-.cfg-chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.cfg-chips .lbl{font-size:12px;color:var(--muted);margin-right:4px}
-.cfg-sec{display:grid;gap:12px;scroll-margin-top:16px}
-.cfg-head{display:flex;flex-direction:column;gap:2px;padding-bottom:8px;border-bottom:1px solid var(--line)}
-.cfg-head h2{margin:0;font-size:17px}
-.cfg-head .sub{margin:0}
-.cfg-sec .card{margin:0}
-</style>
-"""
 
 
-def _section(key: str, title: str, sub: str, body: str) -> str:
-    return (f'<section class="cfg-sec" id="cfg-{key}"><div class="cfg-head"><h2>{esc(title)}</h2>'
-            f'<p class="sub">{esc(sub)}</p></div>{body}</section>')
+def _bridge_status(program: str) -> dict[str, Any]:
+    """Obtiene el estado de un puente de escritorio."""
+    try:
+        if program == "arcgis":
+            from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
+            st = arcgis_bridge.status()
+            return {"present": bool(st.get("pro_version")), "installed": bool(st.get("addin_installed")),
+                    "current": not st.get("bridge_outdated"), "alive": bool(st.get("bridge_alive")),
+                    "version": st.get("pro_version")}
+        elif program == "envi":
+            from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
+            st = envi_bridge.status()
+            if st.get("ok") is False:
+                return {"present": False}
+            return {"present": True, "installed": bool(st.get("extension_installed")), "current": bool(st.get("extension_current")),
+                    "alive": bool(st.get("bridge_alive")), "version": st.get("envi_version")}
+        elif program == "metashape":
+            from atlasgeo_ai.builtin_mcps.metashape import bridge_setup as metashape_bridge
+            st = metashape_bridge.status()
+            if st.get("ok") is False:
+                return {"present": False}
+            return {"present": True, "installed": bool(st.get("bridge_installed")), "current": bool(st.get("bridge_current")),
+                    "alive": bool(st.get("bridge_alive")), "version": st.get("metashape_version")}
+    except (ImportError, AttributeError, RuntimeError):
+        return {"present": False}
+    return {"present": False}
 
 
 @view("config", "Configuración", "system", "Configuración",
       "Cuentas, tokens y plugins de cada servicio, en un solo sitio", order=72)
 def render(state: dict[str, Any]) -> str:
-    sections = [
-        ("supabase", "Supabase", "Token del MCP para que el LLM use las herramientas supabase_*. La conexión a la base está en Datos.",
-         _sb.mcp_card()),
-        ("gee", "Google Earth Engine", "Cuenta de Google, proyecto, cliente JavaScript y repositorio del Code Editor.",
-         _gee.CONNECTION_CARD),
-        ("colab", "Google Colab", "Cuenta de Google, proyecto de cuota y apagado automatico de la maquina de Colab.",
-         _colab.CONNECTION_CARD),
-        ("desktop", "QGIS, ArcGIS Pro, ENVI y Metashape", "Plugins y puentes que conectan tus programas de escritorio con el gateway.",
-         _system.desktop_card()),
-        ("clients", "Clientes LLM", "Cómo se instala AtlasGeo y en qué clientes LLM está disponible.",
-         _system.install_card()),
-    ]
-    chips = "".join(f'<button type="button" class="ghost sm" data-cfg-go="cfg-{k}">{esc(t)}</button>' for k, t, _s, _b in sections)
-    body = "".join(_section(k, t, s, b) for k, t, s, b in sections)
-    return (_CSS + _sb.CSS + _gee.CONNECTION_CSS + _colab.CSS
-            + f'<div class="cfg-page"><div class="cfg-chips"><span class="lbl">Ir a:</span>{chips}</div>{body}</div>'
-            + _sb.guides())
+    bridges = {
+        "arcgis": _bridge_status("arcgis"),
+        "envi": _bridge_status("envi"),
+        "metashape": _bridge_status("metashape"),
+    }
+    return templates.render_template("views/config.html", state=state, bridges=bridges)
