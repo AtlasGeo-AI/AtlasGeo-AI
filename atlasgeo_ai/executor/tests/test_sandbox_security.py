@@ -143,3 +143,11 @@ def test_cancelar_la_llamada_borra_la_carpeta_del_sandbox(tmp_path):
 
     asyncio.run(run())
     assert not any((tmp_path / "sbx").iterdir())
+
+
+def test_safe_env_no_desactiva_la_verificacion_ssl_de_gdal(monkeypatch, tmp_path):
+    """SEC-18: GDAL_HTTP_UNSAFESSL del entorno del usuario no llega al codigo del LLM."""
+    monkeypatch.setenv("GDAL_HTTP_UNSAFESSL", "YES")
+    monkeypatch.setenv("GDAL_DATA", "/gdal")
+    env = build_safe_env(home=tmp_path)
+    assert "GDAL_HTTP_UNSAFESSL" not in env and env["GDAL_DATA"] == "/gdal"

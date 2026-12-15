@@ -34,11 +34,19 @@ def view(key: str, label: str, icon: str, title: str, crumb: str, order: int):
     return deco
 
 
+def _load_views() -> None:
+    """Importa el paquete de vistas (cada modulo se registra al importarse): el registro no depende de que otro modulo
+    lo haya importado antes. Una vez cargado, Python lo devuelve de su cache."""
+    import atlasgeo_ai.views.webui.views  # noqa: F401
+
+
 def all_views() -> list[dict[str, Any]]:
+    _load_views()
     return [VIEWS[k] for k in ORDER]
 
 
 def render(key: str, state: dict[str, Any]) -> str:
+    _load_views()
     info = VIEWS.get(key)
     if info is None:
         raise KeyError(f"vista no registrada: {key}")
@@ -46,4 +54,5 @@ def render(key: str, state: dict[str, Any]) -> str:
 
 
 def icons() -> dict[str, str]:
+    _load_views()
     return {k: VIEWS[k]["icon"] for k in ORDER}

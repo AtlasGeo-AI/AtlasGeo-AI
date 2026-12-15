@@ -68,7 +68,7 @@ remote_sensing = ["pystac-client>=0.8.0", "rasterio>=1.3.0", "numpy>=1.26.0"]
 
 [dependency-groups]
 # Herramientas de prueba: `uv sync` las instala por defecto (CI usa `uv run pytest`).
-dev = ["pytest>=8.0", "httpx>=0.27", "laspy[lazrs]>=2.7.0"]   # laspy: los tests de LiDAR la necesitan
+dev = ["pytest>=8.0", "pytest-timeout>=2.3", "httpx>=0.27", "laspy[lazrs]>=2.7.0"]   # laspy: los tests de LiDAR la necesitan
 
 [project.scripts]
 atlasgeo = "atlasgeo_ai.views.cli:app"
@@ -108,3 +108,5 @@ select = ["E9", "F", "BLE", "E402", "RUF100"]
 
 [tool.pytest.ini_options]
 filterwarnings = ["ignore::PendingDeprecationWarning", "ignore::DeprecationWarning"]
+# Un test colgado (socket, subproceso, lock) falla a los 300 s en vez de dejar la suite parada.
+timeout = 300

@@ -265,3 +265,14 @@ def test_idle_watchdog_does_not_fire_with_connected_clients(monkeypatch: pytest.
         state.serve_task.cancel()
 
     asyncio.run(_run())
+
+
+def test_trabajo_vivo_cuenta_los_jobs_del_orquestador(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GW-02: los jobs del orquestador tambien mantienen vivo el daemon, no solo las recetas."""
+    from atlasgeo_ai.tools import recipe_runner
+
+    monkeypatch.setattr(recipe_runner, "running_jobs", lambda: 0)
+    gw = _fake_gw()
+    assert daemon._work_in_progress(gw) == 0
+    gw.orchestrator = type("Orq", (), {"active_count": lambda self: 2})()
+    assert daemon._work_in_progress(gw) == 2
