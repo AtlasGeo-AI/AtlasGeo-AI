@@ -159,13 +159,8 @@ function renderTabs(key) {
   const visibleViews = g.views.filter(v => !HIDDEN_TAB_VIEWS.has(v.key));
   if (visibleViews.length < 2) { bar.hidden = true; bar.innerHTML = ''; return; }
   bar.hidden = false;
-  // Add config button for colab view (top right of tabs bar)
-  const configBtn = key === 'colab'
-    ? '<button class="tab-config" data-goto="config" title="Configurar Colab">Configurar Colab</button>'
-    : '';
   bar.innerHTML = visibleViews.map(v =>
     `<button class="tab${v.key === key ? ' on' : ''}" data-v="${esc(v.key)}">${esc(TAB_LABELS[v.key] || v.label)}</button>`).join('') +
-    configBtn +
     '<i class="tab-ink"></i>';
   bar.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => loadView(t.dataset.v)));
   const on = bar.querySelector('.tab.on'), ink = bar.querySelector('.tab-ink');
@@ -180,6 +175,13 @@ function setViewMeta(key, crumb) {
   $('#nav').querySelectorAll('.nav-item').forEach(n => n.classList.toggle('on', !!g && n.dataset.g === g.id));
   if (g) lsSet('tab:' + g.id, key);
   renderTabs(key);
+  // Config button for colab view (in page header, not tabs)
+  const headerActions = document.querySelector('.page-head .header-actions');
+  if (headerActions) {
+    headerActions.innerHTML = key === 'colab'
+      ? '<button class="btn header-config" data-goto="config">Configurar Colab</button>'
+      : '';
+  }
 }
 
 function savedView() {
