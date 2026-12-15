@@ -282,7 +282,8 @@ atlasgeo postgis remove prod
 atlasgeo postgis schemas supabase             # esquemas con tablas espaciales (origen de `migrate --origen-esquema`)
 atlasgeo postgis tables supabase --esquema atlasgeo_vectores   # tablas con geometría de ese esquema
 atlasgeo postgis extract supabase --esquema public --tabla predios --where "zona = 'A'" --intersects C:/ws/aoi.geojson --workspace prueba5
-  # igual que spatialite extract, desde PostGIS/Supabase (solo lectura en la base; --reemplazar si el .gpkg ya existe)
+  # igual que spatialite extract, desde PostGIS/Supabase (solo lectura en la base; --nombre del .gpkg, por defecto el
+  # de la tabla; --reemplazar si el .gpkg ya existe)
 atlasgeo postgis enable supabase --check    # ¿tiene PostGIS el servidor? (no instala nada)
 atlasgeo postgis enable supabase            # instala la extensión PostGIS en el servidor (escritura, a pedido)
 atlasgeo postgis extensions mi_conexion     # extensiones espaciales: lista el estado y deja MARCAR cuáles instalar (pide confirmación)
@@ -506,6 +507,7 @@ atlasgeo workflow validate "Dron RGB estandar"  # orden y dependencias (p. ej. t
 atlasgeo workflow validate cuencas --param DEM="D:\dem.tif"          # QGIS/ENVI: entradas obligatorias que faltan
 atlasgeo workflow validate MiCaja --herramienta Inundacion           # ArcGIS: herramienta de la caja
 atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx"            # job fase por fase (headless)
+atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx" --target live   # en tu ventana de Metashape (auto|live|headless)
 atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx" --desde-paso 3   # retomar tras un error
 atlasgeo workflow run clasificar --param INPUT_RASTER="D:\s2.dat" --output-dir "D:\salidas"   # modelo de ENVI
 atlasgeo workflow template "D:\Recetas\dem_pendiente.atlas.json"   # receta de AtlasGeo de ejemplo para editar

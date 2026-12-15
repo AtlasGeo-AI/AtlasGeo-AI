@@ -479,7 +479,8 @@ def build_parser() -> argparse.ArgumentParser:
     wf_run.add_argument("nombre")
     wf_run.add_argument("--project", default=None, help="Metashape: proyecto (.psx)")
     wf_run.add_argument("--desde-paso", type=int, default=1, help="Metashape: retomar desde este paso (el que fallo)")
-    wf_run.add_argument("--target", choices=["auto", "live", "headless"], default="headless")
+    wf_run.add_argument("--target", choices=["auto", "live", "headless"], default="headless",
+                        help="Metashape: live = tu ventana, headless = invisible (default), auto = la ventana si esta conectada")
     wf_run.add_argument("--param", action="append", default=[], metavar="NOMBRE=VALOR",
                         help="ENVI: valor de una entrada del modelo (repetible)")
     wf_run.add_argument("--output-dir", default=None, help="ENVI: carpeta de salidas")
