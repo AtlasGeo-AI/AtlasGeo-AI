@@ -91,7 +91,7 @@ class QgisMCPClient:
             try:
                 writer.close()
                 await writer.wait_closed()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.debug("_drop: fallo no critico ignorado", exc_info=True)
 
     async def disconnect(self):

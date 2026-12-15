@@ -401,7 +401,7 @@ def _preload_native() -> None:
             log.warning("no se pudo precargar %s: %s", mod, exc)
     try:
         __import__("fiona")  # motor alternativo de geopandas (si esta instalado)
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.debug("precarga opcional de modulos nativos", exc_info=True)
     # `gpd.read_file` importa perezoso sus drivers: una lectura de prueba aqui evita que ocurra por
     # primera vez dentro de asyncio.to_thread (mismo cuelgue de DLL).

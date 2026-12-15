@@ -251,7 +251,7 @@ def catalog_backends() -> dict[str, dict[str, Any]]:
         for spec in get_server_registry():
             out[spec.name] = {"status": "idle", "tools": 0, "last_seen": None, "note": spec.description[:80]}
         registry_read = True
-    except Exception:  # noqa: BLE001 - config ilegible: se muestra al menos lo opcional
+    except Exception:
         log.debug("config ilegible: se muestra al menos lo opcional", exc_info=True)
     try:                # conexiones PostGIS registradas en la WebUI: las sirven las tools nativas postgis_conn_*
         from atlasgeo_ai.databases.postgis import registered_conns
@@ -259,7 +259,7 @@ def catalog_backends() -> dict[str, dict[str, Any]]:
         if registered_conns():
             out.setdefault("postgis", {"status": "idle", "tools": len(POSTGIS_LOCAL_TOOLS), "last_seen": None,
                                        "note": "conexiones PostGIS registradas (postgis_conn_*)"})
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.debug("catalog_backends: fallo no critico ignorado", exc_info=True)
     for name, note in _OPTIONAL_BACKENDS.items():
         out.setdefault(name, {"status": "unconfigured", "tools": 0, "last_seen": None, "note": note})

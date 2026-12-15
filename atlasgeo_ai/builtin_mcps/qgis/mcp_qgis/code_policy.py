@@ -128,7 +128,7 @@ def audit(event: str, **fields: Any) -> None:
             os.replace(target, target.with_name(AUDIT_ROTATED))
         with open(target, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-    except Exception:  # noqa: BLE001 - la auditoria nunca debe romper la herramienta
+    except Exception:
         log.debug("la auditoria nunca debe romper la herramienta", exc_info=True)
 
 

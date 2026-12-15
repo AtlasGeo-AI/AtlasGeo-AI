@@ -54,7 +54,7 @@ def popen(cmd: list[str], **kw: Any) -> subprocess.Popen:
     OWN_PIDS.add(proc.pid)
     try:  # 'Matar programa' de la WebUI solo termina PIDs que AtlasGeo registro (nunca tu Metashape)
         register_pid("metashape", proc.pid, Path(cmd[0]).name)
-    except Exception:  # noqa: BLE001 - el registro es una ayuda, no debe impedir el trabajo
+    except Exception:
         log.warning("no se pudo registrar el PID %s de Metashape", proc.pid, exc_info=True)
     return proc
 

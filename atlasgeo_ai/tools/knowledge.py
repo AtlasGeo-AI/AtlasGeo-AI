@@ -195,7 +195,7 @@ def status() -> dict[str, Any]:
 
         st = get_brain().stats()
         graph = {"aprendizaje": st["learning"]["nodes"], "base": st["base"]["nodes"]}
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.debug("status: fallo no critico ignorado", exc_info=True)
     learning_files = sum(1 for p in learning.rglob("*") if p.is_file()) if learning.exists() else 0
     return {

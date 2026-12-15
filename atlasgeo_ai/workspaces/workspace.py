@@ -371,7 +371,7 @@ def get_catalog(name: str) -> dict[str, Any]:
             )
         try:
             _write_catalog(name, Path(entry["path"]), data.get("catalog", {}))
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.debug("get_catalog: fallo no critico ignorado", exc_info=True)
     return data
 

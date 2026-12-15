@@ -995,7 +995,7 @@ async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], worksp
         if on_done is not None:
             try:
                 on_done(dict(job.progress))
-            except Exception:  # noqa: BLE001 - registrar la corrida es una ayuda
+            except Exception:
                 log.debug("registrar la corrida es una ayuda", exc_info=True)
 
 

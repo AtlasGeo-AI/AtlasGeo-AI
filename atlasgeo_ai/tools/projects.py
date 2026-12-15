@@ -66,7 +66,7 @@ def render_atlasgeo_md(name: str, path: str, catalog: dict[str, list[dict[str, A
         wm = read_workspace_meta(path)
         if wm.get("utm_zone"):
             lines.append(f"- **Zona UTM de trabajo:** `{wm['utm_zone']}` (EPSG:{wm.get('epsg')}) — usa este CRS para áreas y distancias")
-    except Exception:  # noqa: BLE001 - dato opcional
+    except Exception:
         log.debug("dato opcional", exc_info=True)
     lines.append("")
     total = 0

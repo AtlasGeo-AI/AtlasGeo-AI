@@ -134,7 +134,7 @@ def load_region(source: str, name_filter: str = "", *, max_vertices: int = 3000)
         import geopandas as gpd
 
         area_km2 = round(float(gpd.GeoSeries([geom], crs=4326).to_crs(6933).area.iloc[0]) / 1e6, 2)
-    except Exception:  # noqa: BLE001 - el area es informativa
+    except Exception:
         log.debug("el area es informativa", exc_info=True)
     if name_filter:
         name = f"{name}_{name_filter.strip()}"

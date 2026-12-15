@@ -714,7 +714,7 @@ def _active_workspace_root(roots: tuple, preferred: str | None = None) -> str | 
                 if _same_path(path, root) or os.path.normcase(os.path.abspath(path)).startswith(
                         os.path.normcase(str(root)) + os.sep):
                     return path
-    except Exception:  # noqa: BLE001 - sin paquete atlasgeo_ai o sin config: se usa otra regla
+    except Exception:
         log.debug("sin paquete atlasgeo_ai o sin config: se usa otra regla", exc_info=True)
     return None
 

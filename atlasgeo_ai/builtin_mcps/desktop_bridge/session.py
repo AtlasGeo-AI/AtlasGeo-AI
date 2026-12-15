@@ -137,7 +137,7 @@ class BridgeSession:
                                      stderr=subprocess.DEVNULL, **popen_kw)
         try:  # 'Matar programa' de la WebUI solo puede terminar PIDs que AtlasGeo registro (nunca la del usuario)
             register_pid(self.server, self.proc.pid, Path(cmd[0]).name)
-        except Exception:  # noqa: BLE001 - el registro es una ayuda, no debe impedir abrir el programa
+        except Exception:
             log.warning("no se pudo registrar el PID %s de %s", self.proc.pid, self.program, exc_info=True)
         t0 = time.time()
         while time.time() - t0 < startup_timeout:

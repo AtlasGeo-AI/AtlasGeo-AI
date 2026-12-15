@@ -32,7 +32,7 @@ def registered_workspace_dirs() -> list[str]:
         from atlasgeo_ai.core.config_store import AtlasConfig
 
         entries = AtlasConfig().list_workspaces().values()
-    except Exception:  # noqa: BLE001 - un registro ilegible no puede impedir arrancar: quedan las raices de entorno
+    except Exception:
         log.warning("No se pudo leer el registro de workspaces; solo valen las raices de entorno", exc_info=True)
         return []
     paths = (str((entry or {}).get("path", "")).strip() for entry in entries)

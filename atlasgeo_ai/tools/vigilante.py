@@ -95,7 +95,7 @@ def _record_end(job_id: str) -> None:
         from atlasgeo_ai.builtin_mcps.metashape.session import jobs
 
         jobs.status(job_id)
-    except Exception:  # noqa: BLE001 - registrar es una ayuda: el evento se entrega igual
+    except Exception:
         log.debug("registrar es una ayuda: el evento se entrega igual", exc_info=True)
 
 

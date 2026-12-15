@@ -231,7 +231,7 @@ class Router:
         for cb in list(self._on_change):
             try:
                 cb()
-            except Exception:  # noqa: BLE001 - avisar del cambio nunca rompe el registro
+            except Exception:
                 log.debug("avisar del cambio nunca rompe el registro", exc_info=True)
 
     def register(self, client: BackendClient) -> None:
@@ -486,7 +486,7 @@ class Router:
                                     tool_results.payload(result))
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 - es una ayuda: no afecta a la llamada del LLM
+        except Exception:
             self.logger.debug("[gateway] no se pudo describir %s.%s", client.name, tool, exc_info=True)
 
     def _description(self, server: str) -> str:

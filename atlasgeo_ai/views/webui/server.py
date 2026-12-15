@@ -403,7 +403,7 @@ async def api_upload(
 
     try:
         await asyncio.to_thread(resources.rescan_workspace, workspace)
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.debug("api_upload: fallo no critico ignorado", exc_info=True)
     return JSONResponse({"ok": True, "saved": saved, "workspace": workspace,
                          "created": False, "files": names, "ingested": ingested})
@@ -452,7 +452,7 @@ def _mem_info() -> dict[str, Any]:
                 total = stat.ullTotalPhys / 1024 ** 3
                 used = (stat.ullTotalPhys - stat.ullAvailPhys) / 1024 ** 3
                 return {"used_gb": round(used, 1), "total_gb": round(total, 1)}
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.debug("_mem_info: fallo no critico ignorado", exc_info=True)
     return {"used_gb": None, "total_gb": None}
 

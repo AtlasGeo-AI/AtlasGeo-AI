@@ -135,7 +135,7 @@ def _locate_roots() -> list[tuple[Path, int]]:
 
         known += [str(v.get("path") or "") for v in AtlasConfig().list_workspaces().values()]
         known += [str(c.get("path") or "") for c in biblioteca.listing()]
-    except Exception:  # noqa: BLE001 - sin registros: se busca en las carpetas personales
+    except Exception:
         log.debug("sin registros: se busca en las carpetas personales", exc_info=True)
     for raw in filter(None, known):
         p = Path(raw)

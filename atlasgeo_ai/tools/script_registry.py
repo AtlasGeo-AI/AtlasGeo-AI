@@ -272,7 +272,7 @@ def persist_reusable(
         out["replaced_version"] = str(previous)
     try:
         record_created(sid, srv_dir, replaced=previous is not None)
-    except Exception:  # noqa: BLE001 - la metrica no debe impedir guardar
+    except Exception:
         log.debug("la metrica no debe impedir guardar", exc_info=True)
     if register:
         with contextlib.suppress(Exception):     # el cerebro es un indice: el script ya quedo guardado

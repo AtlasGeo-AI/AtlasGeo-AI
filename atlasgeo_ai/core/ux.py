@@ -27,7 +27,7 @@ def enable_ansi() -> None:
         if reconfigure is not None:
             try:
                 reconfigure(encoding="utf-8", errors="replace")
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.debug("enable_ansi: fallo no critico ignorado", exc_info=True)
     if sys.platform == "win32":
         try:

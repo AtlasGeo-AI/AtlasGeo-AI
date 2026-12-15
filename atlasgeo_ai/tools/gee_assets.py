@@ -29,7 +29,7 @@ def roots(ee: Any, project: str) -> list[str]:
             rid = str(r.get("id") or "")
             if rid and rid not in out:
                 out.append(rid)
-    except Exception:  # noqa: BLE001 - algunas cuentas no tienen raices legacy
+    except Exception:
         log.debug("algunas cuentas no tienen raices legacy", exc_info=True)
     return out
 

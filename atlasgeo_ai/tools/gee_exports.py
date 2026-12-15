@@ -54,7 +54,7 @@ def record(task_id: str, description: str = "", folder: str = "", **extra: Any) 
         items.append({"task_id": task_id, "description": description, "folder": folder, "state": "READY",
                       "started_at": _now(), "updated_at": _now(), "error": None, **extra})
         _save(items)
-    except Exception:  # noqa: BLE001 - el registro nunca rompe una exportacion
+    except Exception:
         log.debug("el registro nunca rompe una exportacion", exc_info=True)
 
 
@@ -200,7 +200,7 @@ def _delete_finished_staging(ee: Any) -> None:
 
                 e["gcs_deleted"] = delete_staged(ee, str(e.get("project") or ""), str(e["gcs"]))
                 changed = True
-            except Exception:  # noqa: BLE001 - sin permiso o sin red: se reintenta en el siguiente refresco
+            except Exception:
                 logging.getLogger(__name__).debug("no se pudo borrar %s", e["gcs"], exc_info=True)
     if changed:
         _save(items)

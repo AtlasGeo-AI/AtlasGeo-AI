@@ -169,7 +169,7 @@ def upload_asset(ee: Any, project: str, path: str, name: str = "", bucket: str =
 
             extra = {"gcs": res["gcs"], "project": project} if res.get("gcs") else {}
             gee_exports.record(res["task_id"], aid.rsplit("/", 1)[-1], "", kind="asset", target=aid, **extra)
-        except Exception:  # noqa: BLE001 - el registro nunca rompe la subida
+        except Exception:
             log.debug("el registro nunca rompe la subida", exc_info=True)
     return {"status": "ok", "asset_id": aid, **res,
             "note": "La ingestion corre en Google; el asset aparece en la lista cuando la tarea llega a COMPLETED."}

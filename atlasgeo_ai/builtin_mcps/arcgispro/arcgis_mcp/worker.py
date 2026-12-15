@@ -264,7 +264,7 @@ def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
             for ext in checked_out:
                 try:
                     check_in(ext)
-                except Exception:  # noqa: BLE001 - devolver la licencia es best-effort
+                except Exception:
                     log.debug("devolver la licencia es best-effort", exc_info=True)
 
     coerced = coerce_result(result)
@@ -537,7 +537,7 @@ def _index_cache_file(arcpy_module: Any) -> Path | None:
     version = None
     try:
         version = (arcpy_module.GetInstallInfo() or {}).get("Version")
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.debug("_index_cache_file: fallo no critico ignorado", exc_info=True)
     if not version:
         return None
@@ -759,7 +759,7 @@ def _blank_aprx(arcpy_module: Any) -> Any:
     info = {}
     try:
         info = arcpy_module.GetInstallInfo() or {}
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.debug("_blank_aprx: fallo no critico ignorado", exc_info=True)
     root = Path(str(info.get("InstallDir") or ""))
     candidate = root / "Resources" / "ArcToolBox" / "Services" / "routingservices" / "data" / "Blank.aprx"
@@ -789,7 +789,7 @@ def _open_or_create_project(arcpy_module: Any, project_path: str, create: bool =
             arcpy_module.management.CreateFileGDB(folder, stem + ".gdb")
         project.defaultGeodatabase = gdb
         project.save()
-    except Exception:  # noqa: BLE001 - el proyecto sirve igual sin gdb por defecto
+    except Exception:
         log.debug("el proyecto sirve igual sin gdb por defecto", exc_info=True)
     return project, True
 

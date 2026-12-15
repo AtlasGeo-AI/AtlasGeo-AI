@@ -216,7 +216,7 @@ def ext_path() -> str | None:
             resolved = _resolve_mod_spatialite(cfg)
             if resolved:
                 return resolved
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.debug("ext_path: fallo no critico ignorado", exc_info=True)
     if sys.platform == "win32":
         candidates = (
