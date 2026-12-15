@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.helpers import code, counts_str, edit_btn, edit_tpl, empty, esc, filter_input
 from atlasgeo_ai.views.webui.registry import view
 
@@ -165,55 +166,23 @@ def render(state: dict[str, Any]) -> str:
 
     utm_hint = "18S, 50N o tu ciudad"
 
-    return f"""
-{UTM_DATALIST}
-{confirmations()}
-<div class="grid-2">
-<div class="card">
-  <div class="card-head"><h3>Crear espacio de trabajo</h3></div>
-  <form data-kind="add-workspace" data-create-workspace="1" class="form-stack">
-    <div class="field-row">
-      <div><label class="field-label" for="ws-create-name">Nombre</label>
-        <input id="ws-create-name" name="name" placeholder="ej. catastro_pasco" required></div>
-      <div><label class="field-label" for="ws-create-utm">Zona UTM</label>
-        <input id="ws-create-utm" name="utm_zone" list="utm-zones" placeholder="{esc(utm_hint)}" required></div>
-    </div>
-    <input type="hidden" name="path" id="ws-create-path">
-    <input type="hidden" name="create" value="1">
-    <div class="form-actions">
-      <button type="button" class="path-pick" data-pick="#ws-create-path" data-pick-label="Elegir ubicación">
-        <span class="material-symbols-outlined">create_new_folder</span>
-        <span class="pp-txt"><span class="big">Elegir ubicación</span><small>dónde crearla · o suelta aquí la carpeta</small></span>
-      </button>
-      <button class="primary">Crear</button>
-    </div>
-  </form>
-</div>
+    rows_html = rows()
+    confirmations_html = confirmations()
+    automation_tpl_html = automation_tpl()
+    edit_workspace_tpl_html = edit_tpl('edit-workspace', 'Guardar cambios', [
+        {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre del workspace"},
+        {"name": "utm_zone", "label": "Zona UTM (opcional)", "type": "text", "placeholder": "18S, 50N o EPSG:32650"},
+    ], note="Renombra el workspace y/o define su zona UTM de trabajo. La ruta y el catálogo se mantienen.")
 
-<div class="card">
-  <div class="card-head"><h3>Registrar carpeta existente</h3></div>
-  <div class="form-stack">
-    <div class="field-row one">
-      <div><label class="field-label" for="ws-map-utm">Zona UTM</label>
-        <input id="ws-map-utm" list="utm-zones" placeholder="{esc(utm_hint)}" required></div>
-    </div>
-    <div class="form-actions">
-      <button type="button" class="path-pick" data-pick-map data-pick-label="Elegir carpeta y registrar">
-        <span class="material-symbols-outlined">folder_open</span>
-        <span class="pp-txt"><span class="big">Elegir carpeta y registrar</span><small>o suelta aquí la carpeta</small></span>
-      </button>
-    </div>
-  </div>
-</div>
-</div>
-
-<div class="card"><h3>Mis espacios de trabajo</h3>
-  {banner}
-  <div style="margin:14px 0 10px">{filter_input('#tbl-workspaces', 'Filtrar por nombre o ruta…')}</div>
-  <div class="wrap-gap">{rows()}</div></div>
-{automation_tpl()}
-{edit_tpl('edit-workspace', 'Guardar cambios', [
-    {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre del workspace"},
-    {"name": "utm_zone", "label": "Zona UTM (opcional)", "type": "text", "placeholder": "18S, 50N o EPSG:32650"},
-], note="Renombra el workspace y/o define su zona UTM de trabajo. La ruta y el catálogo se mantienen.")}
-"""
+    return templates.render_template(
+        "views/workspaces.html",
+        state=state,
+        utm_hint=utm_hint,
+        confirmations_html=confirmations_html,
+        banner=banner,
+        rows_html=rows_html,
+        automation_tpl=automation_tpl_html,
+        edit_workspace_tpl=edit_workspace_tpl_html,
+        filter_input=templates._ENV.globals["filter_input"],
+        utm_ref=_UTM_REF,
+    )

@@ -10,191 +10,9 @@ import ipaddress
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.helpers import code, edit_btn, edit_tpl, esc, filter_input
 from atlasgeo_ai.views.webui.registry import view
-from atlasgeo_ai.views.webui.views import supabase as _sb   # piezas de Supabase (token del MCP, migrar, guias)
-
-_PAGE = """
-<div class="db-page">
-
-  <div class="db-seg" role="tablist" aria-label="Qué quieres hacer con tus bases de datos">
-    <button type="button" class="on" role="tab" data-db-scope="local">Local<small>archivos en tu equipo</small></button>
-    <button type="button" role="tab" data-db-scope="remote">Remoto<small>servidores PostgreSQL</small></button>
-    <button type="button" role="tab" data-db-scope="migrate">Migrar<small>copiar a otro servidor</small></button>
-  </div>
-
-  <div data-db-pane="local" class="db-pane">
-    %%LOCAL_PANE%%
-  </div>
-
-  <div data-db-pane="remote" class="db-pane" hidden>
-
-  <div class="card">
-    <div class="db-head db-head-row">
-      <div>
-        <h3>Conexiones a servidores</h3>
-        <p class="sub">PostgreSQL / PostGIS en tu equipo o en tu red, Supabase u otro servidor (Google Cloud SQL, AWS, Azure, un VPS…).</p>
-      </div>
-      <div class="db-head-acts">
-        <button type="button" class="primary" id="conn-toggle" data-toggle-conn>+ Nueva conexión</button>
-      </div>
-    </div>
-
-    %%SB_NOTE%%
-    <div class="db-filters">
-      <div class="db-seg inner" role="tablist" aria-label="Filtrar conexiones por tipo">%%PG_CHIPS%%</div>
-      <div class="filter">%%FILTER_PG%%</div>
-    </div>
-    %%PG_TABLE%%
-    <div class="db-empty" id="pg-empty" hidden>No hay conexiones de este tipo.</div>
-  </div>
-
-  <div class="conn-modal" id="conn-modal" role="dialog" aria-modal="true" aria-labelledby="conn-title" hidden>
-    <div class="conn-backdrop" data-conn-close></div>
-    <div class="conn-dialog">
-      <div class="conn-dialog-head">
-        <div>
-          <h3 id="conn-title">Nueva conexión a un servidor</h3>
-          <p class="sub">Elige el tipo de servidor y completa los datos. Si no sabes de dónde sacarlos, abre la guía.</p>
-        </div>
-        <button type="button" class="icon-btn sm" data-conn-close title="Cerrar" aria-label="Cerrar"><span class="material-symbols-outlined">close</span></button>
-      </div>
-
-      <div class="db-conn-head">
-        <div class="db-seg inner" role="tablist" aria-label="Tipo de servidor">
-          <button type="button" class="on" role="tab" data-db-preset="local">PostgreSQL / PostGIS</button>
-          <button type="button" role="tab" data-db-preset="supabase">Supabase</button>
-          <button type="button" role="tab" data-db-preset="remote">Otro servidor</button>
-        </div>
-        <button type="button" class="ghost sm" id="conn-guide-btn" data-guide="g-conn-local">Guía: PostgreSQL / PostGIS</button>
-      </div>
-
-      <form data-kind="add-postgis" autocomplete="off">
-        <div class="db-form">
-          <div class="db-field">
-            <label for="pg-name">Nombre de la conexión<i>*</i></label>
-            <input id="pg-name" name="name" placeholder="ej. supabase_prod" required>
-            <small>Cómo la verá el LLM. Sin espacios.</small>
-          </div>
-          <div class="db-field">
-            <label for="pg-host">Servidor (host)<i>*</i></label>
-            <input id="pg-host" name="host" placeholder="ej. aws-0-us-east-1.pooler.supabase.com" required>
-            <small>Sin <code>http://</code>.</small>
-          </div>
-          <div class="db-field">
-            <label for="pg-port">Puerto</label>
-            <input id="pg-port" name="port" inputmode="numeric" placeholder="5432">
-            <small>Vacío = 5432.</small>
-          </div>
-          <div class="db-field">
-            <label for="pg-user">Usuario<i>*</i></label>
-            <input id="pg-user" name="user" placeholder="ej. postgres" required>
-          </div>
-          <div class="db-field">
-            <label for="pg-db">Base de datos<i>*</i></label>
-            <input id="pg-db" name="dbname" placeholder="ej. postgres" required>
-          </div>
-          <div class="db-field">
-            <label for="pg-pass">Contraseña</label>
-            <input id="pg-pass" name="password" type="password" autocomplete="new-password" placeholder="••••••••">
-            <small>Se guarda solo en este equipo; el LLM nunca la ve.</small>
-          </div>
-        </div>
-        <div class="db-actions-bar">
-          <button class="primary">Guardar conexión</button>
-          <button type="button" class="ghost" data-pick-conn data-pick-label="Importar desde archivo">
-            Importar desde archivo (.pgpass / .ini)…
-          </button>
-          <button type="button" class="ghost" data-conn-close>Cancelar</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  </div>
-
-  <div data-db-pane="migrate" class="db-pane" hidden>
-    %%SB_MIGRATE%%
-  </div>
-
-</div>
-"""
-
-_GUIDES = """
-<template data-guide-tpl="g-local"><div class="sb-guide">
-  <h3>Bases de datos locales</h3>
-  <h4>Formatos</h4>
-  <ul>
-    <li><b>SpatiaLite / SQLite</b> (<code>.sqlite</code>, <code>.sqlite3</code>, <code>.db</code>, <code>.spatialite</code>): base SQLite, con o sin la extensión espacial SpatiaLite.</li>
-    <li><b>GeoPackage</b> (<code>.gpkg</code>): estándar abierto OGC; varias capas y atributos en un solo archivo. Es el formato recomendable para compartir.</li>
-    <li><b>Geodatabase</b> (<code>.gdb</code>): es una <b>carpeta</b> de ESRI. Se abre en solo lectura.</li>
-  </ul>
-  <h4>Cómo cargar</h4>
-  <ol>
-    <li>Pulsa <b>Cargar base de datos…</b> y elige uno o varios archivos.</li>
-    <li>El filtro de tipo decide qué muestra el selector. Para una <b>.gdb</b> elige antes el filtro <b>Geodatabase</b>: el botón pasa a «Cargar carpeta .gdb…».</li>
-  </ol>
-  <h4>Después</h4>
-  <ul>
-    <li><b>Migrar…</b> copia la base a un servidor o a un GeoPackage.</li>
-    <li><b>Quitar</b> solo la desconecta de AtlasGeo; tu archivo no se borra.</li>
-  </ul>
-</div></template>
-
-<template data-guide-tpl="g-conn-local"><div class="sb-guide">
-  <h3>PostgreSQL / PostGIS (tu equipo o tu red)</h3>
-  <ol>
-    <li><b>Servidor:</b> <code>localhost</code> si PostgreSQL está en esta computadora; si está en otra de tu red, su IP o nombre.</li>
-    <li><b>Puerto:</b> <code>5432</code>, salvo que lo cambiaras al instalar.</li>
-    <li><b>Usuario y contraseña:</b> normalmente <code>postgres</code> y la contraseña que definiste al instalar PostgreSQL.</li>
-    <li><b>Base de datos:</b> el nombre de la base dentro del servidor (en pgAdmin, en «Databases»).</li>
-    <li>Guarda la conexión y pulsa <b>PostGIS</b> en su fila: comprueba (o instala) la extensión espacial.</li>
-  </ol>
-  <h4>Si no conecta</h4>
-  <ul>
-    <li>Revisa que el servicio de PostgreSQL esté iniciado.</li>
-    <li>Si es otro equipo de la red: que el servidor acepte conexiones externas y que el firewall deje pasar el puerto 5432.</li>
-  </ul>
-</div></template>
-
-<template data-guide-tpl="g-conn-supabase"><div class="sb-guide">
-  <h3>Conectar un proyecto de Supabase</h3>
-  <ol>
-    <li>Entra a tu proyecto en Supabase y pulsa el botón <b>Connect</b>.</li>
-    <li>Elige <b>Session pooler</b> (funciona también en redes solo IPv4) y copia los datos que muestra.</li>
-    <li><b>Servidor:</b> algo como <code>aws-0-us-east-1.pooler.supabase.com</code>. <b>Puerto:</b> <code>5432</code>.</li>
-    <li><b>Usuario:</b> <code>postgres.</code> seguido del <b>ID del proyecto</b>. Ese ID también está en <b>Project Settings → General → Reference ID</b>.</li>
-    <li><b>Base de datos:</b> <code>postgres</code>.</li>
-    <li><b>Contraseña:</b> la de la base de datos, no la de tu cuenta. Si no la recuerdas: <b>Project Settings → Database → Reset database password</b>.</li>
-  </ol>
-  <h4>Después de guardar</h4>
-  <ul>
-    <li>AtlasGeo te ofrece <b>instalar PostGIS</b> en el proyecto (hace falta para migrar datos espaciales).</li>
-    <li>Para que el LLM use las herramientas <code>supabase_*</code> necesitas además un <b>token</b> (empieza con <code>sbp_</code>): se guarda en Sistema › Configuración.</li>
-  </ul>
-  <p><button type="button" class="ghost sm" data-goto="config">Ir a Configuración</button></p>
-</div></template>
-
-<template data-guide-tpl="g-conn-remote"><div class="sb-guide">
-  <h3>Otro servidor (Cloud SQL, AWS RDS, Azure, un VPS…)</h3>
-  <ol>
-    <li>Pide al administrador (o míralo en el panel de tu proveedor) el <b>host</b>, el <b>puerto</b>, el <b>usuario</b>, la <b>base</b> y la <b>contraseña</b>.</li>
-    <li>El servidor debe aceptar <b>tu IP</b> pública:
-      <ul>
-        <li><b>Google Cloud SQL:</b> Connections → Authorized networks.</li>
-        <li><b>AWS RDS:</b> el grupo de seguridad debe permitir el puerto de entrada y la instancia ser accesible públicamente.</li>
-        <li><b>Azure:</b> reglas de firewall del servidor.</li>
-        <li><b>VPS propio:</b> <code>listen_addresses</code> y <code>pg_hba.conf</code> de PostgreSQL, más el firewall del sistema.</li>
-      </ul></li>
-    <li>La base debe tener <b>PostGIS</b>: tras guardar, el botón <b>PostGIS</b> de la fila lo comprueba o lo instala.</li>
-  </ol>
-  <h4>Si no conecta</h4>
-  <ul>
-    <li>Casi siempre es la IP no autorizada o un puerto cerrado, no la contraseña.</li>
-  </ul>
-</div></template>
-"""
-
 
 # Aviso corto de Remoto: solo hasta que exista una conexion de Supabase (la guia del formulario tiene los pasos).
 _SUPABASE_NOTE = (
@@ -318,18 +136,40 @@ def render(state: dict[str, Any]) -> str:
     chips += [f'<button type="button" role="tab" data-pg-filter="{k}">{kind_label[k]} <small>{counts[k]}</small></button>'
               for k in ("local", "supabase", "remote")]
 
-    page = (_PAGE
-            .replace("%%LOCAL_PANE%%", _local_pane(sdbs))
-            .replace("%%FILTER_PG%%", filter_input("#tbl-pgs", "Filtrar por nombre, servidor o base…"))
-            .replace("%%PG_CHIPS%%", "".join(chips))
-            .replace("%%SB_NOTE%%", "" if counts["supabase"] else _SUPABASE_NOTE)
-            .replace("%%PG_TABLE%%", pg_table)
-            .replace("%%SB_MIGRATE%%", _sb.migrate_card(state)))
-    edit_spatial = edit_tpl('edit-spatial-db', 'Guardar cambios', [
+    local_pane_html = _local_pane(sdbs)
+    filter_pg = filter_input("#tbl-pgs", "Filtrar por nombre, servidor o base…")
+    pg_chips = "".join(chips)
+    sb_note = "" if counts["supabase"] else _SUPABASE_NOTE
+
+    # Build migrate card locally to avoid duplicate IDs from supabase template
+    def opt(name: Any, kind: str, extra: str = "", label: Any = None) -> str:
+        return f'<option value="{esc(name)}" data-kind="{kind}"{extra}>{esc(label if label is not None else name)}</option>'
+
+    src = ""
+    if sdbs:
+        src += '<optgroup label="Archivos locales">' + "".join(opt(d.get("name"), "archivo") for d in sdbs) + "</optgroup>"
+    if pgs:
+        src += '<optgroup label="Servidores PostGIS">' + "".join(opt(p.get("name"), "servidor") for p in pgs) + "</optgroup>"
+    dst = ""
+    if pgs:
+        dst += '<optgroup label="Servidores PostGIS">' + "".join(opt(p.get("name"), "servidor") for p in pgs) + "</optgroup>"
+    gpkgs = [d for d in sdbs if str(d.get("path") or "").lower().endswith(".gpkg")]
+    dst += ('<optgroup label="GeoPackage (archivo)">'
+            + "".join(opt(d.get("name"), "gpkg", f' data-path="{esc(d.get("path"))}"') for d in gpkgs)
+            + opt("__new_gpkg__", "nuevo", "", "+ Nuevo GeoPackage…") + "</optgroup>")
+
+    migrate_card_html = templates.render_template(
+        "partials/migrate_card.html",
+        state=state,
+        src_options=src or '<option value="">(sin bases registradas)</option>',
+        dst_options=dst,
+    )
+
+    edit_spatial_tpl = edit_tpl('edit-spatial-db', 'Guardar cambios', [
         {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre de la BD"},
         {"name": "path", "label": "Ruta al archivo", "type": "text", "placeholder": "/ruta/a/bd.gpkg"},
     ], note="Cambia el nombre o la ruta de la base espacial registrada.")
-    edit_pg = edit_tpl('edit-postgis', 'Guardar cambios', [
+    edit_pg_tpl = edit_tpl('edit-postgis', 'Guardar cambios', [
         {"name": "new_name", "label": "Nombre de la conexión", "type": "text", "placeholder": "nombre de la conexión"},
         {"name": "host", "label": "Servidor (host)", "type": "text", "placeholder": "aws-0-us-east-1.pooler.supabase.com"},
         {"name": "port", "label": "Puerto", "type": "text", "placeholder": "5432"},
@@ -337,4 +177,16 @@ def render(state: dict[str, Any]) -> str:
         {"name": "dbname", "label": "Base de datos", "type": "text", "placeholder": "postgres"},
         {"name": "password", "label": "Contraseña (vacío = no cambiar)", "type": "password"},
     ], note="Edita los datos de la conexión. Si dejas la contraseña vacía se conserva la guardada.")
-    return page + _sb.guides() + _GUIDES + edit_spatial + edit_pg
+
+    return templates.render_template(
+        "views/databases.html",
+        state=state,
+        local_pane_html=local_pane_html,
+        filter_pg=filter_pg,
+        pg_chips=pg_chips,
+        sb_note=sb_note,
+        pg_table=pg_table,
+        migrate_card_html=migrate_card_html,
+        edit_spatial_tpl=edit_spatial_tpl,
+        edit_pg_tpl=edit_pg_tpl,
+    )

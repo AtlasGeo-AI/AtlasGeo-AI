@@ -42,12 +42,16 @@ def _as_markup(fn: Callable[..., str]) -> Callable[..., Markup]:
 
 
 def create_environment(templates_dir: Path = TEMPLATES_DIR) -> Environment:
-    """Crea el entorno Jinja2 de la WebUI con autoescape activo y helpers registrados."""
+    """Crea el entorno Jinja2 de la WebUI con autoescape activo y helpers registrados.
+    
+    Nota: trim_blocks=False y lstrip_blocks=False para que {% include %} no consuma
+    el resto de la plantilla (comportamiento conocido de Jinja2).
+    """
     env = Environment(
         loader=FileSystemLoader(str(templates_dir)),
         autoescape=select_autoescape(enabled_extensions=("html", "xml"), default_for_string=True),
-        trim_blocks=True,
-        lstrip_blocks=True,
+        trim_blocks=False,
+        lstrip_blocks=False,
     )
     for fn in _HTML_HELPERS:
         env.globals[fn.__name__] = _as_markup(fn)

@@ -13,12 +13,37 @@ from atlasgeo_ai.tools.workflows import SOFTWARE_NAMES
 from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.helpers import code, counts_str, empty, esc, filter_input
 from atlasgeo_ai.views.webui.registry import view
-from atlasgeo_ai.views.webui.views.workspaces import UTM_DATALIST
 from atlasgeo_ai.views.webui.views.workflow_editor import _build_menus_and_toolbar
 
-_UTM_OPTIONS = UTM_DATALIST.removeprefix('<datalist id="utm-zones">').removesuffix("</datalist>")
-CRS_DATALIST = ('<datalist id="bib-crs"><option value="EPSG:4326">WGS 84 · coordenadas geográficas (lat/lon)'
-                f"</option>{_UTM_OPTIONS}</datalist>")
+# Ciudades de referencia por zona UTM WGS84 (solo como pista visual; cualquier zona 1-60 N/S es válida).
+_UTM_REF: dict[str, str] = {
+    "11N": "Los Ángeles", "14N": "Ciudad de México", "17N": "Miami · Quito norte", "18N": "Nueva York · Bogotá",
+    "19N": "Caracas", "29N": "Lisboa · Dakar", "30N": "Madrid · Londres", "31N": "París · Lagos",
+    "32N": "Berlín · Zúrich", "33N": "Roma · Varsovia", "35N": "Atenas · Kiev", "36N": "El Cairo · Estambul",
+    "37N": "Riad · Moscú", "39N": "Teherán", "43N": "Nueva Delhi", "44N": "Bombay oeste", "47N": "Bangkok",
+    "48N": "Chengdú · Hanói", "49N": "Cantón · Singapur", "50N": "Pekín · Manila", "51N": "Shanghái · Seúl",
+    "52N": "Harbin", "54N": "Tokio", "17S": "Guayaquil · Lima oeste", "18S": "Lima · Cusco", "19S": "Santiago · La Paz",
+    "20S": "Santa Cruz (Bolivia)", "21S": "Buenos Aires · Asunción", "22S": "Río de Janeiro", "23S": "São Paulo",
+    "34S": "Ciudad del Cabo", "35S": "Johannesburgo", "36S": "Nairobi sur", "55S": "Melbourne", "56S": "Sídney",
+    "60S": "Auckland",
+}
+
+
+def _crs_datalist() -> str:
+    """Lista completa de zonas UTM WGS84 (1-60, norte y sur), con su rango de longitud y una ciudad de referencia."""
+    opts = ['<option value="EPSG:4326">WGS 84 · coordenadas geográficas (lat/lon)</option>']
+    for hemi, base, nombre in (("S", 32700, "Sur"), ("N", 32600, "Norte")):
+        for z in range(1, 61):
+            lon0 = -180 + (z - 1) * 6
+            ref = _UTM_REF.get(f"{z}{hemi}")
+            ref_txt = f" · {ref}" if ref else ""
+            opts.append(
+                f'<option value="{z}{hemi}">UTM {z} {nombre} · {lon0}° a {lon0 + 6}°{ref_txt} · EPSG:{base + z}</option>'
+            )
+    return f'<datalist id="bib-crs">{"".join(opts)}</datalist>'
+
+
+CRS_DATALIST = _crs_datalist()
 _OMIT_LABEL = {"bases_datos": "bases de datos", "vectores": "vectores", "proyectos": "proyectos",
                "workflows": "workflows"}
 

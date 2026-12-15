@@ -1,0 +1,150 @@
+{# Vista LiDAR - visor 3D y procesamiento de nubes de puntos #}
+<div class="lidar-app">
+  {{ missing|safe }}
+
+  <div class="lidar-bar">
+    {{ ws_select|safe }}
+    <select id="lidar-select" class="lidar-file">
+      <option value="">{{ empty }}</option>{{ options|safe }}
+    </select>
+    <input id="lidar-path" class="sync-path" type="hidden">
+    <button type="button" class="btn" id="lidar-refresh" title="Actualizar lista">&#8635;</button>
+    <button type="button" class="btn" data-pick-file="#lidar-path" data-pick-label="Elegir archivo LAS/LAZ"
+            data-pick-filter="Nubes de puntos LAS/LAZ|*.las;*.laz|Todos los archivos|*.*">Examinar</button>
+    {{ upload_html|safe }}
+    <span class="lidar-grow"></span>
+    <span id="lidar-meta" class="lidar-meta"></span>
+  </div>
+
+  <div class="lidar-main">
+    <div class="lidar-stage" id="lidar-stage">
+      <canvas id="lidar-canvas"></canvas>
+      <div id="lidar-stagebar" class="lidar-stagebar" hidden>
+        <span class="lidar-stagetag">Vista previa · sin guardar</span>
+        <button type="button" class="btn primary" id="lidar-commit">Guardar en el workspace</button>
+        <button type="button" class="btn" id="lidar-download">Descargar</button>
+        <button type="button" class="btn" id="lidar-discard">Descartar</button>
+      </div>
+      <div id="lidar-empty" class="lidar-empty">Elige o sube una nube de puntos</div>
+      <div class="lidar-hud">
+        <div class="seg" id="lidar-mode">
+          <button type="button" data-mode="class" class="on">Clase</button>
+          <button type="button" data-mode="height">Altura</button>
+        </div>
+        <button type="button" class="btn" id="lidar-orbit">Rotar</button>
+        <button type="button" class="btn" id="lidar-top">Planta</button>
+        <button type="button" class="btn" id="lidar-orient" title="Reencuadra la nube y pone el norte arriba (o doble clic en el visor)">Orientar</button>
+        <button type="button" class="btn" id="lidar-zx" title="Exageración vertical">Z×1</button>
+        <div class="seg" id="lidar-products" hidden></div>
+        <button type="button" class="btn" id="lidar-result-toggle" hidden title="Alterna entre la nube original y el resultado clasificado">Resultado</button>
+        <button type="button" class="btn" id="lidar-zones-toggle" title="Nubes grandes: dibuja rectángulos y procésalos uno a uno">Zonas</button>
+      </div>
+      <div id="lidar-zbar" class="lidar-zbar" hidden title="Altitud (colores de la vista «Altura»)">
+        <div class="lidar-zbar-ramp"></div><div class="lidar-zbar-ticks" id="lidar-zbar-ticks"></div>
+      </div>
+      <div id="lidar-legend" class="lidar-legend"></div>
+    </div>
+
+    <div class="lidar-tools">
+      <div class="lidar-tools-head"><b>Flujo por zonas</b>{{ pdal_chip|safe }}</div>
+
+      <div class="lstep"><span>1</span> Zonas <span class="lchip" id="lidar-zone-count">0</span></div>
+      <div class="zempty">Dibújalas con «Zonas» en el visor, o divide la nube automáticamente. Arrástralas para moverlas (se pegan solas a las vecinas).</div>
+      <div class="lidar-zone-actions">
+        <input id="lidar-zone-size" placeholder="tamaño m (auto)" title="Lado de cada zona en metros; vacío = unas 30 zonas">
+        <button type="button" class="btn" id="lidar-zone-grid" title="Cubre la nube con una cuadrícula de zonas (solo donde hay puntos)">Dividir en zonas</button>
+        <button type="button" class="btn" id="lidar-zone-all" title="Marcar / desmarcar todas">Marcar todas</button>
+        <button type="button" class="btn" id="lidar-zone-clear">Limpiar</button>
+      </div>
+      <div id="lidar-zone-list" class="lidar-zones"></div>
+      <div id="lidar-zone-msg" class="zempty" hidden></div>
+
+      <div class="lstep"><span>2</span> Método</div>
+      <div class="seg" id="lidar-method">
+        <button type="button" data-method="cal" class="on" title="Filtro de suelo calibrado en una zona de muestra">Calibrado</button>
+        <button type="button" data-method="ml" title="Clasifica suelo, edificios y vegetación con un modelo que aprende de la propia nube">Machine Learning</button>
+      </div>
+
+      <div data-method-panel="cal">
+        <div class="zempty">Marca UNA zona representativa (≈200×200 m) y calibra el filtro de suelo. Sin puntos de control: prueba varias configuraciones y elige la de menor error. Clasifica el suelo de cada zona; los productos (MDT, DSM…) se generan después, en el paso 4.</div>
+        <div class="lidar-zone-actions">
+          <button type="button" class="btn" id="lidar-auto-cal" title="Prueba varias configuraciones del filtro de suelo en la zona marcada y elige la de menor error (validación cruzada)">Calibrar en zona</button>
+        </div>
+        <div id="lidar-auto-report" class="zempty" hidden></div>
+        <div class="lopt">
+          <label title="Desmarcado (recomendado): la nube se adelgaza (rápido, poca RAM) conservando el punto más bajo y el más alto de cada celda. Marcado: se clasifican TODOS los puntos de cada zona (lento; en zonas muy densas puede agotar la RAM)"><input type="checkbox" id="lidar-opt-full"> Nube completa (lento)</label>
+        </div>
+        <div class="lopt">
+          <label title="Después del suelo clasifica el resto según el estándar ASPRS: ruido bajo el terreno (7), edificios (6: techos lisos, planos y de un solo retorno a más de 2.5 m), vegetación baja/media/alta (3/4/5: de 0.3 a 2 m, de 2 a 5 m y más de 5 m sobre el suelo) y lo demás sin clasificar (1). Edificios es una aproximación geométrica: revísala"><input type="checkbox" id="lidar-opt-complete" checked> Completar clases (vegetación, edificios, ruido)</label>
+        </div>
+      </div>
+
+      <div data-method-panel="ml" hidden>
+        <div class="lstep-sub"><b>A · Clasificar con un modelo</b></div>
+        <div class="zempty">Clasifica suelo, edificios y vegetación en las zonas marcadas (paso 3). Elige un modelo ya entrenado: se aplica sin reentrenar (rápido y consistente). «Auto» no usa modelo guardado: entrena uno nuevo en cada zona, es más lento y no deja nada guardado; úsalo solo si aún no tienes un modelo.</div>
+        <select id="lidar-model" title="Modelo a aplicar">
+          <option value="auto">Auto (sin modelo: entrena en cada zona, no se guarda)</option>
+        </select>
+        <select id="lidar-device" title="Dónde entrenar/predecir">
+          <option value="auto">Dispositivo: auto (GPU si funciona, si no CPU)</option>
+          <option value="gpu">GPU (si falla o falta VRAM, usa la CPU)</option>
+          <option value="cpu">Solo CPU / RAM del equipo</option>
+        </select>
+        <div id="lidar-device-note" class="zempty"></div>
+        <div class="lstep-sub" id="lidar-ml-box"><b>B · Entrenar un modelo nuevo</b></div>
+        <div class="zempty">Marca nubes que YA vengan clasificadas (p. ej. la oficial o una que corregiste). El modelo aprende de sus etiquetas. Usa siempre el MISMO nombre: si ya existe, las nubes nuevas se le AÑADEN y el modelo crece; no hace falta elegir entre versiones.</div>
+        <div id="lidar-train-files" class="lidar-zones"></div>
+        <input id="lidar-model-name" list="lidar-model-names" value="mi_modelo" placeholder="nombre del modelo">
+        <datalist id="lidar-model-names"></datalist>
+        <div id="lidar-model-info" class="zempty"></div>
+        <label class="lopt" title="Descarta lo que el modelo ya aprendió y entrena solo con las nubes marcadas"><input type="checkbox" id="lidar-train-replace"> Empezar de cero (reemplaza el modelo)</label>
+        <button type="button" class="btn wide" id="lidar-train" disabled
+                title="Entrena (o añade al modelo) con las nubes marcadas">Entrenar con las marcadas</button>
+      </div>
+
+      <div class="lstep"><span>3</span> Clasificar</div>
+      <div class="lidar-zone-actions">
+        <button type="button" class="btn primary" id="lidar-zone-run" disabled title="Clasifica las zonas marcadas con el método elegido, una tras otra. Se ve en «Resultado» mientras avanza">Procesar marcadas</button>
+        <button type="button" class="btn" id="lidar-zone-pending" disabled title="Clasifica con el método elegido las zonas que aún no están hechas">Procesar pendientes</button>
+        <button type="button" class="btn danger" id="lidar-zone-stop" hidden>Detener</button>
+        <button type="button" class="btn" id="lidar-zone-reset" title="Descarta el resultado en vista previa (nube y productos) y deja las zonas como pendientes">Reiniciar resultado</button>
+      </div>
+
+      <div class="lstep"><span>4</span> Productos</div>
+      <div class="zempty">Se generan de la nube ya clasificada, con Calibrado o con Machine Learning, y se guardan directamente en el workspace (si la nube clasificada aún no está guardada, se guarda antes). Necesitan el suelo clasificado (clase 2). Elige la resolución antes de generar: más grande (p. ej. 2–5 m) es mucho más rápido; más pequeña (0.5 m) da más detalle y tarda más.</div>
+      <div class="lopt"><input id="lidar-prod-res" placeholder="resolución del producto m (1.0)" title="Tamaño de celda del MDT/DSM/CHM. Menor = más detalle y más lento"></div>
+      <div class="lopt">
+        <label title="Donde había edificios u otros objetos el MDT queda con mesetas y escalones. Solo en zonas bajas (no en cerros ni pies de cerro). Se detectan esos huecos y se rellenan interpolando desde el terreno vecino (plano si los vecinos son planos, rampa pareja si un lado está más alto) y se corrigen solo los puntos anómalos del borde. El resto del MDT no se toca"><input type="checkbox" id="lidar-prod-clean" checked> Alisar huellas de edificios (MDT)</label>
+        <input id="lidar-clean-slope" placeholder="pendiente máx. ° (8)" title="Solo se corrige donde el terreno de alrededor tiene menos pendiente que esto (zonas bajas). Los cerros y sus pies quedan intactos. Bájalo (p. ej. 5) si aún se toca un pie de cerro; súbelo si no se corrigen casas en una ladera suave">
+      </div>
+      <div class="lopt">
+        <label title="Por defecto el producto se calcula con TODA la nube a la vez (resultado más fiel). Por teselas lee y calcula de a una: usa mucho menos RAM, útil si el equipo se satura o se congela, pero pueden aparecer diferencias mínimas en los bordes entre teselas"><input type="checkbox" id="lidar-prod-tiled"> Generar por teselas (poca RAM)</label>
+        <input id="lidar-tile-size" placeholder="tamaño de tesela m (500)" title="Lado de cada tesela en metros. Más pequeña = menos RAM, más teselas y más bordes">
+      </div>
+      <div class="lgrid">{{ product_buttons|safe }}</div>
+
+      <details class="lidar-more"><summary>Avanzado</summary>
+        <div class="lidar-tools-head"><b>Clasificar toda la nube (sin zonas)</b></div>
+        <div class="lgrid">{{ classify_buttons|safe }}</div>
+        <div class="lidar-tools-head"><b>Diagnóstico</b></div>
+        <div class="lgrid">{{ tool_buttons|safe }}</div>
+        <div class="lidar-zone-actions">
+          <button type="button" class="btn" id="lidar-auto-run" title="MDT automático de TODA la nube sin dibujar zonas (teselas internas). El MDT se guarda en el workspace; no guarda la nube clasificada">MDT de toda la nube</button>
+        </div>
+        <div class="lidar-tools-head"><b>Vista</b></div>
+        <div class="lgrid">
+          <button type="button" class="lbtn" id="lidar-keep" disabled>
+            <svg viewBox="0 0 24 24" class="lglyph"><path d="M4 6h16l-6 7v6l-4-2v-4z"/></svg><span>Solo visibles</span></button>
+        </div>
+        <input id="lidar-cell" placeholder="celda suelo m (1.0)">
+        <details class="lidar-more"><summary>Recortar…</summary>
+          <form data-kind="lidar-clip-points">
+            <input type="hidden" name="path" class="sync-path">
+            <input name="bbox" placeholder="minx,miny,maxx,maxy" required>
+            <button class="primary wide">Recortar</button>
+          </form>
+        </details>
+      </details>
+    </div>
+  </div>
+</div>

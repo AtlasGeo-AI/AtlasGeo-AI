@@ -1,0 +1,16 @@
+{# Vista Dashboard - KPIs, MCPs activos y estadísticas #}
+{{ alerts_html|safe }}
+
+<div class="kpis">
+  {% for label, n, cls, icon in kpis %}
+    <div class="kpi">
+      <div class="kpi-head"><span class="l">{{ label|e }}</span>{{ icons_svg(icon) }}</div>
+      <div class="n {{ cls }}">{{ n }}</div>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="cols-main">
+  {{ experts_card|safe }}
+  {{ usage_card|safe }}
+</div>

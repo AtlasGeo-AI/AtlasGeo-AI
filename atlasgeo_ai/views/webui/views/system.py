@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from atlasgeo_ai.tools.gateway_activity import gateway_activity
+from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.helpers import badge, code, empty, esc, render_pending_alerts
 from atlasgeo_ai.views.webui.registry import view
 
@@ -49,19 +50,6 @@ def _gateway_html() -> str:
   <button class="btn sm" data-goto="workflow">Ver estadísticas</button></div>
   <p class="sub">Reconstruido de gateway.log (el gateway corre en un proceso aparte de esta WebUI).</p>
   {body}
-</div>
-"""
-
-
-def install_card() -> str:
-    """Instalacion y clientes LLM (solo texto). Se muestra en Sistema > Configuración."""
-    return """
-<div class="card">
-  <h3>Instalación y clientes LLM</h3>
-  <p class="sub">La instalación se hace solo por consola, para que sea siempre la misma:
-    <code>atlasgeo init</code> (asistente) o <code>atlasgeo init --default</code> (sin preguntas).
-    Para conectar otro cliente LLM después: <code>atlasgeo detect</code> y
-    <code>atlasgeo setup --auto --client &lt;cliente&gt;</code>.</p>
 </div>
 """
 
@@ -147,27 +135,40 @@ def desktop_card() -> str:
 """
 
 
+def install_card() -> str:
+    """Instalacion y clientes LLM (solo texto). Se muestra en Sistema > Configuración."""
+    return """
+<div class="card">
+  <h3>Instalación y clientes LLM</h3>
+  <p class="sub">La instalación se hace solo por consola, para que sea siempre la misma:
+    <code>atlasgeo init</code> (asistente) o <code>atlasgeo init --default</code> (sin preguntas).
+    Para conectar otro cliente LLM después: <code>atlasgeo detect</code> y
+    <code>atlasgeo setup --auto --client &lt;cliente&gt;</code>.</p>
+</div>
+"""
+
+
 @view("system", "Sistema", "system", "Sistema",
       "Dependencias, notas externas y estado del entorno", order=70)
 def render(state: dict[str, Any]) -> str:
     s = state.get("system") or {}
     alerts_html = render_pending_alerts(state)
+    gateway_html = _gateway_html()
 
-    env_rows = "".join(
-        f"<tr><td>Python</td><td>{code(s.get('python'))}</td></tr>"
-        f"<tr><td>uv</td><td>{badge(bool(s.get('uv')))} <code>{esc(s.get('uv') or '-')}</code></td></tr>"
-        f"<tr><td>git</td><td>{badge(bool(s.get('git')))} <code>{esc(s.get('git') or '-')}</code></td></tr>"
+    bridges = [
+        ("ArcGIS Pro", "Add-in «AtlasGeo AI Bridge»", _safe(_arcgis_bridge, {"present": False}),
+         "install-arcgis-addin", "Cierra ArcGIS Pro antes de instalar; se activa al abrirlo"),
+        ("ENVI", "Extensión «AtlasGeo Bridge»", _safe(_envi_bridge, {"present": False}),
+         "install-envi-extension", "Cierra ENVI antes de instalar; se activa al abrirlo"),
+        ("Metashape", "Script «AtlasGeo Bridge»", _safe(_metashape_bridge, {"present": False}),
+         "install-metashape-bridge", "Se activa al abrir (o reiniciar) Metashape"),
+    ]
+
+    return templates.render_template(
+        "views/system.html",
+        state=state,
+        alerts_html=alerts_html,
+        gateway_html=gateway_html,
+        system=s,
+        bridges=bridges,
     )
-
-    return f"""
-{alerts_html}
-{_gateway_html()}
-
-<div class="grid">
-  <div class="card"><h3>Entorno</h3><table>{env_rows}</table></div>
-</div>
-<div class="card" style="margin-top:16px"><h3>Mantenimiento</h3>
-  <div class="grid" style="grid-template-columns:1fr;gap:12px">
-    <button class="primary" data-job="install-deps">Instalar dependencias (uv sync)</button>
-  </div></div>
-"""

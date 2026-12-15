@@ -8,188 +8,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.helpers import esc
-
-DOCS_URL = "https://supabase.com/docs/guides/ai-tools/mcp"
-
-_MCP_INNER = """
-    <p class="sub" style="margin:0">La <b>conexión a la base</b> (para consultar y migrar datos) se guarda en
-      <b>Datos › Bases de datos › Remoto › Supabase</b>. Aquí va el <b>token de tu cuenta</b>: con él, además, el LLM puede usar las
-      herramientas <code>supabase_*</code> (tablas, extensiones, avisos de seguridad, documentación) de <b>un proyecto</b>.
-      <button type="button" class="ghost sm" data-guide="g-token">Ver guía</button></p>
-    <div class="sb-grid">
-      <div class="sb-field"><label for="sm-token">Token de acceso</label>
-        <input id="sm-token" type="password" autocomplete="off" placeholder="sbp_…"></div>
-      <div class="sb-field"><label for="sm-ref">ID del proyecto</label>
-        <input id="sm-ref" placeholder="el &lt;ID&gt; de postgres.&lt;ID&gt;, 20 letras"></div>
-    </div>
-    <label class="sb-check"><input id="sm-write" type="checkbox">
-      <span>Permitir escritura<small>Desactivado = solo lectura (más seguro).</small></span></label>
-    <div class="sb-state" id="sm-msg">Consultando…</div>
-    <div class="sb-actions">
-      <button type="button" class="primary" id="sm-save">Guardar token</button>
-      <button type="button" class="ghost" id="sm-test">Probar</button>
-      <button type="button" class="danger" id="sm-clear">Quitar</button>
-    </div>
-
-    <details class="sb-opts"><summary>Avanzado: usar el MCP de Supabase en tu cliente LLM, sin pasar por AtlasGeo</summary>
-      <div class="sb-inner">
-        <p class="sb-note">Usa una sola vía: con las dos, el LLM vería las herramientas repetidas.</p>
-        <div class="sb-actions">
-          <a class="btn ghost sm" href="%%DOCS_URL%%" target="_blank" rel="noopener noreferrer">Supabase ↗</a>
-          <button type="button" class="ghost sm" data-guide="g-json">Ver guía</button>
-        </div>
-        <div class="sb-field"><label for="mc-client">Cliente LLM</label>
-          <select id="mc-client"><option value="">Cargando…</option></select></div>
-        <div class="sb-field"><label for="mc-json">JSON de conexión</label>
-          <textarea id="mc-json" rows="5" spellcheck="false" style="font:12px/1.5 ui-monospace,Consolas,monospace"
-            placeholder='{"mcpServers": {"supabase": {"url": "https://mcp.supabase.com/mcp?project_ref=…"}}}'></textarea></div>
-        <div class="sb-field"><label for="mc-name">Nombre del servidor</label>
-          <input id="mc-name" placeholder="supabase"></div>
-        <div class="sb-state" id="mc-msg"></div>
-        <div class="sb-actions"><button type="button" class="primary" id="mc-save">Guardar y configurar</button></div>
-        <div id="mc-list"></div>
-      </div>
-    </details>
-"""
-
-_MIGRATE_CARD = """
-  <div class="card mg">
-    <div class="mg-head">
-      <span class="mg-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13"/><path d="m14 4 4 4-4 4"/><path d="M20 16H7"/><path d="m10 12-4 4 4 4"/></svg></span>
-      <div>
-        <h3>Migrar una base</h3>
-        <p class="sub">Elige de qué base sale cada tabla y a cuál va: un servidor PostGIS (Supabase u otro) o un GeoPackage. Primero ves el plan y no se escribe nada hasta que confirmes.</p>
-      </div>
-      <button class="ghost sm" data-guide="g-migrar">Ver guía</button>
-    </div>
-
-    <div class="mg-flow">
-      <div class="mg-end">
-        <span class="mg-step"><b>1</b>Origen</span>
-        <input class="mg-search" data-select-filter="#sb-source" placeholder="Buscar origen…" aria-label="Buscar origen" hidden>
-        <select id="sb-source" aria-label="Origen">%%SRC%%</select>
-        <span class="mg-kind" id="sb-source-kind"></span>
-        <div class="mg-sub" id="sb-source-schema-row" hidden>
-          <label for="sb-source-schema">Esquema de origen</label>
-          <select id="sb-source-schema" aria-label="Esquema de origen"></select>
-        </div>
-      </div>
-      <div class="mg-link" aria-hidden="true"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></span></div>
-      <div class="mg-end">
-        <span class="mg-step"><b>2</b>Destino</span>
-        <input class="mg-search" data-select-filter="#sb-target" placeholder="Buscar destino…" aria-label="Buscar destino" hidden>
-        <select id="sb-target" aria-label="Destino">%%DST%%</select>
-        <span class="mg-kind" id="sb-target-kind"></span>
-        <div class="mg-sub" id="sb-newgpkg-row" hidden>
-          <label for="sb-newgpkg-dir">Carpeta donde se crea</label>
-          <div class="mg-pick">
-            <input id="sb-newgpkg-dir" placeholder="Elige una carpeta de tu equipo" autocomplete="off">
-            <button type="button" class="ghost sm" data-pick="#sb-newgpkg-dir">Elegir carpeta…</button>
-          </div>
-          <label for="sb-newgpkg-name">Nombre del archivo</label>
-          <input id="sb-newgpkg-name" placeholder="ej. migracion_oxapampa" autocomplete="off">
-          <span class="mg-help">Se guarda como <code>&lt;carpeta&gt;/&lt;nombre&gt;.gpkg</code>. Puede estar en cualquier carpeta.</span>
-        </div>
-      </div>
-    </div>
-
-    <details class="mg-opts"><summary>Qué migrar y cómo<small>tablas, filtros, columnas y esquema</small></summary>
-      <div class="mg-opts-body">
-        <div class="sb-grid">
-          <div class="sb-field"><label>Tablas</label>
-            <details class="sb-dd"><summary id="sb-tables-sum">Todas</summary>
-              <div id="sb-tables-list" class="sb-dd-list"></div></details>
-            <span class="mg-help">Sin marcar ninguna se migran todas.</span></div>
-          <div class="sb-field"><label for="sb-ifexists">Si la tabla ya existe</label>
-            <select id="sb-ifexists"><option value="fail">Fallar (no toca nada)</option><option value="append">Agregar filas</option>
-            <option value="replace">Reemplazar</option></select>
-            <span class="mg-help">«Reemplazar» borra la tabla del destino y la crea de nuevo.</span></div>
-          <div class="sb-field" id="sb-schema-field"><label for="sb-schema">Esquema destino</label>
-            <input id="sb-schema" placeholder="atlasgeo_&lt;origen&gt;">
-            <span class="mg-help">Vacío = un esquema nuevo con el nombre del origen.</span></div>
-          <div class="sb-field"><label for="sb-where">Filtrar filas <span style="text-transform:none;letter-spacing:0">(opcional)</span></label>
-            <textarea id="sb-where" rows="2" placeholder="una línea por tabla:&#10;predios: distrito = 'Yanacancha' AND area &gt; 500"></textarea></div>
-          <div class="sb-field"><label for="sb-columns">Solo estas columnas <span style="text-transform:none;letter-spacing:0">(opcional)</span></label>
-            <textarea id="sb-columns" rows="2" placeholder="una línea por tabla:&#10;predios: id, nombre, geom"></textarea></div>
-        </div>
-      </div>
-    </details>
-
-    <div class="mg-foot">
-      <p>Pulsa <b>Ver plan</b> para revisar tablas, filas y avisos. <b>Migrar</b> se activa solo después del plan y con los mismos parámetros.</p>
-      <div class="sb-actions">
-        <button class="ghost" id="sb-plan">Ver plan</button>
-        <button class="primary" id="sb-run" disabled>Migrar</button>
-      </div>
-    </div>
-    <div id="sb-result" class="mg-result" aria-live="polite"></div>
-  </div>
-"""
-
-_GUIDES = """
-<template data-guide-tpl="g-token"><div class="sb-guide">
-  <h3>Token de Supabase para el LLM</h3>
-  <ol>
-    <li>En Supabase: <b>Account → Access Tokens</b> → crea un token <b>con alcance</b> (solo ese proyecto).</li>
-    <li>Pégalo en «Token de acceso». El <b>ID del proyecto</b> es lo que va después de <code>postgres.</code> en tu usuario
-      (también está en <b>Project Settings → General → Reference ID</b>).</li>
-    <li>Pulsa <b>Guardar token</b>, luego <b>Probar</b>.</li>
-  </ol>
-  <h4>Qué verá el LLM</h4>
-  <ul>
-    <li>Herramientas <code>supabase_*</code> dentro de AtlasGeo, de <b>un solo proyecto</b>.</li>
-    <li>Solo lectura, salvo que marques «Permitir escritura».</li>
-    <li>El token queda en tu equipo; el LLM nunca lo ve.</li>
-  </ul>
-  <p class="sb-note">No es una API key: es el token personal de tu cuenta (empieza con <code>sbp_</code>).
-    No reemplaza a la conexión a la base: esa se necesita para consultar y migrar datos.</p>
-</div></template>
-
-<template data-guide-tpl="g-json"><div class="sb-guide">
-  <h3>Conectar en tu cliente LLM</h3>
-  <ol>
-    <li>Abre la guía de Supabase (botón <b>Supabase ↗</b>) y elige tu cliente.</li>
-    <li>Copia el JSON que te muestra y pégalo aquí.</li>
-    <li>Elige el cliente en la lista y pulsa <b>Guardar y configurar</b>.</li>
-    <li>Reinicia tu cliente LLM para que cargue el MCP.</li>
-  </ol>
-  <h4>Parámetros útiles de la URL</h4>
-  <ul>
-    <li><code>?project_ref=ID</code>: limita el acceso a un proyecto.</li>
-    <li><code>&amp;read_only=true</code>: solo lectura.</li>
-  </ul>
-  <p class="sb-note">AtlasGeo valida que sea un servidor de Supabase y hace una copia <code>.bak</code> del archivo del cliente.
-    Codex, Hermes y Aider usan otro formato: cópialo a mano.</p>
-</div></template>
-
-<template data-guide-tpl="g-migrar"><div class="sb-guide">
-  <h3>Migrar a Supabase</h3>
-  <h4>1. Registra tu proyecto como conexión (una vez)</h4>
-  <ol>
-    <li>En Supabase: botón <b>Connect</b> → <b>Session pooler</b>.</li>
-    <li>Copia host, usuario (<code>postgres.&lt;ID&gt;</code>) y la contraseña de la base de datos.</li>
-    <li>En la pestaña <b>Remoto</b> pulsa <b>+ Nueva conexión</b>, elige <b>Supabase</b>, completa y guarda (el botón <b>Guía</b> te explica cada dato).</li>
-    <li>Al guardarla, AtlasGeo te ofrece <b>instalar PostGIS</b> en el proyecto (requisito). También puedes hacerlo
-      después con el botón <b>PostGIS</b> de la conexión.</li>
-  </ol>
-  <h4>2. Migra</h4>
-  <ul>
-    <li>En la pestaña <b>Migrar</b> elige el <b>origen</b> (archivo o servidor; en un servidor, también su esquema) y el <b>destino</b>: un servidor PostGIS, un GeoPackage registrado o uno nuevo en la carpeta que elijas. También puedes pulsar <b>Migrar…</b> en la fila de una base.</li>
-    <li>Pulsa <b>Ver plan</b> y, si todo está bien, <b>Migrar</b>.</li>
-    <li>Crea un esquema nuevo <code>atlasgeo_&lt;origen&gt;</code>, índices espaciales y seguridad por filas (RLS).</li>
-    <li>No sobrescribe tablas existentes salvo que lo elijas.</li>
-  </ul>
-  <h4>También por el LLM</h4>
-  <p class="sb-note">«Migra campo.gpkg a mi Supabase»: te mostrará el plan y pedirá confirmación.</p>
-</div></template>
-"""
 
 
 def mcp_card() -> str:
     """Tarjeta del token del MCP de Supabase (Sistema > Configuración). IDs sm-*/mc-* como siempre."""
-    body = _MCP_INNER.replace("%%DOCS_URL%%", esc(DOCS_URL))
-    return f'<div class="card" id="sb-mcp-box"><div class="sb-inner" style="margin-top:0">{body}</div></div>'
+    return templates.render_template("views/supabase.html", state={}, _partial="mcp_card")
 
 
 def migrate_card(state: dict[str, Any]) -> str:
@@ -213,8 +38,15 @@ def migrate_card(state: dict[str, Any]) -> str:
     dst += ('<optgroup label="GeoPackage (archivo)">'
             + "".join(opt(d.get("name"), "gpkg", f' data-path="{esc(d.get("path"))}"') for d in gpkgs)
             + opt("__new_gpkg__", "nuevo", "", "+ Nuevo GeoPackage…") + "</optgroup>")
-    return _MIGRATE_CARD.replace("%%SRC%%", src or '<option value="">(sin bases registradas)</option>').replace("%%DST%%", dst)
+
+    return templates.render_template(
+        "views/supabase.html",
+        state=state,
+        _partial="migrate_card",
+        src_options=src or '<option value="">(sin bases registradas)</option>',
+        dst_options=dst,
+    )
 
 
 def guides() -> str:
-    return _GUIDES
+    return templates.render_template("views/supabase.html", state={}, _partial="guides")
