@@ -14,19 +14,6 @@ from atlasgeo_ai.views.webui.views import gee as _gee
 from atlasgeo_ai.views.webui.views import supabase as _sb
 from atlasgeo_ai.views.webui.views import system as _system
 
-_CSS = """
-<style>
-.cfg-page{display:grid;gap:26px}
-.cfg-chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.cfg-chips .lbl{font-size:12px;color:var(--muted);margin-right:4px}
-.cfg-sec{display:grid;gap:12px;scroll-margin-top:16px}
-.cfg-head{display:flex;flex-direction:column;gap:2px;padding-bottom:8px;border-bottom:1px solid var(--line)}
-.cfg-head h2{margin:0;font-size:17px}
-.cfg-head .sub{margin:0}
-.cfg-sec .card{margin:0}
-</style>
-"""
-
 
 def _section(key: str, title: str, sub: str, body: str) -> str:
     return (f'<section class="cfg-sec" id="cfg-{key}"><div class="cfg-head"><h2>{esc(title)}</h2>'
@@ -50,6 +37,5 @@ def render(state: dict[str, Any]) -> str:
     ]
     chips = "".join(f'<button type="button" class="ghost sm" data-cfg-go="cfg-{k}">{esc(t)}</button>' for k, t, _s, _b in sections)
     body = "".join(_section(k, t, s, b) for k, t, s, b in sections)
-    return (_CSS + _sb.CSS + _gee.CONNECTION_CSS + _colab.CSS
-            + f'<div class="cfg-page"><div class="cfg-chips"><span class="lbl">Ir a:</span>{chips}</div>{body}</div>'
+    return (f'<div class="cfg-page"><div class="cfg-chips"><span class="lbl">Ir a:</span>{chips}</div>{body}</div>'
             + _sb.guides())

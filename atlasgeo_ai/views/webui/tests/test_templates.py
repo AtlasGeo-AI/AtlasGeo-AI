@@ -48,3 +48,17 @@ def test_render_template_delega_en_entorno_global(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(templates, "_ENV", templates.create_environment(tmp_path))
 
     assert templates.render_template("hello.html", name="Atlas<Geo>") == "<span>Atlas&lt;Geo&gt;</span>"
+
+
+def test_vistas_sin_style_inline_y_css_enlazados_en_index():
+    webui_dir = Path(__file__).resolve().parent.parent
+    for py_file in sorted((webui_dir / "views").glob("*.py")):
+        src = py_file.read_text(encoding="utf-8")
+        assert "<style" not in src.lower(), f"{py_file.name} aun contiene <style> inline"
+
+    index_html = (webui_dir / "static" / "index.html").read_text(encoding="utf-8")
+    view_css = sorted((webui_dir / "static" / "css" / "views").glob("*.css"))
+    assert view_css, "faltan las hojas CSS por vista en static/css/views/"
+    for css_file in view_css:
+        href = f"/static/css/views/{css_file.name}"
+        assert href in index_html, f"{href} no esta enlazado en index.html"

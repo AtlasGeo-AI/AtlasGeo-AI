@@ -514,3 +514,17 @@ canvas.flow-fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:n
 :root[data-theme="dark"] .ce-keyword{color:#c586c0}:root[data-theme="dark"] .ce-string{color:#ce9178}
 :root[data-theme="dark"] .ce-number{color:#b5cea8}:root[data-theme="dark"] .ce-comment{color:#6a9955}
 :root[data-theme="dark"] .ce-builtin{color:#4fc1ff}
+
+/* Utilidades y pasos compartidos entre vistas */
+#view .hidden{display:none !important}
+.gee-conn{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.gee-steps{display:flex;gap:6px;flex:1;min-width:280px}
+.gee-step{flex:1;display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border,#30363d);
+  border-radius:10px;font-size:12px;color:var(--dim)}
+.gee-step b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;
+  background:var(--border,#30363d);color:var(--fg,#fff);font-size:11px}
+.gee-step.done{color:var(--fg,inherit);border-color:var(--ok,#3fb950)}
+.gee-step.done b{background:var(--ok,#3fb950);color:#fff}
+.gee-step.now{border-color:var(--accent,#58a6ff);color:var(--fg,inherit)}
+.gee-step.now b{background:var(--accent,#58a6ff);color:#fff}
+

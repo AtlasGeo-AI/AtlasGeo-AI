@@ -1,0 +1,8 @@
+.cfg-page{display:grid;gap:26px}
+.cfg-chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.cfg-chips .lbl{font-size:12px;color:var(--muted);margin-right:4px}
+.cfg-sec{display:grid;gap:12px;scroll-margin-top:16px}
+.cfg-head{display:flex;flex-direction:column;gap:2px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.cfg-head h2{margin:0;font-size:17px}
+.cfg-head .sub{margin:0}
+.cfg-sec .card{margin:0}

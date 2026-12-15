@@ -241,5 +241,6 @@ def test_aviso_de_supabase_solo_mientras_no_haya_una_conexion_de_supabase():
 
 def test_las_celdas_cortas_de_las_listas_no_se_parten_en_dos_lineas():
     """Regresion: la regla `td.nw` (tipo, base, contrasena) se perdio en una edicion y los nombres salian partidos."""
+    css = (Path(__file__).resolve().parent.parent / "static" / "css" / "views" / "databases.css").read_text(encoding="utf-8")
     html = registry.render("databases", STATE)
-    assert ".db-scroll td.nw" in html and 'class="nw"' in html
+    assert ".db-scroll td.nw" in css and 'class="nw"' in html
