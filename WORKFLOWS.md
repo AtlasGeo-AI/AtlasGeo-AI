@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/workflow.png" alt="AtlasGeo AI en acción" width="800px"></p>
+
 # Workflows de AtlasGeo
 
 > **Lo que ya te salió bien, repetido siempre igual y sin gastar tokens.** Un workflow es una receta de
@@ -166,7 +168,7 @@ Stop. La línea que entra en la caja que trabaja se anima, y por donde ya pasó 
 - **El cuerpo de un For** corre vuelta por vuelta, en el orden de la receta.
 - **Una caja suelta** (sin ninguna línea) espera a la anterior de la lista. Una receta sin ninguna línea (escrita a
   mano o por el LLM) corre en el orden de la lista.
-- **Espera los procesos largos:** si un paso lanza un job de Metashape, una tarea de ODM o una exportación de Earth
+- **Espera los procesos largos:** si un paso lanza un job de Metashape o una exportación de Earth
   Engine a Drive, Cloud Storage o asset, espera a que termine (`wait`, por defecto activado). La caja muestra
   «esperando N exportaciones (RUNNING)»; si Google la marca FAILED, el paso falla con su mensaje.
 - **Mismas protecciones que el LLM:** nada fuera del workspace, y reemplazar una salida que ya existe solo si tú lo
