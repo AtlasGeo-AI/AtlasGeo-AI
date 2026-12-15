@@ -182,7 +182,8 @@ def reconcile(repo_label: str, present: list[str], *, tools: bool) -> None:
     """Al listar un repositorio: lo que ya no esta (borrado en el Code Editor) sale del cerebro con las carpetas que
     quedan vacias; lo nuevo (agregado a mano) se registra con su ruta y sin leer (el rastreo automatico lee su
     descripcion y palabras clave)."""
-    for ref in references.reconcile(SERVER, present, where=_in_repo(repo_label), prune=True):
+    new, _removed = references.reconcile(SERVER, present, where=_in_repo(repo_label))
+    for ref in new:
         what = "Tool" if tools else "Analisis"
         references.register(Reference(
             server=SERVER, ref=ref, kind="tool" if tools else "analisis", runnable=False,

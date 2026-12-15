@@ -512,14 +512,15 @@ def sync_brain(nombre: str) -> str | None:
 
 
 def sync_all_brain() -> dict[str, Any]:
-    """Pone el cerebro al dia con el registro: registra los flujos y marca `missing` los que perdieron su archivo."""
+    """Pone el cerebro al dia con el registro: registra los flujos y quita del cerebro los que perdieron su archivo
+    (vuelven al reaparecer el archivo)."""
     present = []
     for nombre, item in _load()["workflows"].items():
         if Path(item["path"]).is_file():
             references.register(brain_reference(nombre, item))
             present.append(nombre)
-    references.reconcile(BRAIN_SERVER, present)
-    return {"workflows": len(present)}
+    _new, removed = references.reconcile(BRAIN_SERVER, present)
+    return {"workflows": len(present), "removed": len(removed)}
 
 
 def record_run(nombre: str, job: dict[str, Any]) -> str | None:

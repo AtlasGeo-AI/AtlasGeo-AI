@@ -668,7 +668,7 @@ atlasgeo brains import brain_base.zip           # importa un cerebro BASE entren
 - **`status`**: estado de ambos cerebros (BASE y APRENDIZAJE).
 - **`list`**: las tools, scripts, análisis y workflows que conoce el cerebro (son referencias: qué hacen y cómo se ejecutan, sin el código).
 - **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
-- **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de la carpeta de scripts de la Biblioteca y los workflows registrados; lo borrado por fuera queda marcado como que ya no existe. El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
+- **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de la carpeta de scripts de la Biblioteca y los workflows registrados; lo borrado por fuera sale del cerebro (sus lecciones y errores quedan conectados a su programa). El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
 - **`compact [--base]`**: el grafo guarda cada cambio como una línea nueva (versiones de un nodo, borrados), así que crece con el uso. `compact` lo reescribe con solo lo vigente: mismos nodos y conexiones, menos espacio. Sin `--base` compacta el cerebro de APRENDIZAJE; con `--base`, el BASE (solo desde un checkout del código; conviene hacerlo antes de commitearlo).
 - **`reindex [--aplicar]`**: migra un cerebro viejo a referencias. Sin `--aplicar` solo informa; con `--aplicar` sincroniza, quita los nodos de scripts y workflows sin referencia (los que guardaban código o tenían el id sin servidor) y borra las copias de código de `~/.atlasgeo/brain_learning/scripts/`.
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).

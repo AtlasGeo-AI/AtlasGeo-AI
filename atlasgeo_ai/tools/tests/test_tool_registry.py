@@ -120,8 +120,8 @@ def test_guardar_quitar_y_sincronizar_la_referencia(perfil):
     assert nodo["meta"]["run_with"] == CARD["run_with"] and nodo["meta"]["params"] == ["INPUT"]
     assert "class A" not in nodo["body"] and nodo["meta"]["tool_id"] == "atlasgeoai:area_poligonos"
     (perfil / "tools" / "qgis" / "area_poligonos.py").unlink()          # borrada por fuera de AtlasGeo
-    assert tool_registry.sync_brain() == {"tools": 0, "missing": 1}
-    assert _nodo()["meta"]["missing"] is True
+    assert tool_registry.sync_brain() == {"tools": 0, "removed": 1}
+    assert _nodo() is None
 
 
 def test_quitar_con_atlasgeo_borra_el_nodo(perfil):

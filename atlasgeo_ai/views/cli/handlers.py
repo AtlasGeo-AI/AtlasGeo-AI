@@ -117,15 +117,14 @@ def _cmd_brains(args) -> None:
     if args.action == "list":
         from atlasgeo_ai.brain import references
 
-        nodes = sorted(references.nodes(include_missing=True),
+        nodes = sorted(references.nodes(),
                        key=lambda n: (n["meta"]["server"], n["meta"]["kind"], n["meta"]["ref"]))
         print(ux.rule("Reutilizables en el cerebro (referencias, sin codigo)"))
         if not nodes:
             print(ux.dim("  Todavia no hay tools, scripts, analisis ni workflows registrados."))
         for n in nodes:
             meta = n["meta"]
-            gone = ux.warn(" (ya no existe)") if meta.get("missing") else ""
-            print(f"  {meta['server']:<10} {meta['kind']:<9} {ux.bold(meta['ref'])}{gone}")
+            print(f"  {meta['server']:<10} {meta['kind']:<9} {ux.bold(meta['ref'])}")
             print(ux.dim(f"  {'':<20} {meta.get('run_with', '')}"))
         print()
         return
@@ -133,8 +132,12 @@ def _cmd_brains(args) -> None:
         from atlasgeo_ai.tools import brain_sync
 
         rep = brain_sync.sync_all()
-        print(ux.ok(f"Cerebro al dia: {rep['tools']['tools']} tools ({rep['tools']['missing']} ya no existen), "
-                    f"{rep['scripts']['scripts']} scripts y {rep['workflows']['workflows']} workflows."))
+        removed = rep["tools"]["removed"] + rep["scripts"]["removed"] + rep["workflows"]["removed"]
+        print(ux.ok(f"Cerebro al dia: {rep['tools']['tools']} tools, {rep['scripts']['scripts']} scripts y "
+                    f"{rep['workflows']['workflows']} workflows."))
+        if removed:
+            print(ux.dim(f"  {removed} borrado(s) por fuera de AtlasGeo salieron del cerebro (lo aprendido de ellos "
+                         "queda en su programa)."))
         print(ux.dim("  Earth Engine se mantiene con su rastreo: atlasgeo gee sync"))
         print()
         return

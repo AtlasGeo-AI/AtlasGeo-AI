@@ -415,12 +415,16 @@ def _is_script_node(node: dict[str, Any]) -> bool:
 
 
 def sync_brain(runtime_root: Path | None) -> dict[str, Any]:
-    """Pone el cerebro al dia con la carpeta de scripts de la Biblioteca: registra los scripts y marca `missing` los borrados por fuera."""
+    """Pone el cerebro al dia con la carpeta de scripts de la Biblioteca: registra los scripts y quita los borrados
+    por fuera."""
     entries = [e for e in iter_scripts(runtime_root) if e["origin"] == "runtime"]
     for entry in entries:
         remember(Path(entry["path"]), entry["server"])
     servers = {e["server"] for e in entries} | {n["meta"]["server"] for n in references.nodes(
         kind="script", include_missing=True)}
+    removed = 0
     for server in sorted(servers):
-        references.reconcile(server, [e["script_id"] for e in entries if e["server"] == server], where=_is_script_node)
-    return {"scripts": len(entries)}
+        _new, gone = references.reconcile(server, [e["script_id"] for e in entries if e["server"] == server],
+                                          where=_is_script_node)
+        removed += len(gone)
+    return {"scripts": len(entries), "removed": removed}

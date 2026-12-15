@@ -46,7 +46,7 @@ def test_reindex_sin_aplicar_solo_informa(viejo):
 
 def test_reindex_aplicado_quita_lo_viejo_y_conserva_el_workflow_registrado(viejo):
     rep = brain_sync.reindex(aplicar=True)
-    assert rep["sincronizado"]["workflows"] == {"workflows": 1}
+    assert rep["sincronizado"]["workflows"] == {"workflows": 1, "removed": 0}
     assert viejo.get_node("script:ndvi") is None and not any(brain_sync.legacy_scripts_dir().iterdir())
     assert viejo.get_node("workflow:pendiente")["meta"]["ref"] == "Pendiente"
     assert brain_sync.reindex()["nodos_viejos"] == []                       # idempotente

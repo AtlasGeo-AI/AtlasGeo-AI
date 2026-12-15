@@ -277,19 +277,19 @@ def _is_toolbox_node(node: dict[str, Any]) -> bool:
 
 
 def sync_brain() -> dict[str, Any]:
-    """Pone el cerebro al dia con las cajas: registra todas las tools instaladas y marca `missing` las que ya no estan
-    (borradas por fuera de AtlasGeo)."""
+    """Pone el cerebro al dia con las cajas: registra todas las tools instaladas y quita las que ya no estan (borradas
+    por fuera de AtlasGeo)."""
     cards = iter_tools()
     for card in cards:
         references.register(brain_reference(card))
     servers = {c["server"] for c in cards} | {n["meta"]["server"] for n in references.nodes(
         kind="tool", include_missing=True, where=_is_toolbox_node)}
-    missing = 0
+    removed = 0
     for server in sorted(servers):
-        references.reconcile(server, [c["name"] for c in cards if c["server"] == server], where=_is_toolbox_node)
-        missing += len(references.nodes(server, kind="tool", include_missing=True,
-                                        where=lambda n: _is_toolbox_node(n) and n["meta"].get("missing")))
-    return {"tools": len(cards), "missing": missing}
+        _new, gone = references.reconcile(server, [c["name"] for c in cards if c["server"] == server],
+                                          where=_is_toolbox_node)
+        removed += len(gone)
+    return {"tools": len(cards), "removed": removed}
 
 
 def card_for_call(call: str, arguments: dict[str, Any] | None) -> dict[str, Any] | None:

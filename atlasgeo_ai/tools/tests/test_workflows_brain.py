@@ -68,14 +68,12 @@ def test_la_corrida_va_al_linaje_y_su_error_al_cerebro(flujo):
                                                        if e["src"] == errores[0]["id"]}
 
 
-def test_quitar_borra_y_perder_el_archivo_marca_missing(flujo):
+def test_perder_el_archivo_lo_quita_del_cerebro(flujo):
     store, path = flujo
     path.unlink()
-    assert workflows.sync_all_brain() == {"workflows": 0}
-    assert store.get_node("workflow:pendiente")["meta"]["missing"] is True
-    assert references.lookup("pendiente slope export") is None
-    workflows.remove("Pendiente")
+    assert workflows.sync_all_brain() == {"workflows": 0, "removed": 1}
     assert store.get_node("workflow:pendiente") is None
+    assert references.lookup("pendiente slope export") is None
 
 
 def test_registrar_un_flujo_sin_descripcion_avisa(flujo, tmp_path):
