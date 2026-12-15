@@ -159,8 +159,13 @@ function renderTabs(key) {
   const visibleViews = g.views.filter(v => !HIDDEN_TAB_VIEWS.has(v.key));
   if (visibleViews.length < 2) { bar.hidden = true; bar.innerHTML = ''; return; }
   bar.hidden = false;
+  // Add config button for colab view (top right of tabs bar)
+  const configBtn = key === 'colab'
+    ? '<button class="tab-config" data-goto="config" title="Configurar Colab">Configurar Colab</button>'
+    : '';
   bar.innerHTML = visibleViews.map(v =>
     `<button class="tab${v.key === key ? ' on' : ''}" data-v="${esc(v.key)}">${esc(TAB_LABELS[v.key] || v.label)}</button>`).join('') +
+    configBtn +
     '<i class="tab-ink"></i>';
   bar.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => loadView(t.dataset.v)));
   const on = bar.querySelector('.tab.on'), ink = bar.querySelector('.tab-ink');

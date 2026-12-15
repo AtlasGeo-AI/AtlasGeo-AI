@@ -169,6 +169,13 @@ main{padding:88px 28px 120px;gap:18px;max-width:1500px;width:100%;margin:0 auto}
   opacity:1;box-shadow:var(--shadow-sm),0 0 0 1px var(--line);
   transition:transform .35s var(--ease),width .35s var(--ease)}
 
+.tab-config{
+  position:absolute;right:4px;top:50%;transform:translateY(-50%);
+  z-index:2;border:none;background:var(--brand);color:var(--on-brand);
+  padding:6px 12px;border-radius:9px;font:500 12px var(--body);
+  white-space:nowrap;cursor:pointer;box-shadow:var(--shadow-sm)}
+.tab-config:hover{filter:brightness(1.1)}
+
 /* ---------- Tarjetas y KPIs ---------- */
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;
   box-shadow:var(--shadow-sm);position:relative;overflow:visible;
