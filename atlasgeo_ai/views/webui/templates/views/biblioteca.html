@@ -35,4 +35,4 @@
     guarda los productos en el workspace. Si un archivo del workspace se llama igual, gana el del workspace.
     <b>Usar para scripts</b> marca la carpeta donde se guardan los scripts que le pidas guardar al LLM.</p>
   <div style="margin:14px 0 10px">{{ filter_input('#tbl-biblioteca', 'Filtrar por nombre o ruta…') }}</div>
-  <div class="wrap-gap">{{ _rows(items) }}</div></div>
+  <div class="wrap-gap">{{ _rows(items)|safe }}</div></div>
