@@ -1,0 +1,23 @@
+{# Vista Workflow - diagrama en vivo y estadísticas del gateway #}
+<div class="card flow-card">
+  <div class="flow-head"><h3>Flujo en vivo</h3><span class="flow-live"><i></i>en directo</span></div>
+  {% if not workflow_live %}
+    {{ empty("Aún no hay actividad: los backends aparecen en cuanto tu cliente LLM (o 'atlasgeo gateway start') "
+       "arranque el gateway. Los marcados «sin configurar» necesitan un paso previo.") }}
+  {% endif %}
+  <div id="workflow-diagram"></div>
+</div>
+<div class="card">
+  <h3>En ejecución ahora</h3>
+  <div id="workflow-running"></div>
+</div>
+<div class="section-head">
+  <h2>Estadísticas del gateway</h2>
+  <p class="sub">Acumulado desde que el gateway empezó a registrar: qué se usa de verdad, cuánto tarda y cuánto falla.</p>
+</div>
+<div id="workflow-stats"></div>
+<div class="card">
+  <h3>Jobs recientes</h3>
+  <p class="sub">Validación de scripts y demás trabajos con seguimiento paso a paso.</p>
+  <div id="workflow-jobs"></div>
+</div>

@@ -1,0 +1,57 @@
+{# Tarjetas de Sistema: instalación, clientes LLM y puentes de escritorio #}
+{# install_card() #}
+<div class="card">
+  <h3>Instalación y clientes LLM</h3>
+  <p class="sub">La instalación se hace solo por consola, para que sea siempre la misma:
+    <code>atlasgeo init</code> (asistente) o <code>atlasgeo init --default</code> (sin preguntas).
+    Para conectar otro cliente LLM después: <code>atlasgeo detect</code> y
+    <code>atlasgeo setup --auto --client &lt;cliente&gt;</code>.</p>
+</div>
+
+{# desktop_card() - se renderiza con los datos de state #}
+{# Esta plantilla espera que se le pase `bridges` como diccionario con la info de cada programa #}
+{# bridges = {"arcgis": {...}, "envi": {...}, "metashape": {...}} #}
+<div class="card"><h3>Software de escritorio</h3>
+  <p class="sub">Detecta lo necesario para conectar ArcGIS Pro, ENVI y Metashape con el gateway. QGIS: instala el plugin «AtlasGeo AI» desde Complementos de QGIS.</p>
+  <div class="grid-2">
+    <button class="ghost" data-job="install-arcgis">Configurar ArcGIS Pro (detectar arcpy)</button>
+  </div>
+  <h3 style="margin-top:18px">Puentes en vivo</h3>
+  <p class="sub">Con el puente instalado, AtlasGeo trabaja en la ventana que ya tienes abierta. Instálalo con el
+     programa cerrado y ábrelo después: el puente conecta al iniciar. También por consola:
+     <code>atlasgeo arcgis install-addin</code> · <code>atlasgeo envi install-extension</code> ·
+     <code>atlasgeo metashape install-bridge</code>.</p>
+  <table><thead><tr><th>Programa</th><th>Pieza</th><th>Estado</th><th></th></tr></thead><tbody>
+    {% for program, piece, info, job, hint in bridges %}
+    <tr>
+      <td><b>{{ program }}</b>{% if info.version %} <small style="color:var(--muted)">{{ info.version }}</small>{% endif %}</td>
+      <td>{{ piece }}</td>
+      <td>
+        {% if not info.present %}
+          <span style="color:var(--muted)">no detectado</span>
+        {% elif not info.installed %}
+          <span class="st-warn">sin instalar</span>
+        {% elif not info.current %}
+          <span class="st-warn">instalado · versión antigua</span>
+        {% else %}
+          <span class="st-ok">instalado</span>
+          {% if info.alive %}
+            · <span class="st-ok">conectado ahora</span>
+          {% else %}
+            · <span style="color:var(--muted)">sin conexión (abre el programa)</span>
+          {% endif %}
+        {% endif %}
+      </td>
+      <td>
+        {% if info.present and (info.installed and info.current) %}
+          <button class="ghost sm" data-job="{{ job }}" title="{{ hint }}">Reinstalar</button>
+        {% elif info.present and info.installed %}
+          <button class="ghost sm" data-job="{{ job }}" title="{{ hint }}">Actualizar</button>
+        {% elif info.present %}
+          <button class="ghost sm" data-job="{{ job }}" title="{{ hint }}">Instalar</button>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody></table>
+</div>

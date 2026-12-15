@@ -1,0 +1,43 @@
+{# Tarjeta del token del MCP de Supabase (Sistema > Configuración) #}
+<div class="card" id="sb-mcp-box">
+  <div class="sb-inner" style="margin-top:0">
+    <p class="sub" style="margin:0">La <b>conexión a la base</b> (para consultar y migrar datos) se guarda en
+      <b>Datos › Bases de datos › Remoto › Supabase</b>. Aquí va el <b>token de tu cuenta</b>: con él, además, el LLM puede usar las
+      herramientas <code>supabase_*</code> (tablas, extensiones, avisos de seguridad, documentación) de <b>un proyecto</b>.
+      <button type="button" class="ghost sm" data-guide="g-token">Ver guía</button></p>
+    <div class="sb-grid">
+      <div class="sb-field"><label for="sm-token">Token de acceso</label>
+        <input id="sm-token" type="password" autocomplete="off" placeholder="sbp_…"></div>
+      <div class="sb-field"><label for="sm-ref">ID del proyecto</label>
+        <input id="sm-ref" placeholder="el &lt;ID&gt; de postgres.&lt;ID&gt;, 20 letras"></div>
+    </div>
+    <label class="sb-check"><input id="sm-write" type="checkbox">
+      <span>Permitir escritura<small>Desactivado = solo lectura (más seguro).</small></span></label>
+    <div class="sb-state" id="sm-msg">Consultando…</div>
+    <div class="sb-actions">
+      <button type="button" class="primary" id="sm-save">Guardar token</button>
+      <button type="button" class="ghost" id="sm-test">Probar</button>
+      <button type="button" class="danger" id="sm-clear">Quitar</button>
+    </div>
+
+    <details class="sb-opts"><summary>Avanzado: usar el MCP de Supabase en tu cliente LLM, sin pasar por AtlasGeo</summary>
+      <div class="sb-inner">
+        <p class="sb-note">Usa una sola vía: con las dos, el LLM vería las herramientas repetidas.</p>
+        <div class="sb-actions">
+          <a class="btn ghost sm" href="https://supabase.com/docs/guides/ai-tools/mcp" target="_blank" rel="noopener noreferrer">Supabase ↗</a>
+          <button type="button" class="ghost sm" data-guide="g-json">Ver guía</button>
+        </div>
+        <div class="sb-field"><label for="mc-client">Cliente LLM</label>
+          <select id="mc-client"><option value="">Cargando…</option></select></div>
+        <div class="sb-field"><label for="mc-json">JSON de conexión</label>
+          <textarea id="mc-json" rows="5" spellcheck="false" style="font:12px/1.5 ui-monospace,Consolas,monospace"
+            placeholder='{"mcpServers": {"supabase": {"url": "https://mcp.supabase.com/mcp?project_ref=…"}}}'></textarea></div>
+        <div class="sb-field"><label for="mc-name">Nombre del servidor</label>
+          <input id="mc-name" placeholder="supabase"></div>
+        <div class="sb-state" id="mc-msg"></div>
+        <div class="sb-actions"><button type="button" class="primary" id="mc-save">Guardar y configurar</button></div>
+        <div id="mc-list"></div>
+      </div>
+    </details>
+  </div>
+</div>

@@ -10,9 +10,11 @@ from typing import Any
 
 from atlasgeo_ai.gateway.workflow_fields import WORKFLOW_FILE_FILTER
 from atlasgeo_ai.tools.workflows import SOFTWARE_NAMES
+from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.helpers import code, counts_str, empty, esc, filter_input
 from atlasgeo_ai.views.webui.registry import view
 from atlasgeo_ai.views.webui.views.workspaces import UTM_DATALIST
+from atlasgeo_ai.views.webui.views.workflow_editor import _build_menus_and_toolbar
 
 _UTM_OPTIONS = UTM_DATALIST.removeprefix('<datalist id="utm-zones">').removesuffix("</datalist>")
 CRS_DATALIST = ('<datalist id="bib-crs"><option value="EPSG:4326">WGS 84 · coordenadas geográficas (lat/lon)'
@@ -69,45 +71,7 @@ def _rows(items: list[dict[str, Any]]) -> str:
       "Datos que comparten todos tus workspaces: rasters, nubes de puntos, fotos de dron y documentos", order=55)
 def render(state: dict[str, Any]) -> str:
     items = state.get("biblioteca") or []
-    return f"""
-<div class="card">
-  <div class="card-head"><h3>Agregar carpeta</h3></div>
-  <form data-kind="add-biblioteca">
-    <div class="upload-layout">
-      <div class="upload-side">
-        <p class="sub">Registra una carpeta con datos que quieras usar desde <b>cualquier</b> workspace: rasters
-          (satelitales, DEM), nubes de puntos, fotos de dron, scripts y documentos. AtlasGeo anota tipo, CRS, extensión
-          y resolución para encontrarlos por lugar. Nada se copia ni se modifica. Las bases de datos y vectores van en
-          <b>Bases de datos</b> y las recetas en <b>Workflows</b>.</p>
-        <div><label class="field-label" for="bib-name">Alias en la Biblioteca</label>
-          <input id="bib-name" name="name" placeholder="se rellena con el nombre de la carpeta" maxlength="60">
-          <small style="color:var(--muted)">Es solo una etiqueta para ti y el LLM (no renombra la carpeta).</small></div>
-        <div><label class="field-label" for="bib-crs-in">Sistema de coordenadas <b>(obligatorio)</b></label>
-          <input id="bib-crs-in" name="crs" list="bib-crs" required
-                 placeholder="EPSG:4326  ·  o zona UTM: 18S, 17S, 32718…"></div>
-        {CRS_DATALIST}
-      </div>
-      <div class="upload-main">
-        <div class="dropzone drop-wide" data-pick="#bib-path" data-pick-name="#bib-name"
-             data-pick-label="Elegir carpeta de datos">
-          <span class="material-symbols-outlined drop-ico">local_library</span>
-          <div class="big">Elegir carpeta de datos</div>
-          <small>no puede estar dentro de un workspace (lo de un workspace solo se usa ahí)</small>
-        </div>
-        <input type="hidden" name="path" id="bib-path">
-        <button class="primary">Agregar a la Biblioteca</button>
-      </div>
-    </div>
-  </form>
-</div>
-
-<div class="card"><h3>Carpetas de la Biblioteca</h3>
-  <p class="sub" style="margin-top:6px">Para el LLM son de <b>solo lectura</b>: usa estos archivos como entrada y
-    guarda los productos en el workspace. Si un archivo del workspace se llama igual, gana el del workspace.
-    <b>Usar para scripts</b> marca la carpeta donde se guardan los scripts que le pidas guardar al LLM.</p>
-  <div style="margin:14px 0 10px">{filter_input('#tbl-biblioteca', 'Filtrar por nombre o ruta…')}</div>
-  <div class="wrap-gap">{_rows(items)}</div></div>
-"""
+    return templates.render_template("views/biblioteca.html", state=state, CRS_DATALIST=CRS_DATALIST, filter_input=filter_input, _rows=_rows, items=items, empty=empty, code=code, esc=esc)
 
 
 def _wf_warning(it: dict[str, Any]) -> str:
@@ -218,6 +182,14 @@ def _wf_templates(items: list[dict[str, Any]], cfg: dict[str, Any]) -> str:
 @view("workflows", "Workflows", "workflows", "Workflows",
       "Arma, guarda y ejecuta tus recetas de procesamiento (AtlasGeo, Metashape, QGIS, ArcGIS Pro, ENVI)", order=56)
 def render_workflows(state: dict[str, Any]) -> str:
-    from atlasgeo_ai.views.webui.views.workflow_editor import editor_html
-
-    return editor_html(_wf_templates(state.get("workflows") or [], state.get("workflows_cfg") or {}))
+    items = state.get("workflows") or []
+    cfg = state.get("workflows_cfg") or {}
+    wf_templates = _wf_templates(items, cfg)
+    menus_and_toolbar = _build_menus_and_toolbar()
+    return templates.render_template(
+        "views/workflow_editor.html",
+        state=state,
+        menus=menus_and_toolbar["menus"],
+        toolbar=menus_and_toolbar["toolbar"],
+        wf_templates=wf_templates,
+    )

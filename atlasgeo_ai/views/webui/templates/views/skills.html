@@ -1,0 +1,24 @@
+{# Vista Skills - lista de skills del usuario #}
+<div class="card">
+  <div class="card-head"><h3>Tus skills</h3>
+    <button type="button" class="primary sm" data-goto="documents">Cargar en Documentos</button></div>
+  {{ filter_input('#tbl-skills', 'Filtrar skills…') }}
+  <div class="wrap-gap">
+    {% if (state.skills or []) %}
+      <table id="tbl-skills"><tr><th>Skill</th><th>Estado</th><th>Ruta</th><th>Acciones</th></tr>
+      {% for s in state.skills %}
+        <tr>
+          <td><b>{{ s.name|e }}</b></td>
+          <td>{{ badge(s.get('active', True)) }}</td>
+          <td>{{ code(s.get('path')) }}</td>
+          <td><div class="row-actions">
+            <button class="danger sm" data-job="remove-skill" data-name="{{ s.name|e }}">Quitar</button>
+          </div></td>
+        </tr>
+      {% endfor %}
+      </table>
+    {% else %}
+      {{ empty("Aún no agregaste skills propias.") }}
+    {% endif %}
+  </div>
+</div>

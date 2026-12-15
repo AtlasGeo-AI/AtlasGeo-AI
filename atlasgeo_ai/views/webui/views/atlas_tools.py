@@ -7,27 +7,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.registry import view
 
 
 @view("atlastools", "Tools AtlasGeo-AI", "projects", "Tools AtlasGeo-AI",
       "Procesos reutilizables de cada programa", order=96)
 def render(state: dict[str, Any]) -> str:
-    return """
-<div class="at" id="atlastools-root">
-  <header class="at-head">
-    <div>
-      <p>Procesos guardados con sus parametros para repetirlos sin volver a programarlos. Cada programa los muestra en
-        su caja <b>AtlasGeo-AI</b> y Atlas los usa antes de escribir codigo nuevo.</p>
-    </div>
-    <div class="at-actions">
-      <label class="at-search"><span class="material-symbols-outlined" aria-hidden="true">search</span>
-        <input id="at-q" type="search" placeholder="Buscar tool o grupo" aria-label="Buscar tool o grupo"></label>
-      <button class="icon-btn" id="at-refresh" title="Actualizar" aria-label="Actualizar">
-        <span class="material-symbols-outlined">refresh</span></button>
-      <button class="primary" id="at-import"><span class="material-symbols-outlined">upload_file</span>Importar tool</button>
-    </div>
-  </header>
-  <div class="at-grid" id="at-grid"><div class="at-skel"></div><div class="at-skel"></div></div>
-</div>
-"""
+    return templates.render_template("views/atlas_tools.html", state=state)

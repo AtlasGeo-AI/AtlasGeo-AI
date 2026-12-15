@@ -1,0 +1,11 @@
+{# Lista completa de zonas UTM WGS84 (1-60, norte y sur) #}
+<datalist id="utm-zones">
+  {% for hemi, base, nombre in [("S", 32700, "Sur"), ("N", 32600, "Norte")] %}
+    {% for z in range(1, 61) %}
+      {% set lon0 = -180 + (z - 1) * 6 %}
+      {% set ref = utm_ref.get(z ~ hemi) %}
+      {% set ref_txt = " · " ~ ref if ref else "" %}
+      <option value="{{ z }}{{ hemi }}">UTM {{ z }} {{ nombre }} · {{ lon0 }}° a {{ lon0 + 6 }}°{{ ref_txt }} · EPSG:{{ base + z }}</option>
+    {% endfor %}
+  {% endfor %}
+</datalist>

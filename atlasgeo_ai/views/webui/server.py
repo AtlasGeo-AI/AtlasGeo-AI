@@ -37,6 +37,7 @@ from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT, jobs, registry
 from atlasgeo_ai.views.webui import security as _security
 from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
 from atlasgeo_ai.views.webui.brain_api import router as _brain_router
+from atlasgeo_ai.views.webui import templates
 from atlasgeo_ai.views.webui.helpers import icons_svg
 from atlasgeo_ai.views.webui.routes import atlas_tools as _r_atlas_tools
 from atlasgeo_ai.views.webui.routes import colab as _r_colab
@@ -86,13 +87,7 @@ async def _revalidate_static(request, call_next):
 _security.install(app)   # Host/Origin: anti DNS-rebinding y CSRF (debe ir ultimo = capa externa)
 
 
-_NO_SESSION_HTML = (
-    "<!doctype html><html lang='es'><meta charset='utf-8'><title>AtlasGeo AI</title>"
-    "<body style='font-family:system-ui;max-width:36rem;margin:4rem auto;padding:0 1rem;line-height:1.5'>"
-    "<h1>Sesion no iniciada</h1><p>Por seguridad, la WebUI solo se abre con su enlace de sesion. Ejecuta "
-    "<code>atlasgeo ui</code> y abre el enlace que muestra en la terminal. Despues este "
-    "navegador recuerda la sesion.</p></body></html>"
-)
+# _NO_SESSION_HTML se movió a templates/no_session.html
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -108,7 +103,7 @@ async def index(request: Request) -> Response:
         return response
     if not (_security.valid_token(request.cookies.get(_security.SESSION_COOKIE))
             or _security.valid_token(request.headers.get(_security.TOKEN_HEADER))):
-        return HTMLResponse(_NO_SESSION_HTML, status_code=401, headers={"Cache-Control": "no-store"})
+        return HTMLResponse(templates.render_template("no_session.html"), status_code=401, headers={"Cache-Control": "no-store"})
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     html = html.replace(_security.TOKEN_PLACEHOLDER, _security.TOKEN).replace("__ATLASGEO_VERSION__", __version__)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})

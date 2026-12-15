@@ -1,0 +1,32 @@
+{# Macro para generar plantillas de edición (data-edit-tpl) #}
+{% macro edit_tpl(kind, title, fields, note="") %}
+<template data-edit-tpl="{{ kind }}">
+  <form data-kind="{{ kind }}" class="edit-form">
+    {% if note %}
+    <p class="sub">{{ note }}</p>
+    {% endif %}
+    <input type="hidden" name="name">
+    {% for f in fields %}
+      {% set fname = f.name|e %}
+      {% set label = f.label|default(fname)|e %}
+      {% if f.type == "select" %}
+        <label class="edit-field"><span>{{ label }}</span>
+          <select name="{{ fname }}">
+            {% for opt in f.options %}
+              <option value="{{ opt[0]|e }}">{{ opt[1]|e }}</option>
+            {% endfor %}
+          </select></label>
+      {% elif f.type == "password" %}
+        <label class="edit-field"><span>{{ label }}</span>
+          <input type="password" name="{{ fname }}"
+            placeholder="{{ f.placeholder|default('')|e }}" autocomplete="off"></label>
+      {% else %}
+        <label class="edit-field"><span>{{ label }}</span>
+          <input name="{{ fname }}" data-edit-field="{{ fname }}"
+            placeholder="{{ f.placeholder|default('')|e }}"></label>
+      {% endif %}
+    {% endfor %}
+    <button class="primary" style="margin-top:4px">{{ title|e }}</button>
+  </form>
+</template>
+{% endmacro %}

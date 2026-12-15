@@ -1,0 +1,51 @@
+{# Tarjeta de conexión GEE - usada en gee.py y config.py #}
+<div class="card" id="gee-config-card">
+  <h4>Cuenta de Google y proyecto</h4>
+
+  <div class="gee-conn">
+    <div class="gee-steps" id="gee-steps">
+      <div class="gee-step" data-step="login"><b>1</b>Cuenta de Google</div>
+      <div class="gee-step" data-step="project"><b>2</b>Proyecto</div>
+      <div class="gee-step" data-step="verified"><b>3</b>Verificado</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" id="gee-login">Conectar con Google</button>
+      <button class="btn sm" id="gee-relogin" title="Cambiar de cuenta">Cambiar de cuenta</button>
+      <button class="btn sm" id="gee-logout">Cerrar sesión</button>
+    </div>
+  </div>
+  <div id="gee-status" class="sub" style="margin-top:8px">Consultando estado…</div>
+  <div id="gee-project-row" style="margin-top:8px">
+    <label class="sub">ID del proyecto de Google Cloud (el ID, no el nombre; registrado para Earth Engine, uso no comercial)</label>
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <input id="gee-project" placeholder="ej. mi-proyecto-gee" style="flex:1">
+      <button class="btn" id="gee-save-project">Guardar y verificar</button>
+    </div>
+  </div>
+  <h4>Cliente JavaScript</h4>
+  <p class="sub">El código de Earth Engine se escribe en JavaScript, como en el Code Editor. Para ejecutarlo hace falta
+     Node.js y el paquete npm <code>@google/earthengine</code> (se descarga de internet, una sola vez).</p>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button class="btn" id="gee-install-js">Instalar cliente JS</button>
+    <span id="gee-js-status" class="sub">Consultando…</span>
+  </div>
+  <h4>Tu usuario del Code Editor</h4>
+  <p class="sub">Con él AtlasGeo lista todos tus repositorios y lo que contienen. Las tools reutilizables de AtlasGeo-AI
+     van en tu repositorio llamado <code>AtlasGeo-AI</code> (cr&eacute;alo una vez en el Code Editor: <em>Scripts &rsaquo; NEW &rsaquo;
+     Repository</em>); tus an&aacute;lisis, en tus otros repositorios, en la carpeta que elijas. Nunca sobrescribe.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <input id="gee-repo" placeholder="users/usuario" style="flex:1;min-width:240px">
+    <button class="btn" id="gee-repo-save">Guardar usuario</button>
+  </div>
+  <div id="gee-repo-status" class="sub" style="margin-top:6px"></div>
+  <h4>Repositorios compartidos contigo</h4>
+  <p class="sub">Google no deja listar los repositorios que otros te compartieron: registra aqu&iacute; la ruta exacta de cada
+     uno (la que ves en el Code Editor bajo <em>Reader</em> o <em>Writer</em>, o su enlace <code>accept_repo</code>) con
+     el mismo modo que te dieron. AtlasGeo los rastrea y usa sus scripts y tools; solo guarda en los de escritura.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <input id="gee-shared-repo" placeholder="users/colega/repositorio" style="flex:1;min-width:240px">
+    <select id="gee-shared-mode"><option value="read">Lectura</option><option value="write">Escritura</option></select>
+    <button class="btn" id="gee-shared-add">Registrar</button>
+  </div>
+  <div id="gee-shared-list" class="sub" style="margin-top:6px"></div>
+</div>
