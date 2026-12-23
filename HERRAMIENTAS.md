@@ -1,6 +1,7 @@
 # Herramientas de AtlasGeo para armar workflows
 
-Las herramientas de **procesamiento** disponibles para workflows de cada servidor (107 en esta versión): qué parámetros\nrecibe cada una
+Las herramientas de **procesamiento** disponibles para workflows de cada servidor (108 en esta versión): qué parámetros
+recibe cada una
 (tomados de sus esquemas reales) y **qué devuelve**, para pasar su resultado al paso siguiente. Qué es una receta,
 sus llaves fijas y un ejemplo completo: [WORKFLOWS.md](WORKFLOWS.md). En la WebUI, la pestaña **Workflows** usa
 esta misma lista para armar la receta arrastrando cajas.
@@ -45,6 +46,7 @@ esta misma lista para armar la receta arrastrando cajas.
 - [ENVI](#envi): 4 herramientas
 - [Agisoft Metashape](#agisoft-metashape): 12 herramientas
 - [Google Earth Engine](#google-earth-engine): 6 herramientas
+- [Google Colab](#google-colab): 1 herramienta
 - [Remote sensing (STAC)](#remote-sensing-stac): 6 herramientas
 - [LiDAR](#lidar): 10 herramientas
 - [PostGIS](#postgis): 11 herramientas
@@ -1056,6 +1058,28 @@ Comprueba un resultado descargado (el `output_path` de `gee_export`, de `gee_run
 | `region_filter` | string |  | `""` |
 
 **Devuelve:** `ok`, `issues` (lista de problemas); raster: `valid_pct`, `valid_pct_inside_aoi`, `stats`; vector: `features`, `invalid_geometries`, `outside_aoi_pct`
+
+## Google Colab
+
+`server`: `colab`. Ejecuta Python en el kernel compartido de Google Colab. En recetas `.atlas.json` está disponible
+`colab_run_code`; las demás tools de Colab (subida y descarga, Drive, capas, informes y administración del kernel)
+se usan desde el chat o la CLI.
+
+### `colab_run_code`
+
+Ejecuta el código Python en Colab. Si no hay una máquina encendida, conecta una CPU. Las variables del kernel
+permanecen disponibles entre llamadas. Para pasarle un archivo local, usa `code_file` en vez de `code`.
+
+| Parámetro | Tipo | Obligatorio | Por defecto |
+|---|---|---|---|
+| `code` | string | sí* |  |
+| `code_file` | string | sí* |  |
+| `timeout_s` | integer | no | `0` (sin límite de inactividad) |
+
+*Indica `code` o `code_file` como fuente del código.
+
+**Devuelve:** `execution_id`, `status`, `output` y, si el código generó figuras, `files` con sus rutas. El texto
+impreso por Python vuelve en `output`.
 
 ## Remote sensing (STAC)
 

@@ -635,6 +635,7 @@ LLM usa estas tools:
 | `job_watch` · `job_events` | Deja una corrida larga vigilada o consulta eventos pendientes del vigilante |
 | `job_confirmation` | Deja un arreglo propuesto para que lo apruebes antes de relanzar |
 
-`workspace_settings` informa la política de errores y el estado del vigilante del workspace. Las tools de Colab no
-forman parte de las cajas de recetas `.atlas.json`; para consultar comandos y uso de Colab, ve a
-[COMANDOS.md](COMANDOS.md#google-colab-colab).
+`workspace_settings` informa la política de errores y el estado del vigilante del workspace. En las recetas se puede
+usar `colab_run_code` para ejecutar Python en el kernel de Colab; sus parámetros y su respuesta están en
+[HERRAMIENTAS.md](HERRAMIENTAS.md#google-colab). Las demás tools de Colab se usan desde el chat o la CLI; los
+comandos están en [COMANDOS.md](COMANDOS.md#google-colab-colab).
