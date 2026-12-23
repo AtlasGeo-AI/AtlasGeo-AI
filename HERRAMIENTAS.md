@@ -1,6 +1,6 @@
 # Herramientas de AtlasGeo para armar workflows
 
-Las herramientas de **procesamiento** disponibles para workflows de cada servidor (108 en esta versión): qué parámetros
+Las herramientas de **procesamiento** disponibles para workflows de cada servidor (126 en esta versión): qué parámetros
 recibe cada una
 (tomados de sus esquemas reales) y **qué devuelve**, para pasar su resultado al paso siguiente. Qué es una receta,
 sus llaves fijas y un ejemplo completo: [WORKFLOWS.md](WORKFLOWS.md). En la WebUI, la pestaña **Workflows** usa
@@ -42,16 +42,19 @@ esta misma lista para armar la receta arrastrando cajas.
 ## Servidores
 
 - [QGIS](#qgis): 19 herramientas
-- [ArcGIS Pro](#arcgis-pro): 22 herramientas
+- [ArcGIS Pro](#arcgis-pro): 21 herramientas
 - [ENVI](#envi): 4 herramientas
 - [Agisoft Metashape](#agisoft-metashape): 12 herramientas
-- [Google Earth Engine](#google-earth-engine): 6 herramientas
-- [Google Colab](#google-colab): 1 herramienta
+- [Google Earth Engine](#google-earth-engine): 12 herramientas
+- [Google Colab](#google-colab): 11 herramientas
 - [Remote sensing (STAC)](#remote-sensing-stac): 6 herramientas
 - [LiDAR](#lidar): 10 herramientas
 - [PostGIS](#postgis): 11 herramientas
 - [Bases de datos locales, biblioteca y workflows (gateway)](#bases-de-datos-locales-biblioteca-y-workflows-gateway): 14 herramientas
-- [RustGIS](#rustgis): 3 herramientas
+- [RustGIS](#rustgis): 6 herramientas
+
+**Total actual: 126 herramientas.** El índice refleja las tools disponibles para workflows; las secciones de abajo
+describen los parámetros y respuestas documentados en esta guía.
 
 ## QGIS
 
@@ -1061,9 +1064,9 @@ Comprueba un resultado descargado (el `output_path` de `gee_export`, de `gee_run
 
 ## Google Colab
 
-`server`: `colab`. Ejecuta Python en el kernel compartido de Google Colab. En recetas `.atlas.json` está disponible
-`colab_run_code`; las demás tools de Colab (subida y descarga, Drive, capas, informes y administración del kernel)
-se usan desde el chat o la CLI.
+`server`: `colab` (11 tools disponibles). Ejecuta Python en el kernel compartido de Google Colab. En recetas
+`.atlas.json` está disponible `colab_run_code`; las demás tools de Colab (subida y descarga, Drive, capas, informes
+y administración del kernel) se usan desde el chat o la CLI. Esta guía detalla aquí la tool compatible con recetas.
 
 ### `colab_run_code`
 
