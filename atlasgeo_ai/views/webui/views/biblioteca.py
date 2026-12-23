@@ -11,7 +11,7 @@ from typing import Any
 from atlasgeo_ai.gateway.workflow_fields import WORKFLOW_FILE_FILTER
 from atlasgeo_ai.tools.workflows import SOFTWARE_NAMES
 from atlasgeo_ai.views.webui import templates
-from atlasgeo_ai.views.webui.helpers import code, counts_str, empty, esc, filter_input
+from atlasgeo_ai.views.webui.helpers import code, counts_str, empty, esc
 from atlasgeo_ai.views.webui.registry import view
 from atlasgeo_ai.views.webui.views.workflow_editor import _build_menus_and_toolbar
 
@@ -96,7 +96,7 @@ def _rows(items: list[dict[str, Any]]) -> str:
       "Datos que comparten todos tus workspaces: rasters, nubes de puntos, fotos de dron y documentos", order=55)
 def render(state: dict[str, Any]) -> str:
     items = state.get("biblioteca") or []
-    return templates.render_template("views/biblioteca.html", state=state, CRS_DATALIST=CRS_DATALIST, filter_input=filter_input, _rows=_rows, items=items, empty=empty, code=code, esc=esc)
+    return templates.render_template("views/biblioteca.html", state=state, CRS_DATALIST=CRS_DATALIST, _rows=_rows, items=items, empty=empty, code=code, esc=esc)
 
 
 def _wf_warning(it: dict[str, Any]) -> str:

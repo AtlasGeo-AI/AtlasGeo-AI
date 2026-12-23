@@ -860,11 +860,14 @@ def _save_outcome(job: _Job, recipe: dict[str, Any], context: dict[str, Any], fa
     if failures:
         first = min(failures, key=lambda f: f.n)
         detail = " | ".join(f"paso {f.n} ({f.sid}): {f.error}" for f in failures)
+        log.error("Workflow '%s' (%s) terminado con errores: %s", job.nombre, job.id, detail)
         job.save(state="error", stage="Terminado con errores", percent=100.0, products=products,
                  paso_fallido=first.n, error=detail)
     elif avisos:
+        msg = " ".join(avisos)
+        log.error("Workflow '%s' (%s) con salidas incompletas: %s", job.nombre, job.id, msg)
         job.save(state="error", stage="Salidas incompletas", percent=100.0, products=products,
-                 error="No se pudieron resolver todas las salidas: " + " ".join(avisos), message=" ".join(avisos))
+                 error="No se pudieron resolver todas las salidas: " + msg, message=msg)
     else:
         job.save(state="done", stage="Terminado", percent=100.0, products=products)
 
@@ -935,6 +938,7 @@ async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], worksp
                 return "done"
             except _StepFailed as exc:
                 failures.append(exc)
+                log.error("Workflow '%s' (%s) paso %d (%s) fallo: %s", job.nombre, job.id, n, exc.sid, exc.error)
                 job.step(n, status="error", error=exc.error)
                 for dep in _dependents(recipe, sid):
                     blocks.setdefault(dep, sid)
@@ -975,18 +979,23 @@ async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], worksp
         for item in job.progress["steps"]:
             if item["status"] == "pending":
                 item["status"] = "skipped"
+        log.warning("Workflow '%s' (%s) detenido en '%s': %s", job.nombre, job.id, exc.sid, exc.reason)
         job.notify(exc.sid, exc.reason, kind="stopped")
         job.save(state="stopped", stage="Detenido", percent=100.0, message=exc.reason, error=None)
     except _StepFailed as exc:                     # una entrada de la receta no se pudo preparar
+        log.error("Workflow '%s' (%s) fallo al preparar '%s': %s", job.nombre, job.id, exc.sid, exc.error)
         job.save(state="error", paso_fallido=1, error=f"{exc.sid}: {exc.error}")
     except _Cancelled as exc:
         for n in running or ({last[0]} if last[0] else set()):
             job.step(n, status="cancelled")
+        log.warning("Workflow '%s' (%s) cancelado: %s", job.nombre, job.id, exc)
         job.save(state="cancelled", error=str(exc), paso_fallido=last[0] or None)
     except asyncio.CancelledError:
+        log.error("Workflow '%s' (%s) interrumpido: el gateway se detuvo durante el job", job.nombre, job.id)
         job.save(state="error", paso_fallido=last[0] or None, error="el gateway se detuvo durante el job")
         raise
     except Exception as exc:  # noqa: BLE001 - un fallo inesperado deja el job cerrado, nunca "running" para siempre
+        log.error("Workflow '%s' (%s) error inesperado: %s: %s", job.nombre, job.id, type(exc).__name__, exc)
         job.save(state="error", paso_fallido=last[0] or None, error=f"{type(exc).__name__}: {exc}"[:ERROR_CHARS])
     finally:
         if job.progress.get("state") in TERMINAL:

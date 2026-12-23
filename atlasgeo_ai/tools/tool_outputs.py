@@ -86,6 +86,18 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     "gee_download_export": _t("gee", "files.0.output_path", "files", "output_dir", "state"),
     "gee_validate_output": _t("gee", "ok", "issues", "valid_pct", "valid_pct_inside_aoi", "stats", "features",
                               "invalid_geometries", "outside_aoi_pct"),
+    # Google Colab
+    "colab_connect": _t("colab", "connected", "accelerator", "kernel_id"),
+    "colab_upload": _t("colab", "remote", "size"),
+    "colab_download": _t("colab", "path", "remote", "size"),
+    "colab_send_layer": _t("colab", "execution_id", "status", "output", "files"),
+    "colab_get_layer": _t("colab", "path", "files", "remote"),
+    "colab_run_script": _t("colab", "execution_id", "status", "output", "files"),
+    "colab_drive_save": _t("colab", "saved", "paths"),
+    "colab_drive_load": _t("colab", "loaded", "paths"),
+    "colab_drive_download": _t("colab", "path", "remote", "size"),
+    "colab_report": _t("colab", "path", "title"),
+    "colab_stop": _t("colab", "stopped"),
     # Remote sensing (STAC)
     "search_stac": _t("remote_sensing", "items.0.id", "items.0.assets", "items.0.collection", "items"),
     "download_scene": _t("remote_sensing", "bands", "output_dir", "mtl_path", "downloaded", "total_mb", "item_id"),

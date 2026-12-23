@@ -42,6 +42,7 @@
     problems: [], pane: 'recipe', selected: null, menuNid: null, dirty: false, timer: null, order: [],
     details: {}, job: null, poll: null, open: {}, linking: false, livePoll: null, liveSession: '', liveRevision: 0,
     validationRevision: 0, liveProblems: [],
+    lastValidationKey: '', lastConsoleKey: '', lastConsoleStepStates: {},
     srcMode: {}, sources: null, dbLayers: {}, dbFields: {}, dbPick: {}, pendingLink: {}, algoSeq: 0, algoTimer: null,
     seenEvents: 0, notifiedJob: {}, folder: '', stamp: '', syncTimer: null, published: '', externalWarned: '',
     wfSoftware: {} };
@@ -143,6 +144,21 @@
     const el = $('#wfe-status');
     el.textContent = msg;
     el.style.color = warn ? 'var(--warn)' : '';
+  }
+
+  function logToConsole(level, text, openOnIssue) {
+    if (typeof addLine !== 'function' || !text) return;
+    if (openOnIssue) {
+      const box = $('#console');
+      if (box) { box.classList.add('open'); document.body.classList.add('console-open'); }
+      const title = $('#console-title');
+      if (title) title.textContent = level === 'err' ? 'Error en workflow' : 'Aviso de workflow';
+      const statusEl = $('#console-status');
+      if (statusEl) statusEl.textContent = S.current || 'workflow';
+      const dot = $('#console-dot');
+      if (dot) { dot.classList.remove('running'); dot.style.background = level === 'err' ? 'var(--err)' : 'var(--brand)'; }
+    }
+    addLine(level, new Date().toLocaleTimeString(), text, 'workflow');
   }
 
   /* -------------------------------- pasos -------------------------------- */
@@ -2335,13 +2351,15 @@
         closeModal();
         toast('Receta en ejecución en ' + body.workspace);
         watchJob(res.job_id);
-      } catch (err) { toast(err.message, true); }
+      } catch (err) { toast(err.message, true); logToConsole('err', `Error al ejecutar workflow: ${err.message}`, true); }
     });
   }
 
   function watchJob(jobId) {
     clearInterval(S.poll);
     S.job = { job_id: jobId, state: 'running' };
+    S.lastConsoleKey = '';
+    S.lastConsoleStepStates = {};
     const tick = async () => {
       if (!document.contains(S.root)) { clearInterval(S.poll); return; }
       try { applyJob(await api('/api/wfe/job?id=' + encodeURIComponent(jobId))); } catch (e) { /* reintenta */ }
@@ -2380,10 +2398,24 @@
       }
     });
     const jobState = job.state || 'unknown';
+    const why = job.error || (jobState === 'stopped' ? job.message : '');
+    (job.steps || []).forEach(st => {
+      const prev = S.lastConsoleStepStates[st.id];
+      if (st.status && st.status !== prev) {
+        S.lastConsoleStepStates[st.id] = st.status;
+        if (st.status === 'error') logToConsole('err', `Paso ${st.id} falló: ${st.error || 'error sin detalle'}`, true);
+        else if (st.status === 'stopped') logToConsole('warn', `Paso ${st.id} detenido${st.detail ? ': ' + st.detail : ''}`, true);
+      }
+    });
     if (jobState === 'running') status(`Ejecutando ${job.stage || ''} · ${Math.round(job.percent || 0)} %`);
     else {
-      const why = job.error || (jobState === 'stopped' ? job.message : '');
       status(`Última corrida: ${STATE_TXT[jobState] || jobState}${why ? ' — ' + why : ''}`, ['error', 'stopped'].includes(jobState));
+      const key = `${job.job_id || ''}:${jobState}:${why}`;
+      if (key !== S.lastConsoleKey) {
+        S.lastConsoleKey = key;
+        if (jobState === 'error') logToConsole('err', `Corrida ${job.job_id || ''} con error${why ? ': ' + why : ''}`, true);
+        else if (jobState === 'stopped') logToConsole('warn', `Corrida ${job.job_id || ''} detenida${why ? ': ' + why : ''}`, true);
+      }
     }
     const products = Object.entries(job.products || {});
     const notes = (job.notifications || []).filter(n => n.kind === 'notify');
@@ -2404,12 +2436,14 @@
       await api('/api/wfe/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: S.job.job_id }) });
       toast('Cancelando…');
-    } catch (e) { toast(e.message, true); }
+    } catch (e) { toast(e.message, true); logToConsole('err', `Error al cancelar workflow: ${e.message}`, true); }
   }
 
   async function loadLastRun(name) {
     clearInterval(S.poll);
     S.job = null;
+    S.lastConsoleKey = '';
+    S.lastConsoleStepStates = {};
     $('#wfe-run').innerHTML = '<p class="wfe-help">Aún no se ejecutó.</p>';
     if (!name) return;
     try {
@@ -2452,6 +2486,13 @@
     badge.textContent = probs.length;
     badge.hidden = !probs.length;
     $('#wfe-problems').innerHTML = renderProblems();
+    const vKey = probs.join('\n');
+    if (probs.length && vKey !== S.lastValidationKey) {
+      S.lastValidationKey = vKey;
+      probs.forEach(p => logToConsole('err', p, true));
+    } else if (!probs.length) {
+      S.lastValidationKey = '';
+    }
   }
 
   async function pollLiveDraft() {
@@ -2511,7 +2552,7 @@
       return true;
     } catch (e) {
       if (e.status === 409) { conflictDialog(name); return false; }
-      toast(e.message, true); return false;
+      toast(e.message, true); logToConsole('err', `Error al guardar workflow: ${e.message}`, true); return false;
     }
   }
 

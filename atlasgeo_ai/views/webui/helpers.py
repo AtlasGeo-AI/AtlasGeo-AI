@@ -20,8 +20,11 @@ def esc(value: Any) -> str:
 
 
 def badge(active: bool) -> str:
-    return ('<span class="badge ok">activo</span>' if active
-            else '<span class="badge off">inactivo</span>')
+    return (
+        '<span class="badge ok">activo</span>'
+        if active
+        else '<span class="badge off">inactivo</span>'
+    )
 
 
 def code(value: Any) -> str:
@@ -60,18 +63,24 @@ def stat_bars(rows: list[tuple[str, float, float, str]], tone: str = "") -> str:
 def filter_input(target: str, placeholder: str) -> str:
     """Input de filtro en vivo para una tabla (`data-filter` -> selector de la
     tabla). app.js oculta las filas que no contengan el término."""
-    return (f'<input class="filter-input" data-filter="{esc(target)}" '
-            f'placeholder="{esc(placeholder)}">')
+    return (
+        f'<input class="filter-input" data-filter="{esc(target)}" '
+        f'placeholder="{esc(placeholder)}">'
+    )
 
 
 def edit_btn(kind: str, name: str, label: str = "Editar") -> str:
     """Botón que abre el modal de edición de `name` (usa la plantilla
     `<template data-edit-tpl="kind">` de la misma vista)."""
-    return (f'<button class="ghost sm" data-edit="{esc(kind)}" '
-            f'data-edit-name="{esc(name)}">{esc(label)}</button>')
+    return (
+        f'<button class="ghost sm" data-edit="{esc(kind)}" '
+        f'data-edit-name="{esc(name)}">{esc(label)}</button>'
+    )
 
 
-def edit_tpl(kind: str, title: str, fields: list[dict[str, Any]], note: str = "") -> str:
+def edit_tpl(
+    kind: str, title: str, fields: list[dict[str, Any]], note: str = ""
+) -> str:
     """Plantilla `<template>` de edición. `fields`: lista de dicts con
     {name, label, type('text'|'select'|'password'), placeholder, options}."""
     inputs = []
@@ -80,7 +89,8 @@ def edit_tpl(kind: str, title: str, fields: list[dict[str, Any]], note: str = ""
         label = f.get("label", fname)
         if f["type"] == "select":
             opts = "".join(
-                f'<option value="{esc(o[0])}">{esc(o[1])}</option>' for o in f["options"]
+                f'<option value="{esc(o[0])}">{esc(o[1])}</option>'
+                for o in f["options"]
             )
             inputs.append(
                 f'<label class="edit-field"><span>{esc(label)}</span>'
@@ -105,7 +115,7 @@ def edit_tpl(kind: str, title: str, fields: list[dict[str, Any]], note: str = ""
         f'<input type="hidden" name="name">'
         f'{"".join(inputs)}'
         f'<button class="primary" style="margin-top:4px">{esc(title)}</button>'
-        f'</form></template>'
+        f"</form></template>"
     )
 
 
@@ -116,9 +126,11 @@ def icons_svg(name: str) -> str:
     if name in GLYPHS:
         return f'<span class="material-symbols-outlined">{GLYPHS[name]}</span>'
     body = SVG_BODY.get(name, SVG_BODY.get("system", ""))
-    return ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-            'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-            f"{body}</svg>")
+    return (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        f"{body}</svg>"
+    )
 
 
 def pending_alerts(state: dict[str, Any]) -> list[dict[str, str]]:
@@ -129,59 +141,67 @@ def pending_alerts(state: dict[str, Any]) -> list[dict[str, str]]:
 
     # 1. Git / GitHub
     if not s.get("git"):
-        alerts.append({
-            "key": "git",
-            "icon": "terminal",
-            "title": "Git / GitHub no detectado",
-            "desc": (
-                'Git no está instalado o no se encuentra en el PATH. Instale Git para esta operación '
-                '(<a href="https://git-scm.com/" target="_blank" class="alert-link">git-scm.com</a> '
-                'o GitHub Desktop) para clonar y actualizar MCPs y Skills remotos.'
-            ),
-            "level": "warn",
-        })
+        alerts.append(
+            {
+                "key": "git",
+                "icon": "terminal",
+                "title": "Git / GitHub no detectado",
+                "desc": (
+                    "Git no está instalado o no se encuentra en el PATH. Instale Git para esta operación "
+                    '(<a href="https://git-scm.com/" target="_blank" class="alert-link">git-scm.com</a> '
+                    "o GitHub Desktop) para clonar y actualizar MCPs y Skills remotos."
+                ),
+                "level": "warn",
+            }
+        )
 
     # 2. (Obsidian ya NO es requisito: la memoria vive en el cerebro propio de AtlasGeo.)
 
     # 3. PostGIS
     if not pgs:
-        alerts.append({
-            "key": "postgis",
-            "icon": "database",
-            "title": "PostGIS: Conexión y credenciales pendientes",
-            "desc": (
-                'Sin conexiones PostGIS configuradas. Registre una conexión con host, usuario, '
-                'contraseña y base de datos en la pestaña <b>Bases de datos</b> o con '
-                '<code>atlasgeo postgis add</code> para habilitar consultas espaciales en PostgreSQL.'
-            ),
-            "level": "info",
-        })
+        alerts.append(
+            {
+                "key": "postgis",
+                "icon": "database",
+                "title": "PostGIS: Conexión y credenciales pendientes",
+                "desc": (
+                    "Sin conexiones PostGIS configuradas. Registre una conexión con host, usuario, "
+                    "contraseña y base de datos en la pestaña <b>Bases de datos</b> o con "
+                    "<code>atlasgeo postgis add</code> para habilitar consultas espaciales en PostgreSQL."
+                ),
+                "level": "info",
+            }
+        )
     else:
         missing_pw = [p["name"] for p in pgs if not p.get("password_set")]
         if missing_pw:
-            alerts.append({
-                "key": "postgis_pw",
-                "icon": "password",
-                "title": f"PostGIS: Contraseña pendiente ({', '.join(missing_pw)})",
-                "desc": (
-                    f'La(s) conexión(es) <code>{esc(", ".join(missing_pw))}</code> no tienen contraseña '
-                    'configurada. Edítelas en la pestaña <b>Bases de datos</b> para permitir consultas.'
-                ),
-                "level": "warn",
-            })
+            alerts.append(
+                {
+                    "key": "postgis_pw",
+                    "icon": "password",
+                    "title": f"PostGIS: Contraseña pendiente ({', '.join(missing_pw)})",
+                    "desc": (
+                        f'La(s) conexión(es) <code>{esc(", ".join(missing_pw))}</code> no tienen contraseña '
+                        "configurada. Edítelas en la pestaña <b>Bases de datos</b> para permitir consultas."
+                    ),
+                    "level": "warn",
+                }
+            )
 
     # 5. uv
     if not s.get("uv"):
-        alerts.append({
-            "key": "uv",
-            "icon": "bolt",
-            "title": "Gestor uv no detectado",
-            "desc": (
-                'Se recomienda instalar uv (<a href="https://docs.astral.sh/uv/" target="_blank" '
-                'class="alert-link">docs.astral.sh/uv</a>) para sincronizar dependencias de forma ultrarrápida.'
-            ),
-            "level": "info",
-        })
+        alerts.append(
+            {
+                "key": "uv",
+                "icon": "bolt",
+                "title": "Gestor uv no detectado",
+                "desc": (
+                    'Se recomienda instalar uv (<a href="https://docs.astral.sh/uv/" target="_blank" '
+                    'class="alert-link">docs.astral.sh/uv</a>) para sincronizar dependencias de forma ultrarrápida.'
+                ),
+                "level": "info",
+            }
+        )
 
     return alerts
 
@@ -192,15 +212,12 @@ def render_pending_alerts(state: dict[str, Any]) -> str:
     if not alerts:
         return ""
 
-    items_html = "".join(
-        f"""<li class="alert-item {a['level']}">
+    items_html = "".join(f"""<li class="alert-item {a['level']}">
           <span class="material-symbols-outlined">{esc(a['icon'])}</span>
           <div class="alert-content">
             <strong>{esc(a['title'])}:</strong> <span class="desc">{a['desc']}</span>
           </div>
-        </li>"""
-        for a in alerts
-    )
+        </li>""" for a in alerts)
 
     has_warn = any(a["level"] == "warn" for a in alerts)
     cls = "warn" if has_warn else "info"
