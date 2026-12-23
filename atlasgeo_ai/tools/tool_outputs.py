@@ -86,6 +86,12 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     "gee_download_export": _t("gee", "files.0.output_path", "files", "output_dir", "state"),
     "gee_validate_output": _t("gee", "ok", "issues", "valid_pct", "valid_pct_inside_aoi", "stats", "features",
                               "invalid_geometries", "outside_aoi_pct"),
+    "gee_upload_asset": _t("gee", "task_id", "asset_id", "status"),
+    "gee_list_assets": _t("gee", "assets.0.id", "assets", "count"),
+    "gee_list_code_editor_scripts": _t("gee", "scripts.0.ref", "scripts", "code", "path"),
+    "gee_push_script": _t("gee", "path", "status"),
+    "gee_move_script": _t("gee", "source", "target", "status"),
+    "gee_task_status": _t("gee", "state", "task_id", "tasks"),
     # Google Colab
     "colab_connect": _t("colab", "connected", "accelerator", "kernel_id"),
     "colab_upload": _t("colab", "remote", "size"),
