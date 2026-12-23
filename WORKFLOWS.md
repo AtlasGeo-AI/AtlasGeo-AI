@@ -631,5 +631,10 @@ LLM usa estas tools:
 | `workflow_run` | La ejecuta (`parameters` para las entradas, `from_step` para retomar) |
 | `workflow_canvas` | Crea o edita una receta **en vivo** en el editor abierto (la forma de crear o editar) |
 | `workflow_save` | Guarda como receta lo que acaba de salir bien en el chat, cuando el editor no está abierto |
-| `job_watch` · `job_events` | Sigue una corrida larga sin gastar tokens / lo que pasó mientras no estaba |
+| `workflow_job` | Consulta las últimas corridas o el avance de una receta; también permite cancelarla con `action="cancel"` |
+| `job_watch` · `job_events` | Deja una corrida larga vigilada o consulta eventos pendientes del vigilante |
 | `job_confirmation` | Deja un arreglo propuesto para que lo apruebes antes de relanzar |
+
+`workspace_settings` informa la política de errores y el estado del vigilante del workspace. Las tools de Colab no
+forman parte de las cajas de recetas `.atlas.json`; para consultar comandos y uso de Colab, ve a
+[COMANDOS.md](COMANDOS.md#google-colab-colab).

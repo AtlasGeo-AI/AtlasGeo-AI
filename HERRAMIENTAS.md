@@ -1,6 +1,6 @@
 # Herramientas de AtlasGeo para armar workflows
 
-Las herramientas de **procesamiento** de cada servidor (107 en esta versión): qué parámetros recibe cada una
+Las herramientas de **procesamiento** disponibles para workflows de cada servidor (107 en esta versión): qué parámetros\nrecibe cada una
 (tomados de sus esquemas reales) y **qué devuelve**, para pasar su resultado al paso siguiente. Qué es una receta,
 sus llaves fijas y un ejemplo completo: [WORKFLOWS.md](WORKFLOWS.md). En la WebUI, la pestaña **Workflows** usa
 esta misma lista para armar la receta arrastrando cajas.
@@ -40,15 +40,15 @@ esta misma lista para armar la receta arrastrando cajas.
 
 ## Servidores
 
-- [QGIS](#qgis): 15 herramientas
-- [ArcGIS Pro](#arcgis-pro): 21 herramientas
+- [QGIS](#qgis): 19 herramientas
+- [ArcGIS Pro](#arcgis-pro): 22 herramientas
 - [ENVI](#envi): 4 herramientas
 - [Agisoft Metashape](#agisoft-metashape): 12 herramientas
 - [Google Earth Engine](#google-earth-engine): 6 herramientas
 - [Remote sensing (STAC)](#remote-sensing-stac): 6 herramientas
 - [LiDAR](#lidar): 10 herramientas
 - [PostGIS](#postgis): 11 herramientas
-- [Bases de datos locales, biblioteca y workflows (gateway)](#bases-de-datos-locales-biblioteca-y-workflows-gateway): 11 herramientas
+- [Bases de datos locales, biblioteca y workflows (gateway)](#bases-de-datos-locales-biblioteca-y-workflows-gateway): 14 herramientas
 - [RustGIS](#rustgis): 3 herramientas
 
 ## QGIS

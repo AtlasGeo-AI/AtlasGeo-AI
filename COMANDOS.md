@@ -516,6 +516,10 @@ atlasgeo workflow job 3f9a1c2e               # pasos de una corrida, error y pro
 atlasgeo workflow job 3f9a1c2e --cancelar    # la detiene en el siguiente control
 ```
 
+`workflow job` consulta y cancela corridas de recetas AtlasGeo (`.atlas.json`). Para procesos largos ejecutados
+desde un MCP, el seguimiento del vigilante se hace con `job_watch` y los avisos pendientes se consultan con
+`job_events` (tools del LLM, no subcomandos de la CLI).
+
 **QGIS y ArcGIS Pro** se ejecutan desde el LLM (`workflow_run`), que usa el programa conectado al gateway: QGIS con
 su complemento abierto (`qgis_run_model`) y ArcGIS Pro con su worker de arcpy (`arcgis_run_model`). ENVI corre
 también desde la CLI (`envi_run_model`): sus tareas en orden, pasando la salida de cada una a la siguiente; las
