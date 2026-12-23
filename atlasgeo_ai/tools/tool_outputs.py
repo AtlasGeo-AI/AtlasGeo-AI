@@ -152,5 +152,8 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     # RustGIS: las herramientas reciben capas por nombre
     "rustgis_run_command": _t("rustgis", "layersAdded.0", "layersAdded", "result"),
     "rustgis_run_tool": _t("rustgis", "layersAdded.0", "layersAdded", "notices", "result"),
+    "run_rustgis_tool": _t("rustgis", "layersAdded.0", "layersAdded", "result", "status"),
     "rustgis_read_features": _t("rustgis"),
+    "rustgis_list_layers": _t("rustgis", "layers"),
+    "rustgis_view_map": _t("rustgis", "path", "image"),
 }
