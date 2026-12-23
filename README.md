@@ -103,8 +103,8 @@ Metashape. Lo que pide datos tuyos (PostGIS, Supabase, Earth Engine, colab) qued
 
 | Extra | Para qué | Comando |
 |---|---|---|
-| `lidar` | Nubes `.las`/`.laz` y ML en GPU NVIDIA (laspy, lazrs, xgboost) | `atlasgeo install extras lidar` |
-| `lidar-pdal` | API de Python de PDAL (necesita `libpdal` nativo) | `atlasgeo install extras lidar-pdal` |
+| `lidar` | Nubes `.las`/`.laz` y ML en GPU NVIDIA (laspy, lazrs, xgboost) | `uv tool install --force "atlasgeo[lidar]"` |
+| `lidar-pdal` | API de Python de PDAL (necesita `libpdal` nativo) | `uv tool install --force "atlasgeo[lidar-pdal]"` |
 
 Rasters, geopandas, scikit-learn y STAC vienen incluidos. Con el extra `lidar`, la GPU NVIDIA se detecta sola. El
 ejecutable `pdal` se busca en `ATLASGEO_PDAL_EXE`, el PATH, tu QGIS/OSGeo4W y conda.
@@ -432,7 +432,7 @@ Acepta la URL de **cualquier catálogo STAC**. Para análisis usa productos de n
 
 ### LiDAR
 
-Clasifica nubes de dron o avión y genera **MDT, DSM y CHM**. Extra: `atlasgeo install extras lidar`.
+Clasifica nubes de dron o avión y genera **MDT, DSM y CHM**. Extra: `uv tool install --force "atlasgeo[lidar]"`.
 
 | Herramienta | Qué hace |
 |---|---|
