@@ -43,6 +43,9 @@
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
   margin-right: -16px;
 }
 .gee-tabrow .gee-bar {

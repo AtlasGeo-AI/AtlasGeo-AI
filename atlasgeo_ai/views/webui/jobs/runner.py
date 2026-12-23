@@ -57,6 +57,7 @@ class JobRunner:
         return True
 
     async def _run(self, job: Job, handler: Any, params: dict[str, Any]) -> None:
+        job.emit("sys", f"Iniciando: {job.title}")
         try:
             from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
 

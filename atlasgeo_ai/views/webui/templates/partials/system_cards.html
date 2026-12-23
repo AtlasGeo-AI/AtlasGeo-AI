@@ -1,14 +1,4 @@
-{# Tarjetas de Sistema: instalación, clientes LLM y puentes de escritorio #}
-{# install_card() #}
-<div class="card">
-  <h3>Instalación y clientes LLM</h3>
-  <p class="sub">La instalación se hace solo por consola, para que sea siempre la misma:
-    <code>atlasgeo init</code> (asistente) o <code>atlasgeo init --default</code> (sin preguntas).
-    Para conectar otro cliente LLM después: <code>atlasgeo detect</code> y
-    <code>atlasgeo setup --auto --client &lt;cliente&gt;</code>.</p>
-</div>
-
-{# desktop_card() - se renderiza con los datos de state #}
+{# Tarjeta de puentes de escritorio; se renderiza con los datos de state.bridges #}
 {# Esta plantilla espera que se le pase `bridges` como diccionario con la info de cada programa #}
 {# bridges = {"arcgis": {...}, "envi": {...}, "metashape": {...}} #}
 <div class="card"><h3>Software de escritorio</h3>

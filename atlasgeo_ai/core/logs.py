@@ -3,7 +3,8 @@
 El servidor de cada registro se deduce del archivo que lo emite (``atlasgeo_ai/builtin_mcps/<servidor>/...``) o del
 campo ``server`` pasado en ``extra``. Por eso cualquier modulo solo necesita ``logging.getLogger(__name__)``: su
 registro llega al archivo de su servidor en el proceso que sea (el del MCP, el gateway, la CLI o la WebUI) y un
-servidor nuevo no configura nada. Los avisos (WARNING o mas) tambien salen por stderr.
+servidor nuevo no configura nada. Por defecto, los avisos (WARNING o mas) tambien salen por stderr; un proceso puede
+desactivarlo si presenta sus registros por otra consola, como la WebUI.
 """
 
 from __future__ import annotations
@@ -123,14 +124,15 @@ def write_system_line(line: str) -> None:
 
 
 class ServerLogRouter(logging.Handler):
-    """Escribe cada registro en el archivo de su servidor y los avisos tambien en stderr.
+    """Escribe cada registro en el archivo de su servidor y, segun la politica, los avisos tambien en stderr.
 
     ``default_server`` recibe lo que no pertenece a ningun servidor: el codigo propio del proceso y los avisos de
     librerias de terceros. Sin el, esos registros solo salen por stderr si son avisos."""
 
-    def __init__(self, default_server: str | None = None) -> None:
+    def __init__(self, default_server: str | None = None, stderr_level: int | None = logging.WARNING) -> None:
         super().__init__(logging.DEBUG)
         self.default_server = default_server
+        self.stderr_level = stderr_level
         self.setFormatter(_FORMATTER)
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -141,7 +143,7 @@ class ServerLogRouter(logging.Handler):
         handler = _file_handler(server) if server else None
         if handler is not None:
             handler.handle(record)
-        if record.levelno >= logging.WARNING:
+        if self.stderr_level is not None and record.levelno >= self.stderr_level:
             self._write_stderr(record)
 
     def server_for(self, record: logging.LogRecord) -> str | None:
@@ -164,27 +166,29 @@ class ServerLogRouter(logging.Handler):
             pass
 
 
-def _install(logger: logging.Logger, default_server: str | None) -> None:
+def _install(logger: logging.Logger, default_server: str | None,
+             stderr_level: int | None = logging.WARNING) -> None:
     for handler in logger.handlers:
         if isinstance(handler, ServerLogRouter):
             handler.default_server = default_server
+            handler.stderr_level = stderr_level
             return
-    logger.addHandler(ServerLogRouter(default_server))
+    logger.addHandler(ServerLogRouter(default_server, stderr_level))
 
 
-def install_server_logs() -> None:
+def install_server_logs(stderr_level: int | None = logging.WARNING) -> None:
     """Envia a su archivo el log de los modulos de ``atlasgeo_ai.builtin_mcps`` en cualquier proceso. Idempotente."""
     logger = logging.getLogger(SERVERS_LOGGER)
     logger.setLevel(LOG_LEVEL)
-    _install(logger, None)
+    _install(logger, None, stderr_level)
 
 
-def setup_process_logging(default_server: str) -> None:
+def setup_process_logging(default_server: str, stderr_level: int | None = logging.WARNING) -> None:
     """Configura el logger raiz de un proceso propio (servidor MCP o gateway). Idempotente.
 
     Ademas de lo que ``install_server_logs`` ya enruta, lleva a ``<default_server>.log`` el resto del codigo propio
     del proceso y los avisos de librerias de terceros."""
-    install_server_logs()
+    install_server_logs(stderr_level)
     root = logging.getLogger()
     root.setLevel(LOG_LEVEL)
-    _install(root, default_server)
+    _install(root, default_server, stderr_level)

@@ -550,7 +550,8 @@ function openLiveLog() {
   if (dot) dot.style.background = 'var(--brand)';
   if (dot) dot.classList.remove('running');
   $('#console-body').innerHTML = '';
-  liveEs = new EventSource('/api/logs/stream?lines=60');
+  // Cada sesión de la WebUI empieza con la consola vacía; sigue mostrando eventos nuevos.
+  liveEs = new EventSource('/api/logs/stream?lines=0');
   liveEs.addEventListener('line', ev => {
     const d = JSON.parse(ev.data);
     addLine(d.level || 'out', d.ts, d.text, d.src || '');

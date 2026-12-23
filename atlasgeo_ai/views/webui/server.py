@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import threading
+import time
 import warnings
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from sse_starlette.sse import EventSourceResponse
 from atlasgeo_ai import __version__
 from atlasgeo_ai.core import tempfiles
 from atlasgeo_ai.core.config_store import AtlasConfig
+from atlasgeo_ai.core.logs import redact_text, write_system_line
 from atlasgeo_ai.paths import free_path
 from atlasgeo_ai.tools import projects
 from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT, jobs, registry
@@ -74,6 +76,70 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 for _router in (_brain_router, *(r.router for r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee,
                                                    _r_supabase, _r_tools, _r_atlas_tools, _r_wfe, _r_map, _r_colab))):
     app.include_router(_router)
+
+
+_QUIET_UI_POSTS = {
+    # Consultas y validaciones frecuentes del editor / previsualizaciones que no cambian datos.
+    "/api/parse-conn", "/api/wfe/editor-state", "/api/wfe/validate", "/api/wfe/describe",
+    "/api/wfe/export_keys", "/api/lidar/preview", "/api/lidar/dem-preview", "/api/lidar/live-preview",
+    "/api/colab/layers/preview", "/api/atlas-tools/test-layer",
+}
+
+
+def _console_event(stream: str, text: str) -> None:
+    write_system_line(f"[{time.strftime('%H:%M:%S')}] [{stream}] {redact_text(text)}")
+
+
+def _response_problem(response: Response) -> str:
+    """Extrae solo el mensaje público de una respuesta JSON (nunca registra su payload completo)."""
+    try:
+        body = json.loads(getattr(response, "body", b"") or b"{}")
+    except (TypeError, ValueError, UnicodeDecodeError):
+        return ""
+    if not isinstance(body, dict):
+        return ""
+    warning = False
+    value = body.get("error") or body.get("detail") or body.get("message")
+    if not value:
+        value = body.get("warning")
+        warning = bool(value)
+    if isinstance(value, (dict, list)):
+        value = json.dumps(value, ensure_ascii=False)
+    text = str(value or "").replace("\r", " ").replace("\n", " ")[:500]
+    return f"Aviso: {text}" if warning and text else text
+
+
+@app.middleware("http")
+async def _audit_ui_actions(request: Request, call_next):
+    """Registra acciones y errores de la WebUI sin guardar argumentos ni secretos."""
+    method = request.method.upper()
+    path = request.url.path
+    mutating = method in {"POST", "PUT", "PATCH", "DELETE"}
+    track = mutating and path not in _QUIET_UI_POSTS
+    started = time.perf_counter()
+    if track:
+        _console_event("sys", f"Iniciando {method} {path}")
+    try:
+        response = await call_next(request)
+    except Exception as exc:  # noqa: BLE001 - se registra con formato y luego lo maneja FastAPI
+        if track:
+            _console_event("err", f"Falló {method} {path}: {type(exc).__name__}: {exc}")
+        log.exception("fallo no controlado en %s %s", method, path)
+        raise
+
+    problem = _response_problem(response)
+    elapsed_ms = round((time.perf_counter() - started) * 1000)
+    report_failure = response.status_code >= 500 or (response.status_code >= 400 and mutating)
+    if track or report_failure:
+        label = f"{method} {path}"
+        if report_failure or (problem and not problem.startswith("Aviso: ")):
+            _console_event("err", f"Falló {label} (HTTP {response.status_code}): {problem or 'revisa los datos e inténtalo de nuevo'}")
+        elif problem.startswith("Aviso: "):
+            _console_event("warn", f"{label}: {problem}")
+        else:
+            state = "Aceptado" if response.status_code == 202 else "Completado"
+            _console_event("ok", f"{state}: {label} ({elapsed_ms} ms)")
+    return response
 
 
 @app.middleware("http")
@@ -488,6 +554,16 @@ def run_server(port: int = WEBUI_DEFAULT_PORT, host: str = HOST) -> None:
     """Arranca la WebUI y muestra en la consola el enlace de sesion; el usuario lo abre en su navegador."""
     import uvicorn
 
+    from atlasgeo_ai.core.logs import ServerLogRouter, setup_process_logging
+
+    # La WebUI tiene su propia consola de logs en el navegador. Los avisos y errores
+    # se guardan allí, sin duplicarse como traceback crudo en el CMD que la lanzó.
+    setup_process_logging("webui", stderr_level=None)
+    for library_logger in ("jupyter_kernel_client", "websocket"):
+        target = logging.getLogger(library_logger)
+        if not any(isinstance(handler, ServerLogRouter) for handler in target.handlers):
+            target.addHandler(ServerLogRouter("colab", stderr_level=None))
+
     threading.Thread(target=tempfiles.sweep_quietly, name="atlasgeo-limpieza", daemon=True).start()
     chosen = pick_port(host, port)
     code_dir = Path(__file__).resolve().parents[3]
@@ -500,4 +576,4 @@ def run_server(port: int = WEBUI_DEFAULT_PORT, host: str = HOST) -> None:
     if "site-packages" in str(code_dir).lower():
         print("[aviso] es una copia INSTALADA (snapshot): no verás cambios del repo hasta reinstalar con "
               "`uv tool install --editable . --force` desde la carpeta del proyecto.")
-    uvicorn.run(app, host=host, port=chosen, log_level="warning", loop=WEB_EVENT_LOOP)
+    uvicorn.run(app, host=host, port=chosen, log_level="warning", loop=WEB_EVENT_LOOP, log_config=None)

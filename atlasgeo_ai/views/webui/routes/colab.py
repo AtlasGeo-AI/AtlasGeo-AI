@@ -58,6 +58,7 @@ async def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> JSONRespon
     try:
         return JSONResponse(await asyncio.to_thread(fn, *args, **kwargs))
     except ColabError as exc:
+        log.warning("operacion de Colab no completada: %s", exc, extra={"server": "colab"})
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
