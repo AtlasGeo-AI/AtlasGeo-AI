@@ -15,8 +15,6 @@ vault_obsidian/
 *.sqlite
 
 # Arcvhivos de arquitectura y documentación
-Arquitectura.txt
-
 qgis/log/
 logs/
 graphify-out/
@@ -29,9 +27,6 @@ __pycache__/
 logs/*
 !logs/.gitkeep
 !docs/assets/.gitkeep
-
-# Obsidian ya no es el cerebro de AtlasGeo (el BASE es el grafo atlasgeo_ai/brain_base): esta carpeta no debe existir en el repo
-/obsidian/
 
 # Archivos de salida de compilación y distribución
 /dist/
