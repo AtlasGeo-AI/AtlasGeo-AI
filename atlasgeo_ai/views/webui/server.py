@@ -121,7 +121,7 @@ async def _audit_ui_actions(request: Request, call_next):
         _console_event("sys", f"Iniciando {method} {path}")
     try:
         response = await call_next(request)
-    except Exception as exc:  # noqa: BLE001 - se registra con formato y luego lo maneja FastAPI
+    except Exception as exc:
         if track:
             _console_event("err", f"Falló {method} {path}: {type(exc).__name__}: {exc}")
         log.exception("fallo no controlado en %s %s", method, path)
