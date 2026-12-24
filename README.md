@@ -1,4 +1,4 @@
-> [Espanish](/docs/i18n/es/README.es.md) | **English**
+> [Español](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/docs/i18n/es/README.es.md) | **English**
 
 <p align="center">
   <picture>
@@ -187,7 +187,7 @@ Limits can be adjusted in `.env`: `ATLASGEO_SANDBOX_TIMEOUT`, `ATLASGEO_SANDBOX_
 | [**Databases**](#databases) | SpatiaLite, GeoPackage, Geodatabase, PostGIS, and Supabase | Local or server |
 | [**RustGIS**](#rustgis) | Work in the open RustGIS window | Live |
 
-Each server follows the same pattern: **search → inspect parameters → run**. Custom code is the last resort. See [TOOLS.md](/TOOLS.md) for processing tools, their parameters, and return values.
+Each server follows the same pattern: **search → inspect parameters → run**. Custom code is the last resort. See [TOOLS.md](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/TOOLS.md) for processing tools, their parameters, and return values.
 
 ### QGIS
 
@@ -343,7 +343,7 @@ All computation runs in Google. Only the **final result** reaches your computer.
 | **Export** | Runs the script and exports each `EXPORT` to your Google Drive. |
 | **Save** | Saves it in your Code Editor repository (`repo/folder/name`). |
 
-**Connect:** *Data → Earth Engine → Connection → Connect with Google* (or `atlasgeo gee login`), then set your Google Cloud project (`atlasgeo gee project <id>` and `atlasgeo gee verify`). Earth Engine code is written in **JavaScript**, as in the Code Editor. It needs [Node.js](https://nodejs.org) and `atlasgeo gee install-js` (or the *Install JS client* button). See [COMMANDS.md](/COMMANDS.md#google-earth-engine-gee) for Code Editor repositories and JavaScript tools.
+**Connect:** *Data → Earth Engine → Connection → Connect with Google* (or `atlasgeo gee login`), then set your Google Cloud project (`atlasgeo gee project <id>` and `atlasgeo gee verify`). Earth Engine code is written in **JavaScript**, as in the Code Editor. It needs [Node.js](https://nodejs.org) and `atlasgeo gee install-js` (or the *Install JS client* button). See [COMMANDS.md](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/COMMANDS.md#google-earth-engine-gee) for Code Editor repositories and JavaScript tools.
 
 ### Google Colab
 
@@ -694,7 +694,7 @@ Save it from the cells that worked and run it with `colab_run_script(script_id='
 - **If a step fails**, resume from that step and reuse earlier successful results.
 - **Long processes:** token-free watch mode wakes the LLM only when a step fails, gets stuck, or finishes.
 
-Full guide (editor, `${...}` references, boxes, format, and examples): [WORKFLOWS.md](/WORKFLOWS.md).
+Full guide (editor, `${...}` references, boxes, format, and examples): [WORKFLOWS.md](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/WORKFLOWS.md).
 
 ## Architecture
 
@@ -720,7 +720,7 @@ atlasgeo_ai/
 
 ## Commands
 
-`atlasgeo <command> --help` shows available options. Full reference: [COMMANDS.md](COMMANDS.md).
+`atlasgeo <command> --help` shows available options. Full reference: [COMMANDS.md](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/COMMANDS.md).
 
 | Group | Main commands |
 |---|---|
@@ -735,7 +735,7 @@ atlasgeo_ai/
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) to learn how the project works, how to prepare the environment, and how to add tools, skills, and support for other systems.
+Read [CONTRIBUTING.md](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/CONTRIBUTING.md) to learn how the project works, how to prepare the environment, and how to add tools, skills, and support for other systems.
 
 ```bash
 git clone https://github.com/AtlasGeo-AI/AtlasGeo-AI && cd AtlasGeo-AI
@@ -748,4 +748,4 @@ Linux and macOS changes are welcome (CI runs on Windows). Learned knowledge goes
 
 ## License
 
-AtlasGeo AI: [Apache 2.0](LICENSE). The QGIS plugin (`atlasgeo_ai/builtin_mcps/qgis/plugin_mcp_qgis`) is GPL-2.0-or-later, as required by the QGIS plugin repository. Third-party components: [NOTICE](NOTICE).
+AtlasGeo AI: [Apache 2.0](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/LICENSE). The QGIS plugin (`atlasgeo_ai/builtin_mcps/qgis/plugin_mcp_qgis`) is GPL-2.0-or-later, as required by the QGIS plugin repository. Third-party components: [NOTICE](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/NOTICE).

@@ -14,12 +14,18 @@
 [project]
 name = "atlasgeo-ai"
 version = "0.1.0"
-description = "AtlasGeo AI: orquestador de agentes geoespaciales (gateway MCP + CLI determinista sin LLM)"
+description = "AtlasGeo AI: a geospatial AI agent orchestrator with an MCP gateway and a deterministic CLI that works without an LLM"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
 authors = [{ name = "AtlasGeo AI" }]
-keywords = ["gis", "mcp", "qgis", "spatialite", "agent"]
+keywords = [
+    "geospatial", "gis", "mcp", "ai-agents",
+    "geoprocessing", "remote-sensing", "qgis",
+    "arcgis-pro", "earth-engine", "lidar",
+    "postgis", "spatialite", "geopackage",
+    "envi", "metashape", "workflow", "google-colab",
+]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",

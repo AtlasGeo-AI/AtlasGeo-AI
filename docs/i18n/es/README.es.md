@@ -1,4 +1,4 @@
-> **Espanish** | [English](/README.md)
+> **Español** | [English](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/README.md)
 
 <p align="center">
   <picture>
@@ -196,7 +196,7 @@ Los límites se ajustan en el `.env`: `ATLASGEO_SANDBOX_TIMEOUT`, `ATLASGEO_SAND
 | [**RustGIS**](#rustgis) | Trabaja en la ventana abierta de RustGIS | En vivo |
 
 Cada servidor sigue el mismo patrón: **buscar → ver parámetros → ejecutar**, y el código propio solo como último
-recurso. Los parámetros y lo que devuelve cada tool de procesamiento: [TOOLS.md](/TOOLS.md).
+recurso. Los parámetros y lo que devuelve cada tool de procesamiento: [TOOLS.md](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/TOOLS.md).
 
 ### QGIS
 
@@ -367,7 +367,7 @@ Todo el cálculo corre en Google; a tu equipo solo llega el **resultado final**.
 **Conectar:** *Datos → Earth Engine → Conexión → Conectar con Google* (o `atlasgeo gee login`), luego tu proyecto de
 Google Cloud (`atlasgeo gee project <id>` y `atlasgeo gee verify`). El código de Earth Engine se escribe en **JavaScript**
 (como en el Code Editor): necesita [Node.js](https://nodejs.org) y `atlasgeo gee install-js` (o el botón *Instalar cliente JS*).
-Repositorios del Code Editor y tools de JS: [COMMANDS.md](/COMMANDS.md#google-earth-engine-gee).
+Repositorios del Code Editor y tools de JS: [COMMANDS.md](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/COMMANDS.md#google-earth-engine-gee).
 
 ### Google Colab
 
@@ -744,7 +744,7 @@ cambiando solo los valores indicados de `PARAMS`.
 - **Si falla un paso**, se retoma desde ahí reutilizando lo que ya salió bien.
 - **Procesos largos:** el modo vigilante (cero tokens) despierta al LLM solo ante un error, un atasco o al terminar.
 
-Guía completa (editor, referencias `${...}`, cajas, formato y ejemplos): [WORKFLOWS.md](/docs/i18n/es/WORKFLOWS.es.md).
+Guía completa (editor, referencias `${...}`, cajas, formato y ejemplos): [WORKFLOWS.md](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/docs/i18n/es/WORKFLOWS.es.md).
 
 ## Arquitectura
 
@@ -770,7 +770,7 @@ atlasgeo_ai/
 
 ## Comandos
 
-`atlasgeo <comando> --help` muestra las opciones. Referencia completa: [COMMANDS.md](/COMMANDS.md).
+`atlasgeo <comando> --help` muestra las opciones. Referencia completa: [COMMANDS.md](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/COMMANDS.md).
 
 | Grupo | Comandos principales |
 |---|---|
@@ -785,7 +785,7 @@ atlasgeo_ai/
 
 ## Contribuir
 
-Lee [CONTRIBUTING.md](/docs/i18n/es/CONTRIBUTING.es.md): cómo funciona por dentro, cómo preparar el entorno y cómo añadir
+Lee [CONTRIBUTING.md](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/docs/i18n/es/CONTRIBUTING.es.md): cómo funciona por dentro, cómo preparar el entorno y cómo añadir
 herramientas, skills y soporte para otros sistemas.
 
 ```bash
@@ -800,5 +800,5 @@ el BASE solo recibe skills y documentos.
 
 ## Licencia
 
-AtlasGeo AI: [Apache 2.0](/LICENSE). El plugin de QGIS (`atlasgeo_ai/builtin_mcps/qgis/plugin_mcp_qgis`):
-GPL-2.0-or-later, requisito del repositorio de plugins de QGIS. Componentes de terceros: [NOTICE](/NOTICE).
+AtlasGeo AI: [Apache 2.0](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/LICENSE). El plugin de QGIS (`atlasgeo_ai/builtin_mcps/qgis/plugin_mcp_qgis`):
+GPL-2.0-or-later, requisito del repositorio de plugins de QGIS. Componentes de terceros: [NOTICE](https://github.com/AtlasGeo-AI/AtlasGeo-AI/blob/master/NOTICE).
