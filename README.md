@@ -2,8 +2,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
-    <img alt="AtlasGeo AI" src="docs/assets/logo-light.svg" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AtlasGeo-AI/AtlasGeo-AI/master/docs/assets/logo-dark.svg">
+    <img alt="AtlasGeo AI" src="https://raw.githubusercontent.com/AtlasGeo-AI/AtlasGeo-AI/master/docs/assets/logo-light.svg" width="420">
   </picture>
 </p>
 
@@ -43,7 +43,7 @@
 > **Early development (v0.1.0).** AtlasGeo AI can make mistakes or change between versions.
 > Review results before using them and work with copies of your data.
 
-<p align="center"><img src="docs/assets/demo.gif" alt="AtlasGeo AI demo" width="800px"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/AtlasGeo-AI/AtlasGeo-AI/master/docs/assets/demo.gif" alt="AtlasGeo AI demo" width="800px"></p>
 
 The LLM **does not write code** for tasks that already have a solution: the gateway offers more than 100 curated tools and only lets it write code when none of them can do the job. What it learns is saved in its own knowledge graph and reused.
 

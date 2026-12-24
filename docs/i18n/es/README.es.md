@@ -1,8 +1,10 @@
 > **Espanish** | [English](/README.md)
 
 <p align="center">
-  <img alt="AtlasGeo AI" src="../../assets/logo-dark.svg#gh-dark-mode-only" width="420">
-  <img alt="AtlasGeo AI" src="../../assets/logo-light.svg#gh-light-mode-only" width="420">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AtlasGeo-AI/AtlasGeo-AI/master/docs/assets/logo-dark.svg">
+    <img alt="AtlasGeo AI" src="https://raw.githubusercontent.com/AtlasGeo-AI/AtlasGeo-AI/master/docs/assets/logo-light.svg" width="420">
+  </picture>
 </p>
 
 
@@ -42,7 +44,7 @@
 > **Proyecto en desarrollo (v0.1.0).** AtlasGeo AI puede cometer errores o cambiar entre versiones.
 > Revisa los resultados antes de usarlos y trabaja sobre copias de tus datos.
 
-<p align="center"><img src="../../assets/demo.gif" alt="AtlasGeo AI en acción" width="800px"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/AtlasGeo-AI/AtlasGeo-AI/master/docs/assets/demo.gif" alt="AtlasGeo AI en acción" width="800px"></p>
 
 El LLM **no programa** lo que ya existe: el gateway le ofrece más de 100 herramientas curadas y solo le deja escribir
 código cuando ninguna sirve. Lo que aprende queda en un cerebro propio (un grafo de conocimiento) y se reutiliza.
