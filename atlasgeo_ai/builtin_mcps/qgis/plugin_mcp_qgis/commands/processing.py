@@ -2,6 +2,7 @@
 
 from qgis.core import QgsApplication, QgsMessageLog, QgsProject
 
+from ..qt_compat import enum_member
 from ..serialize import jsonable
 from ..ui import LOG_TAG, MSG_WARNING
 
@@ -101,7 +102,9 @@ class ProcessingCommands:
         # Destinos obligatorios sin valor => salida temporal (paso intermedio), como promete la tool.
         params = dict(parameter or {})
         for dest in alg.destinationParameterDefinitions():
-            if dest.name() not in params and not (dest.flags() & QgsProcessingParameterDefinition.FlagOptional):
+            if dest.name() not in params and not (
+                dest.flags() & enum_member(QgsProcessingParameterDefinition, "Flag", "FlagOptional")
+            ):
                 params[dest.name()] = TEMPORARY_OUTPUT
 
         context = QgsProcessingContext()
@@ -109,7 +112,7 @@ class ProcessingCommands:
         if QgsProject.instance():
             context.setProject(QgsProject.instance())
 
-        no_threading = bool(alg.flags() & QgsProcessingAlgorithm.FlagNoThreading)
+        no_threading = bool(alg.flags() & enum_member(QgsProcessingAlgorithm, "Flag", "FlagNoThreading"))
         if _reply is None or _client is None or no_threading:
             return self._run_processing_sync(algorithm, params, context, feedback)
 

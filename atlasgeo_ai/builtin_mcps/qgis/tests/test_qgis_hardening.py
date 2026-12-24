@@ -25,7 +25,7 @@ run = base.run
 def _con_algoritmo():
     """Prepara el QGIS de mentira para que run_processing tome la ruta en segundo plano (con hilos)."""
     core = sys.modules["qgis.core"]
-    core.QgsProcessingAlgorithm.FlagNoThreading = 1
+    core.QgsProcessingAlgorithm.Flag.FlagNoThreading = 1
     alg = _MagicMock()
     alg.flags.return_value = 0
     alg.checkParameterValues.return_value = (True, "")

@@ -61,7 +61,9 @@ class CodeCommands:
             }
             captured = io.StringIO()
             with contextlib.redirect_stdout(captured):
-                exec(code, namespace)  # codigo revisado por el servidor MCP (code_policy)
+                # Ejecucion PyQGIS intencional en el proceso de QGIS para acceder a iface y al proyecto.
+                # El cliente autenticado es de confianza. La revision del MCP no constituye un sandbox.
+                exec(code, namespace)  # nosec B102
             output = captured.getvalue()
             result = namespace.get("_result")
 

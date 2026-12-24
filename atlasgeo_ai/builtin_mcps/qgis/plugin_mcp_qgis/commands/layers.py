@@ -4,6 +4,7 @@ import os
 
 from qgis.core import QgsFeatureRequest, QgsProject, QgsRasterLayer, QgsVectorLayer
 
+from ..qt_compat import enum_member
 from ..serialize import feature_attributes
 from .processing import ATLASGEO_TEMP_PROPERTY
 
@@ -108,7 +109,7 @@ class LayerCommands:
                         "filter_expression": filter_expression}
             request.setFilterExpression(filter_expression)
         if not include_geometry:
-            request.setFlags(QgsFeatureRequest.NoGeometry)
+            request.setFlags(enum_member(QgsFeatureRequest, "Flag", "NoGeometry"))
         request.setLimit(offset + limit)
 
         features_out = []

@@ -10,27 +10,22 @@ from qgis.PyQt.QtGui import QColor, QIcon, QPainter, QPixmap
 from qgis.PyQt.QtSvg import QSvgRenderer
 from qgis.PyQt.QtWidgets import QDialog, QLineEdit, QListWidget, QListWidgetItem, QToolButton, QVBoxLayout
 
+from .qt_compat import enum_member
+
 try:  # Qt6: QShortcut vive en QtGui; Qt5: en QtWidgets
     from qgis.PyQt.QtGui import QShortcut  # lo usa plugin.py (atajo Ctrl+Alt+K)
 except ImportError:
     from qgis.PyQt.QtWidgets import QShortcut  # noqa: F401 - lo usa plugin.py (atajo Ctrl+Alt+K)
 
+MSG_INFO = enum_member(Qgis, "MessageLevel", "Info")
+MSG_WARNING = enum_member(Qgis, "MessageLevel", "Warning")
+MSG_CRITICAL = enum_member(Qgis, "MessageLevel", "Critical")
 try:
-    MSG_INFO = Qgis.MessageLevel.Info
-    MSG_WARNING = Qgis.MessageLevel.Warning
-    MSG_CRITICAL = Qgis.MessageLevel.Critical
-except AttributeError:
-    MSG_INFO, MSG_WARNING, MSG_CRITICAL = Qgis.Info, Qgis.Warning, Qgis.Critical
-try:
-    MSG_SUCCESS = Qgis.MessageLevel.Success
+    MSG_SUCCESS = enum_member(Qgis, "MessageLevel", "Success")
 except AttributeError:
     MSG_SUCCESS = MSG_INFO          # QGIS antiguos no tienen nivel "exito"
-try:
-    TOOLBUTTON_MENU_POPUP = QToolButton.ToolButtonPopupMode.MenuButtonPopup
-    TOOLBUTTON_ICON_ONLY = Qt.ToolButtonStyle.ToolButtonIconOnly
-except AttributeError:
-    TOOLBUTTON_MENU_POPUP = QToolButton.MenuButtonPopup
-    TOOLBUTTON_ICON_ONLY = Qt.ToolButtonIconOnly
+TOOLBUTTON_MENU_POPUP = enum_member(QToolButton, "ToolButtonPopupMode", "MenuButtonPopup")
+TOOLBUTTON_ICON_ONLY = enum_member(Qt, "ToolButtonStyle", "ToolButtonIconOnly")
 
 LOG_TAG = "MCP"                     # pestana del Registro de mensajes de QGIS
 

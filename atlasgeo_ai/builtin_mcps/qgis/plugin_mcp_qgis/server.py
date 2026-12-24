@@ -152,6 +152,9 @@ class QgisMCPServer(QObject, ProcessingCommands, LayerCommands, ProjectCommands,
         try:
             cmd_type = command.get("type")
             params = command.get("params", {})
+            if cmd_type == "run_qgis_code" and not self.auth_required:
+                self._log("Ejecucion de codigo rechazada: requiere autenticacion", MSG_WARNING)
+                return {"status": "error", "message": "La ejecucion de codigo requiere autenticacion."}
             if cmd_type not in COMMANDS:
                 self._log(f"Unknown command: {cmd_type}", MSG_WARNING)
                 return {"status": "error", "message": f"Unknown command type: {cmd_type}"}

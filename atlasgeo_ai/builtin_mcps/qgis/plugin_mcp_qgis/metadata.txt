@@ -15,7 +15,7 @@ about=AtlasGeo AI es un gateway MCP que orquesta software geoespacial (QGIS, Arc
     Requiere instalar AtlasGeo AI y conectarlo a tu cliente de IA. Instrucciones: https://github.com/AtlasGeo-AI/AtlasGeo-AI
     Atajo del plugin: Ctrl+Alt+K (paleta de comandos).
 
-version=0.5.0
+version=0.5.2
 author=AtlasGeo AI
 email=whoamy0608@gmail.com
 tags=ai,mcp,llm,automation,processing,geoprocessing,agent,gis
@@ -27,7 +27,12 @@ category=Plugins
 icon=assets/icons/atlasgeo.svg
 experimental=False
 deprecated=False
-changelog=0.5.0 : Publicado en el repositorio de plugins de QGIS
+changelog=0.5.2 : Compatibilidad Qt5 y Qt6
+    - Se adaptan las enumeraciones de interfaz, procesamiento y lectura de capas.
+    0.5.1 : Ejecucion PyQGIS y seguridad
+    - Se conserva run_qgis_code y se exige autenticacion para ejecutarlo.
+    - Se documenta la ejecucion intencional de codigo para la revision de Bandit.
+    0.5.0 : Preparacion para el repositorio de plugins de QGIS
     - Se instala y actualiza desde Complementos de QGIS; licencia GPL-2.0-or-later.
     - Encuentra AtlasGeo AI por su perfil (~/.atlasgeo), sin que AtlasGeo copie archivos.
     0.4.0 : Codigo PyQGIS

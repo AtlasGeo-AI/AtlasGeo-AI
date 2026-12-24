@@ -8,6 +8,18 @@ from qgis_testkit import QGIS_DIR, _feed, _plugin, _server_with_socket
 
 from atlasgeo_ai.paths import qgis_port_path, qgis_token_path, tools_dir
 
+
+def test_enumeraciones_compatibles_con_qt5_y_qt6(perfil, monkeypatch):
+    from types import SimpleNamespace
+
+    plugin = _plugin(monkeypatch)
+    enum_member = plugin.ui.enum_member
+    qt5 = SimpleNamespace(NoGeometry=1)
+    qt6 = SimpleNamespace(Flag=SimpleNamespace(NoGeometry=2))
+    assert enum_member(qt5, "Flag", "NoGeometry") == 1
+    assert enum_member(qt6, "Flag", "NoGeometry") == 2
+    assert enum_member(SimpleNamespace(Flag=SimpleNamespace(Optional=0)), "Flag", "Optional") == 0
+
 def test_plugin_genera_token_solo_usuario_y_lo_reutiliza(perfil, monkeypatch):
     plugin = _plugin(monkeypatch)
     token = plugin.atlas_paths.load_or_create_token()
@@ -55,6 +67,15 @@ def test_plugin_auth_desactivada_con_qgis_mcp_auth_0(perfil, monkeypatch):
     _feed(srv, sock, {"type": "ping", "params": {}})
     assert not sock.disconnectFromHost.called and replies[0]["result"] == {"ran": "ping"}
     assert not qgis_token_path().exists()
+
+
+def test_plugin_no_ejecuta_codigo_con_autenticacion_desactivada(perfil, monkeypatch):
+    monkeypatch.setenv("QGIS_MCP_AUTH", "0")
+    plugin = _plugin(monkeypatch)
+    srv = plugin.server.QgisMCPServer(port=1)
+    result = srv.execute_command({"type": "run_qgis_code", "params": {"code": "_result = 1"}})
+    assert result["status"] == "error"
+    assert "autenticacion" in result["message"]
 
 
 def test_plugin_delete_file_exige_confirm_true(perfil, monkeypatch, tmp_path):
