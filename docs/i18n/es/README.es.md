@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeoDev2p/AtlasGeo-AI/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LeoDev2p/AtlasGeo-AI/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/AtlasGeo-AI/AtlasGeo-AI/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/AtlasGeo-AI/AtlasGeo-AI/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
   <img alt="QGIS" src="https://img.shields.io/badge/QGIS-589632?logo=qgis&logoColor=white">
   <img alt="ArcGIS Pro" src="https://img.shields.io/badge/ArcGIS%20Pro-2C7AC3?logo=arcgis&logoColor=white">
@@ -787,7 +787,7 @@ Lee [CONTRIBUTING.md](/docs/i18n/es/CONTRIBUTING.es.md): cómo funciona por dent
 herramientas, skills y soporte para otros sistemas.
 
 ```bash
-git clone https://github.com/LeoDev2p/AtlasGeo-AI && cd AtlasGeo-AI
+git clone https://github.com/AtlasGeo-AI/AtlasGeo-AI && cd AtlasGeo-AI
 uv sync --extra dev                  # añade --extra lidar … según lo que toques
 uv run pytest -q -p no:cacheprovider # suite completa (~5 min)
 uv run ruff check atlasgeo_ai        # lint

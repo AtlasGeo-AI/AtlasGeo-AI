@@ -38,7 +38,7 @@ This Code of Conduct applies both in project spaces and in public spaces where a
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement through [GitHub (@LeoDev2p)](https://github.com/LeoDev2p), or through the repository's **Report a vulnerability / Security** option if the report is sensitive. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the AtlasGeo AI community leaders through the [repository issue tracker](https://github.com/AtlasGeo-AI/AtlasGeo-AI/issues). For sensitive reports, open an issue requesting a private contact channel without including personal details. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are required to respect the privacy and safety of people who report incidents.
 

@@ -12,16 +12,16 @@ about=AtlasGeo AI es un gateway MCP que orquesta software geoespacial (QGIS, Arc
     bloquear la interfaz. Los pasos intermedios quedan como capas temporales y los vectores finales se guardan
     juntos en un solo GeoPackage.
 
-    Requiere instalar AtlasGeo AI y conectarlo a tu cliente de IA. Instrucciones: https://github.com/LeoDev2p/AtlasGeo-AI
+    Requiere instalar AtlasGeo AI y conectarlo a tu cliente de IA. Instrucciones: https://github.com/AtlasGeo-AI/AtlasGeo-AI
     Atajo del plugin: Ctrl+Alt+K (paleta de comandos).
 
 version=0.5.0
 author=AtlasGeo AI
 email=whoamy0608@gmail.com
 tags=ai,mcp,llm,automation,processing,geoprocessing,agent,gis
-homepage=https://github.com/LeoDev2p/AtlasGeo-AI
-tracker=https://github.com/LeoDev2p/AtlasGeo-AI/issues
-repository=https://github.com/LeoDev2p/AtlasGeo-AI
+homepage=https://github.com/AtlasGeo-AI/AtlasGeo-AI
+tracker=https://github.com/AtlasGeo-AI/AtlasGeo-AI/issues
+repository=https://github.com/AtlasGeo-AI/AtlasGeo-AI
 license=GPL-2.0-or-later
 category=Plugins
 icon=assets/icons/atlasgeo.svg

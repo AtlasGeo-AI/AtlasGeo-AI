@@ -53,7 +53,7 @@ LLM lo elige con la herramienta `workspace_select`. Si no lo haces, AtlasGeo se 
 Requisitos: Python 3.12+ y [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/LeoDev2p/AtlasGeo-AI && cd AtlasGeo-AI
+git clone https://github.com/AtlasGeo-AI/AtlasGeo-AI && cd AtlasGeo-AI
 uv sync --extra dev                    # añade --extra lidar --extra geo --extra remote_sensing según lo que toques
 atlasgeo init --default                # crea ~/.atlasgeo (no toca nada del repo)
 atlasgeo doctor                        # qué falta en tu equipo

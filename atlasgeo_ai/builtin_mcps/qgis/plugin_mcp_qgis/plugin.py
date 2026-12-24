@@ -41,7 +41,7 @@ from .ui import (
 )
 
 MENU_NAME = "AtlasGeo MCP QGIS"
-REPO_URL = "https://github.com/LeoDev2p/AtlasGeo-AI"
+REPO_URL = "https://github.com/AtlasGeo-AI/AtlasGeo-AI"
 SETTINGS_PREFIX = "qgis_mcp"
 PORT_RANGE = (1024, 65535)
 STATUS_REFRESH_MS = 1000

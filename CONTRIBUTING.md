@@ -48,7 +48,7 @@ In your LLM client, you can specify the workspace by writing `/demo` (or `//demo
 Requirements: Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/LeoDev2p/AtlasGeo-AI && cd AtlasGeo-AI
+git clone https://github.com/AtlasGeo-AI/AtlasGeo-AI && cd AtlasGeo-AI
 uv sync --extra dev                    # add --extra lidar --extra geo --extra remote_sensing as needed
 atlasgeo init --default                # creates ~/.atlasgeo (does not touch the repo)
 atlasgeo doctor                        # shows what is missing on your computer
