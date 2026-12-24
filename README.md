@@ -1,3 +1,5 @@
+> [Espanish](/docs/i18n/es/README.es.md) | **English**
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
@@ -6,578 +8,533 @@
 </p>
 
 <p align="center">
-  <b>Un gateway MCP que conecta a tu LLM con el software GIS y de teledetección.</b><br>
-  Herramientas listas para usar, memoria que se reutiliza y el mínimo de tokens.
+  <b>An MCP gateway connecting your LLM to GIS and remote sensing software.</b><br>
+  Ready-to-use tools, reusable memory, and minimal token use.
 </p>
 
 <p align="center">
   <a href="https://github.com/LeoDev2p/AtlasGeo-AI/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LeoDev2p/AtlasGeo-AI/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
   <img alt="QGIS" src="https://img.shields.io/badge/QGIS-589632?logo=qgis&logoColor=white">
-  <img alt="ArcGIS Pro" src="https://img.shields.io/badge/ArcGIS%20Pro-2C7AC3?logo=arcgis&logoColor=white">
+  <img alt="ArcGIS Pro" src="https://img.shields.io/badge/ArcGIS Pro-2C7AC3?logo=arcgis&logoColor=white">
   <img alt="PostGIS" src="https://img.shields.io/badge/PostGIS-336791?logo=postgresql&logoColor=white">
   <img alt="Supabase" src="https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white">
   <img alt="Google Earth Engine" src="https://img.shields.io/badge/Earth%20Engine-4285F4?logo=googleearth&logoColor=white">
   <img alt="PDAL" src="https://img.shields.io/badge/PDAL-LiDAR-2D7DD2">
   <img alt="MCP" src="https://img.shields.io/badge/protocol-MCP-6E56CF">
-  <img alt="Plataforma: Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white">
-  <img alt="Licencia Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-D22128">
-  <img alt="Versión 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue">
+  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white">
+  <img alt="Apache 2.0 License" src="https://img.shields.io/badge/license-Apache%202.0-D22128">
+  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue">
   <img alt="uv" src="https://img.shields.io/badge/built%20with-uv-DE5FE9">
 </p>
 
 <p align="center">
-  <a href="#inicio-rápido">Inicio rápido</a> ·
-  <a href="#instalación">Instalación</a> ·
-  <a href="#cómo-trabaja">Cómo trabaja</a> ·
-  <a href="#seguridad-sandbox-y-límites">Seguridad</a> ·
-  <a href="#software-compatible">Software</a> ·
-  <a href="#bases-de-datos">Bases de datos</a> ·
-  <a href="#tools-atlasgeo-ai">Tools</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#security-sandbox-and-limits">Security</a> ·
+  <a href="#supported-software">Software</a> ·
+  <a href="#databases">Databases</a> ·
+  <a href="#atlasgeo-ai-tools">Tools</a> ·
   <a href="#workflows">Workflows</a> ·
-  <a href="#comandos">Comandos</a>
+  <a href="#commands">Commands</a>
 </p>
 
-> **Proyecto en desarrollo (v0.1.0).** AtlasGeo AI puede cometer errores o cambiar entre versiones.
-> Revisa los resultados antes de usarlos y trabaja sobre copias de tus datos.
+> **Early development (v0.1.0).** AtlasGeo AI can make mistakes or change between versions.
+> Review results before using them and work with copies of your data.
 
-<p align="center"><img src="docs/assets/demo.gif" alt="AtlasGeo AI en acción" width="800px"></p>
+<p align="center"><img src="docs/assets/demo.gif" alt="AtlasGeo AI demo" width="800px"></p>
 
-El LLM **no programa** lo que ya existe: el gateway le ofrece más de 100 herramientas curadas y solo le deja escribir
-código cuando ninguna sirve. Lo que aprende queda en un cerebro propio (un grafo de conocimiento) y se reutiliza.
+The LLM **does not write code** for tasks that already have a solution: the gateway offers more than 100 curated tools and only lets it write code when none of them can do the job. What it learns is saved in its own knowledge graph and reused.
 
-## Inicio rápido
+## Quick Start
 
 ```bash
-uv tool install atlasgeo-ai   # instala atlasgeo y atlasgeo-gateway
-atlasgeo init                 # revisa tu equipo y conecta tus clientes LLM
-atlasgeo ui                   # panel en http://127.0.0.1:8787
+uv tool install atlasgeo-ai   # installs atlasgeo and atlasgeo-gateway
+atlasgeo init                 # checks your computer and connects your LLM clients
+atlasgeo ui                   # panel at http://127.0.0.1:8787
 ```
 
-Abre tu cliente LLM y pídele una tarea: verá las herramientas de AtlasGeo. `atlasgeo doctor` te dice qué falta.
-**QGIS:** instala el plugin **AtlasGeo AI** desde *Complementos → Administrar e instalar complementos*.
+Open your LLM client and ask it to do a task: it will see AtlasGeo's tools. `atlasgeo doctor` tells you what is missing.
+**QGIS:** install the **AtlasGeo AI** plugin from *Plugins → Manage and Install Plugins*.
 
-## Por qué AtlasGeo AI
+## Why AtlasGeo AI
 
-| Sin AtlasGeo | Con AtlasGeo |
+| Without AtlasGeo | With AtlasGeo |
 |---|---|
-| El LLM reescribe el mismo script GIS en cada conversación. | Más de 100 herramientas curadas; programa solo cuando ninguna sirve. |
-| Cada cliente LLM necesita su propia configuración de cada software. | Un gateway compartido: Claude, Codex, Cursor y otros usan los mismos backends. |
-| Lo aprendido se pierde al cerrar el chat. | Un cerebro propio guarda lecciones, errores, tools y workflows, y los reutiliza. |
-| Scripts generados sin control sobre qué tocan. | Sandbox con validación AST y workspaces obligatorios: nada se guarda fuera. |
-| Gasto alto de tokens en contexto y código repetido. | Herramientas y memoria en vez de código: el mínimo de tokens. |
+| The LLM rewrites the same GIS script in every conversation. | More than 100 curated tools; it writes code only when none of them can do the job. |
+| Each LLM client needs its own configuration for each software package. | One shared gateway: Claude, Codex, Cursor, and others use the same backends. |
+| What the LLM learned is lost when the chat closes. | Its own brain stores and reuses lessons, errors, tools, and workflows. |
+| Generated scripts run without control over what they touch. | A sandbox with AST validation and required workspaces: nothing is saved outside them. |
+| High token use from context and repeated code. | Tools and memory instead of code: fewer tokens. |
 
-## Requisitos
+## Requirements
 
-| | Necesario | Opcional |
+| | Required | Optional |
 |---|---|---|
-| **Sistema** | Windows 10/11 (completo) | Linux en progreso · macOS planeado |
-| **Base** | Python 3.12+ y [uv](https://docs.astral.sh/uv/) | [Git](https://git-scm.com/install/wind), [Node.js](https://nodejs.org) (para Earth Engine) |
-| **Software** | — | QGIS 4.0+, ArcGIS Pro 3.3+ (solo Windows), ENVI 5.6+, Metashape Pro 2.2+, PDAL, PostgreSQL/PostGIS, RustGIS 0.3+
+| **Operating system** | Windows 10/11 (full support) | Linux in progress · macOS planned |
+| **Base** | Python 3.12+ and [uv](https://docs.astral.sh/uv/) | [Git](https://git-scm.com/install/win), [Node.js](https://nodejs.org) (for Earth Engine) |
+| **Software** | — | QGIS 4.0+, ArcGIS Pro 3.3+ (Windows only), ENVI 5.6+, Metashape Pro 2.2+, PDAL, PostgreSQL/PostGIS, RustGIS 0.3+ |
 
-| Cliente LLM | Estado |
+| LLM client | Status |
 |---|---|
-| Claude (escritorio y Claude Code), Codex, opencode, Antigravity (IDE y CLI) | Probado |
-| Cursor, Qwen, Cline, Copilot, Aider, Hermes | Detectado y configurable, **no probado** |
+| Claude (desktop and Claude Code), Codex, opencode, Antigravity (IDE and CLI) | Tested |
+| Cursor, Qwen, Cline, Copilot, Aider, Hermes | Detected and configurable, **not tested** |
 
-## Instalación
+## Installation
 
 ```bash
 uv tool install atlasgeo-ai
-atlasgeo init            # asistente por pasos (o `atlasgeo init --default` sin preguntas)
-atlasgeo doctor          # diagnóstico de servidores, dependencias y binarios
+atlasgeo init            # step-by-step setup (or `atlasgeo init --default` to skip prompts)
+atlasgeo doctor          # checks servers, dependencies, and binaries
 ```
 
-`init` instala lo que detecta en tu equipo: SpatiaLite, el add-in de ArcGIS Pro, la extensión de ENVI y el puente de
-Metashape. Lo que pide datos tuyos (PostGIS, Supabase, Earth Engine, colab) queda como pendiente con su comando.
+`init` installs what it detects on your computer: SpatiaLite, the ArcGIS Pro add-in, the ENVI extension, and the Metashape bridge. Items that need your details (PostGIS, Supabase, Earth Engine, Colab) are left pending with the command to configure them.
 
-| Pieza | Cómo se instala |
+| Component | How to install it |
 |---|---|
-| **Plugin de QGIS** | Desde QGIS: *Complementos → Administrar e instalar → «AtlasGeo AI»*. Encuentra AtlasGeo solo. |
-| **Add-in de ArcGIS Pro** | `atlasgeo arcgis install-addin` (también en `init`) |
-| **Extensión de ENVI** | `atlasgeo envi install-extension` (también en `init`) |
-| **Puente de Metashape** | `atlasgeo metashape install-bridge` (también en `init`) |
-| **Plugin de RustGIS** | `atlasgeo rustgis install-plugin` |
+| **QGIS plugin** | From QGIS: *Plugins → Manage and Install Plugins → “AtlasGeo AI”*. It finds AtlasGeo automatically. |
+| **ArcGIS Pro add-in** | `atlasgeo arcgis install-addin` (also run by `init`) |
+| **ENVI extension** | `atlasgeo envi install-extension` (also run by `init`) |
+| **Metashape bridge** | `atlasgeo metashape install-bridge` (also run by `init`) |
+| **RustGIS plugin** | `atlasgeo rustgis install-plugin` |
 
-**Extras** (no todos los necesitan):
+**Extras** (not everyone needs them):
 
-| Extra | Para qué | Comando |
+| Extra | Purpose | Command |
 |---|---|---|
-| `lidar` | Nubes `.las`/`.laz` y ML en GPU NVIDIA (laspy, lazrs, xgboost) | `uv tool install --force "atlasgeo-ai[lidar]"` |
-| `lidar-pdal` | API de Python de PDAL (necesita `libpdal` nativo) | `uv tool install --force "atlasgeo-ai[lidar-pdal]"` |
+| `lidar` | `.las`/`.laz` point clouds and ML on NVIDIA GPUs (laspy, lazrs, xgboost) | `uv tool install --force "atlasgeo-ai[lidar]"` |
+| `lidar-pdal` | PDAL Python API (requires native `libpdal`) | `uv tool install --force "atlasgeo-ai[lidar-pdal]"` |
 
-Rasters, geopandas, scikit-learn y STAC vienen incluidos. Con el extra `lidar`, la GPU NVIDIA se detecta sola. El
-ejecutable `pdal` se busca en `ATLASGEO_PDAL_EXE`, el PATH, tu QGIS/OSGeo4W y conda.
+Rasters, geopandas, scikit-learn, and STAC support are included. With the `lidar` extra, NVIDIA GPUs are detected automatically. The `pdal` executable is searched for in `ATLASGEO_PDAL_EXE`, PATH, your QGIS/OSGeo4W installation, and conda.
 
-**Desinstalar:** `atlasgeo uninstall` (quita AtlasGeo de los clientes LLM, cierra el gateway y desinstala). Tus datos en
-`~/.atlasgeo` no se borran.
+**Uninstall:** `atlasgeo uninstall` (removes AtlasGeo from LLM clients, stops the gateway, and uninstalls it). Your data in `~/.atlasgeo` is not deleted.
 
-## Cómo trabaja
+## How It Works
 
-1. **Consulta primero.** Busca en el cerebro y en las herramientas si la tarea ya existe.
-2. **Reutiliza.** Si hay una tool, un script o un workflow, lo ejecuta con tus parámetros.
-3. **Busca el algoritmo**. Busca el algoritmo nativo del servidor MCP
-3. **Crea solo si hace falta.** Escribe el código y lo valida en el sandbox.
-4. **Se corrige.** Ante un fallo analiza el error y reintenta hasta 3 veces antes de reportarlo.
-5. **Aprende.** El linaje queda en un registro; al cerebro van las lecciones y los errores, conectados a lo que tratan.
+1. **Check first.** Search the brain and tools to see whether the task already exists.
+2. **Reuse.** If a tool, script, or workflow exists, run it with your parameters.
+3. **Find an algorithm.** Look for the native algorithm in the MCP server.
+4. **Create only if needed.** Write code and validate it in the sandbox.
+5. **Correct errors.** Analyze failures and retry up to three times before reporting them.
+6. **Learn.** Record lineage in a log; save lessons and errors to the brain, connected to the relevant items.
 
-| Pieza | Qué es |
+| Component | What it is |
 |---|---|
-| **Workspace** | Carpeta de un proyecto. Cada sesión elige o crea uno antes de trabajar; los productos se guardan ahí (`outputs/`). |
-| **Biblioteca global** | Carpetas de datos que sirven a cualquier workspace (DEM, imágenes, nubes, shp, csv, xlsx, scripts, etc). Solo lectura; no se copian. |
-| **Cerebro** | Grafo con dos capas: **BASE** (skills y documentos del proyecto) y **APRENDIZAJE** (lo tuyo: lecciones, errores, referencias a tus tools y workflows). |
-| **Sandbox** | El código del LLM se revisa antes de ejecutarse y corre con límites ([Seguridad](#seguridad-sandbox-y-límites)). |
-| **Gateway** | Un daemon compartido: varias ventanas y clientes, un solo árbol de backends. |
-| **Panel web** | Estado, flujo en vivo, cerebro, workspaces, bases, LiDAR, Earth Engine, Colab y workflows. Solo `127.0.0.1`. |
+| **Workspace** | A project folder. Each session selects or creates one before working; outputs are saved there (`outputs/`). |
+| **Global library** | Data folders shared by any workspace (DEM, imagery, point clouds, shapefiles, CSV, XLSX, scripts, and more). Read-only; files are not copied. |
+| **Brain** | A graph with two layers: **BASE** (project skills and documents) and **LEARNING** (your lessons, errors, and references to your tools and workflows). |
+| **Sandbox** | LLM code is reviewed before running and runs with limits ([Security](#security-sandbox-and-limits)). |
+| **Gateway** | One shared daemon for multiple windows and clients, with one backend tree. |
+| **Web panel** | Status, live workflow, brain, workspaces, databases, LiDAR, Earth Engine, Colab, and workflows. Listens only on `127.0.0.1`. |
 
-**Qué se guarda y dónde:**
+**What is saved and where:**
 
-| Lo que se repite | Dónde queda |
+| Reusable item | Where it goes |
 |---|---|
-| Un proceso de QGIS, ArcGIS Pro, Metashape o RustGIS | **Tool** en la caja AtlasGeo-AI de su programa ([Tools](#tools-atlasgeo-ai)) |
-| Un flujo de varios pasos | **Workflow** ([Workflows](#workflows)) |
-| Un script de otro servidor | Solo si lo pides: en la **carpeta de scripts** de tu Biblioteca (*Biblioteca → Usar para scripts*), subcarpeta `<servidor>/` |
-| Código de un solo uso | No se guarda; si dejó una lección, va al cerebro |
+| A process for QGIS, ArcGIS Pro, Metashape, or RustGIS | A **tool** in that program's AtlasGeo-AI toolbox ([Tools](#atlasgeo-ai-tools)) |
+| A multi-step process | A **workflow** ([Workflows](#workflows)) |
+| A script for another server | Only if you ask: in your Library's **script folder** (*Library → Use for scripts*), under `<server>/` |
+| One-off code | Not saved; any resulting lesson goes to the brain |
 
 <details>
-<summary><b>Tu perfil: <code>~/.atlasgeo</code></b></summary>
+<summary><b>Your profile: <code>~/.atlasgeo</code></b></summary>
 
-| Carpeta | Contenido |
+| Folder | Contents |
 |---|---|
-| `.env`, `atlasgeo_config.json` | Rutas de programas, bases y conexiones registradas, ajustes de Earth Engine y Colab |
-| `biblioteca/` | Registro de la biblioteca global (tus carpetas), modelos LiDAR, respaldos de bases |
-| `binarios/` | `mod_spatialite` y el cliente JS de Earth Engine |
-| `brain_learning/` | Tu cerebro de aprendizaje |
-| `cache/` | Catálogos descargados (se pueden borrar) |
-| `gateway/` | Estado en ejecución: daemon, puentes, sesiones |
-| `logs/` | Un log por servidor y el linaje (`lineage.jsonl`) |
-| `skills/`, `tools/`, `workflows/`, `workspace/` | Skills, tools por programa, registro de workflows y de workspaces |
+| `.env`, `atlasgeo_config.json` | Program paths, databases, registered connections, Earth Engine and Colab settings |
+| `biblioteca/` | Global library registry (your folders), LiDAR models, database backups |
+| `binarios/` | `mod_spatialite` and the Earth Engine JavaScript client |
+| `brain_learning/` | Your learning brain |
+| `cache/` | Downloaded catalogs (safe to delete) |
+| `gateway/` | Runtime state: daemon, bridges, sessions |
+| `logs/` | One log per server and lineage (`lineage.jsonl`) |
+| `skills/`, `tools/`, `workflows/`, `workspace/` | Skills, per-program tools, workflow registry, and workspace registry |
 
 </details>
 
-## Seguridad: sandbox y límites
+## Security: Sandbox and Limits
 
-El LLM programa solo como último recurso, y lo que escribe pasa por controles antes de ejecutarse.
+The LLM writes code only as a last resort. Anything it writes passes checks before it runs.
 
-| Control | Qué hace |
+| Control | What it does |
 |---|---|
-| **Primero reutilizar** | El gateway rechaza `run_qgis_code`, `run_arcpy_code`, `run_idl_code`, `run_metashape_code`, `gee_run_code`, `colab_run_code` y `validate_script` si el LLM no buscó antes una tool, un script o un algoritmo nativo |
-| **Revisión del código (AST)** | Antes de ejecutar, bloquea `eval`/`exec`, `os.system`, `subprocess`, importaciones dinámicas, `ctypes`, sockets (salvo que el script declare `# NETWORK: yes`) y borrados con rutas absolutas o `..`. Aplica a `validate_script`, scripts guardados, `run_qgis_code` y `run_arcpy_code` |
-| **Sandbox** (`validate_script`) | Carpeta temporal propia, entorno sin credenciales ni rutas del repo, y se borra al terminar |
-| **Límites** | Tiempo 60 s (máx. 300), CPU 60 s, RAM 512 MB y salida 500 KB; al pasarse, se cierra el proceso y sus hijos |
-| **Tools probadas** | Una tool se guarda solo si funciona con datos de prueba (`test_parameters`); en Metashape la prueba abre tu `.psx` en solo lectura |
-| **Workspaces** | Solo se escribe dentro de tus workspaces; nunca sobre los datos originales |
-| **Bases globales** | Escribirlas exige tu autorización explícita y deja un respaldo antes |
-| **Acciones destructivas** | Borrar, sobrescribir o cerrar programas pide confirmación |
+| **Reuse first** | The gateway rejects `run_qgis_code`, `run_arcpy_code`, `run_idl_code`, `run_metashape_code`, `gee_run_code`, `colab_run_code`, and `validate_script` if the LLM has not first searched for a tool, script, or native algorithm. |
+| **Code review (AST)** | Before execution, blocks `eval`/`exec`, `os.system`, `subprocess`, dynamic imports, `ctypes`, sockets (unless the script declares `# NETWORK: yes`), and deletions using absolute paths or `..`. Applies to `validate_script`, saved scripts, `run_qgis_code`, and `run_arcpy_code`. |
+| **Sandbox** (`validate_script`) | Isolated temporary folder and environment without credentials or repository paths; removed when the run finishes. |
+| **Limits** | 60 s runtime (max 300), 60 s CPU, 512 MB RAM, and 500 KB output. On a limit, the process and its children are stopped. |
+| **Tested tools** | A tool is saved only if it works with test data (`test_parameters`); in Metashape, the test opens your `.psx` read-only. |
+| **Workspaces** | Writes only inside your workspaces, never over original data. |
+| **Global databases** | Writing requires your explicit authorization and creates a backup first. |
+| **Destructive actions** | Deleting, overwriting, or closing programs requires confirmation. |
 
-> **Límite honesto:** el sandbox no aísla del sistema operativo. El código corre con tu usuario y podría leer archivos
-> o usar la red; la revisión AST es una barrera de mejor esfuerzo, no un contenedor. Revisa el código antes de
-> guardarlo como tool, y en especial el que importes de terceros (`atlasgeo tools import`).
+> **Honest limitation:** the sandbox does not isolate code from the operating system. Code runs as your user and could read files or use the network; AST review is a best-effort barrier, not a container. Review code before saving it as a tool, especially code imported from third parties (`atlasgeo tools import`).
 
-Los límites se ajustan en el `.env`: `ATLASGEO_SANDBOX_TIMEOUT`, `ATLASGEO_SANDBOX_MAX_TIMEOUT`,
-`ATLASGEO_SANDBOX_CPU_SECONDS`, `ATLASGEO_SANDBOX_MEM_MB`, `ATLASGEO_SANDBOX_MAX_OUTPUT_BYTES`.
+Limits can be adjusted in `.env`: `ATLASGEO_SANDBOX_TIMEOUT`, `ATLASGEO_SANDBOX_MAX_TIMEOUT`, `ATLASGEO_SANDBOX_CPU_SECONDS`, `ATLASGEO_SANDBOX_MEM_MB`, and `ATLASGEO_SANDBOX_MAX_OUTPUT_BYTES`.
 
-## Software compatible
+## Supported Software
 
-| Software | Qué hace | Modo |
+| Software | What it does | Mode |
 |---|---|---|
-| [**QGIS**](#qgis) | Processing, capas, simbología, etiquetas y layouts | En vivo (plugin) o sin ventana |
-| [**ArcGIS Pro**](#arcgis-pro) | Cualquier herramienta de `arcpy`, simbología y layouts | En vivo (add-in) o sin ventana |
-| [**ENVI / IDL**](#envi) | ~240 tareas nativas de teledetección | En vivo (extensión) o sin ventana |
-| [**Metashape**](#agisoft-metashape) | Fotogrametría completa y toda la API | En vivo (puente) o sin ventana |
-| [**Earth Engine**](#google-earth-engine) | Todo el catálogo de GEE, cálculo en la nube de Google | Nube |
-| [**Colab**](#google-colab) | Python pesado en tu máquina gratuita de Colab | Nube |
-| [**Catálogos STAC**](#catálogos-stac) | Buscar y descargar Sentinel, Landsat, HLS, MODIS, DEM | Sin cuenta |
-| [**LiDAR**](#lidar) | Clasificación de nubes LAS/LAZ y MDT/DSM/CHM | Local (extra) |
-| [**Bases de datos**](#bases-de-datos) | SpatiaLite, GeoPackage, Geodatabase, PostGIS, Supabase | Local o servidor |
-| [**RustGIS**](#rustgis) | Trabaja en la ventana abierta de RustGIS | En vivo |
+| [**QGIS**](#qgis) | Processing, layers, symbology, labels, and layouts | Live (plugin) or windowless |
+| [**ArcGIS Pro**](#arcgis-pro) | Any `arcpy` tool, symbology, and layouts | Live (add-in) or windowless |
+| [**ENVI / IDL**](#envi) | About 240 native remote sensing tasks | Live (extension) or windowless |
+| [**Metashape**](#agisoft-metashape) | Full photogrammetry and the complete API | Live (bridge) or windowless |
+| [**Earth Engine**](#google-earth-engine) | The full GEE catalog and Google's cloud computing | Cloud |
+| [**Colab**](#google-colab) | Heavy Python workloads on your free Colab instance | Cloud |
+| [**STAC catalogs**](#stac-catalogs) | Search and download Sentinel, Landsat, HLS, MODIS, and DEM data | No account |
+| [**LiDAR**](#lidar) | LAS/LAZ point cloud classification and DTM/DSM/CHM | Local (extra) |
+| [**Databases**](#databases) | SpatiaLite, GeoPackage, Geodatabase, PostGIS, and Supabase | Local or server |
+| [**RustGIS**](#rustgis) | Work in the open RustGIS window | Live |
 
-Cada servidor sigue el mismo patrón: **buscar → ver parámetros → ejecutar**, y el código propio solo como último
-recurso. Los parámetros y lo que devuelve cada tool de procesamiento: [HERRAMIENTAS.md](HERRAMIENTAS.md).
+Each server follows the same pattern: **search → inspect parameters → run**. Custom code is the last resort. See [TOOLS.md](/TOOLS.md) for processing tools, their parameters, and return values.
 
 ### QGIS
 
-El plugin **AtlasGeo AI** abre un servidor local (`127.0.0.1`, con token) dentro de QGIS 3.22+ y QGIS 4+. Sin QGIS
-abierto, AtlasGeo usa QGIS sin ventana.
+The **AtlasGeo AI** plugin opens a local server (`127.0.0.1`, with a token) inside QGIS 3.22+ and QGIS 4+. When QGIS is not open, AtlasGeo uses QGIS without a window.
 
-| Tarea | Herramientas |
+| Task | Tools |
 |---|---|
-| Buscar y ejecutar algoritmos de Processing | `search_geoprocessing_tools` · `get_algorithm_details` · `run_processing` (en segundo plano: QGIS no se congela) |
-| Cargar y leer datos | `load_layer_from_path` · `load_layers` · `load_postgis_layer` · `get_project_context` · `get_layer_features` · `get_raster_info` |
-| Dar formato | `set_vector_symbology` · `set_raster_style` · `set_vector_labels` · `zoom_to_layer` |
-| Mapa impreso | `create_qgis_layout` · `add_qgis_layout_item` · `add_qgis_map_grid` · `export_qgis_layout` · `export_map_image` |
-| Guardar | `export_layers_to_gpkg` (varios vectores en un GeoPackage) · `save_project` · `remove_temporary_layers` |
-| Modelos y tools | `qgis_run_model` (`.model3`) · `save_atlasgeo_tool` |
-| Último recurso | `run_qgis_code` |
+| Search and run Processing algorithms | `search_geoprocessing_tools` · `get_algorithm_details` · `run_processing` (runs in the background so QGIS does not freeze) |
+| Load and read data | `load_layer_from_path` · `load_layers` · `load_postgis_layer` · `get_project_context` · `get_layer_features` · `get_raster_info` |
+| Format layers | `set_vector_symbology` · `set_raster_style` · `set_vector_labels` · `zoom_to_layer` |
+| Print layout | `create_qgis_layout` · `add_qgis_layout_item` · `add_qgis_map_grid` · `export_qgis_layout` · `export_map_image` |
+| Save | `export_layers_to_gpkg` (multiple vectors in one GeoPackage) · `save_project` · `remove_temporary_layers` |
+| Models and tools | `qgis_run_model` (`.model3`) · `save_atlasgeo_tool` |
+| Last resort | `run_qgis_code` |
 
-- **Pasos intermedios sin archivos:** las salidas `TEMPORARY_OUTPUT` quedan como capas temporales del proyecto y su id
-  sirve de entrada al paso siguiente. Solo el producto final va a disco.
-- **PostGIS sin exportar:** `load_postgis_layer` usa la conexión guardada en QGIS; la contraseña nunca sale de QGIS.
-- En el plugin: atajo **Ctrl+Alt+K** (paleta de comandos), puerto y auto-inicio en el menú del botón.
+- **Intermediate steps without files:** `TEMPORARY_OUTPUT` results remain as temporary project layers, and their IDs can be passed to the next step. Only the final product is written to disk.
+- **PostGIS without exporting:** `load_postgis_layer` uses the connection saved in QGIS; the password never leaves QGIS.
+- In the plugin, use **Ctrl+Alt+K** for the command palette. Configure the port and auto-start from the button menu.
 
 ### ArcGIS Pro
 
-Solo Windows. Pro 3.3 o superior.
+Windows only. Pro 3.3 or newer.
 
-| | **Geoproceso con `arcpy`** | **Puente en vivo (add-in)** |
+| | **Geoprocessing with `arcpy`** | **Live bridge (add-in)** |
 |---|---|---|
-| Necesita | Pro instalado y con licencia (no abierto) | Pro **abierto** con el add-in *AtlasGeo AI Bridge* |
-| Corre | En segundo plano, con el Python de tu Pro | Dentro de tu sesión: ves los cambios al instante |
-| Para qué | Cualquier herramienta de geoprocesamiento | Capas, simbología, etiquetas, layouts, guardar |
+| Requires | Pro installed and licensed (it does not need to be open) | Pro **open** with the *AtlasGeo AI Bridge* add-in |
+| Runs | In the background, using your Pro Python | Inside your session; changes appear immediately |
+| For | Any geoprocessing tool | Layers, symbology, labels, layouts, and saving |
 
-| Tarea | Herramientas |
+| Task | Tools |
 |---|---|
-| Cualquier herramienta de `arcpy` | `list_arcpy_toolboxes` · `search_arcpy_tools` · `get_arcpy_tool_details` · `run_arcpy_tool` (reserva Spatial, 3D, Image Analyst) |
-| Operaciones frecuentes | `buffer_features` · `clip_features` · `project_features` · `create_feature_class` · `copy_dataset` · `define_raster_projection` · `georeference_raster` |
-| Proyectos `.aprx` | `list_map_layers` · `repair_data_sources` · `export_layout` (PDF, PNG, JPEG, TIFF) |
-| Tu mapa abierto | `load_layers_in_arcgis` (encima del mapa base) · `set_layer_symbology` · `set_raster_symbology` · `set_layer_labels` · `zoom_to_layer_arcgis` |
-| Mapa impreso | `create_arcgis_layout` · `add_map_surround` (leyenda, norte, escala) · `add_layout_text` · `add_map_grid` |
-| Guardar y cerrar | `save_arcgis_project` · `close_arcgis_pro` (pide confirmación) · `export_layers_to_gpkg` |
-| Modelos y tools | `arcgis_run_model` (`.atbx`/`.tbx`) · `save_atlasgeo_tool_arcgis` · `run_arcpy_code` (último recurso) |
-| Diagnóstico | `health_check` · `ping_arcpy` · `arcgis_bridge_status` |
+| Any `arcpy` tool | `list_arcpy_toolboxes` · `search_arcpy_tools` · `get_arcpy_tool_details` · `run_arcpy_tool` (reserves Spatial, 3D, and Image Analyst) |
+| Common operations | `buffer_features` · `clip_features` · `project_features` · `create_feature_class` · `copy_dataset` · `define_raster_projection` · `georeference_raster` |
+| `.aprx` projects | `list_map_layers` · `repair_data_sources` · `export_layout` (PDF, PNG, JPEG, TIFF) |
+| Your open map | `load_layers_in_arcgis` (above the basemap) · `set_layer_symbology` · `set_raster_symbology` · `set_layer_labels` · `zoom_to_layer_arcgis` |
+| Print layout | `create_arcgis_layout` · `add_map_surround` (legend, north arrow, scale) · `add_layout_text` · `add_map_grid` |
+| Save and close | `save_arcgis_project` · `close_arcgis_pro` (asks for confirmation) · `export_layers_to_gpkg` |
+| Models and tools | `arcgis_run_model` (`.atbx`/`.tbx`) · `save_atlasgeo_tool_arcgis` · `run_arcpy_code` (last resort) |
+| Diagnostics | `health_check` · `ping_arcpy` · `arcgis_bridge_status` |
 
-- Las etiquetas y textos llevan **halo blanco** por defecto (`halo_color`, `halo_size` o `halo=false`).
-- Un `.gpkg` de destino que no existe se crea solo. Los shapefile no admiten enteros de 64 bits: usa `.gdb` o `.gpkg`.
-- Sin el puente, `load_layers_in_arcgis` escribe un `.aprx` y lo abre en Pro.
-- Borrar o sobrescribir pide confirmación, y solo se escribe en tus workspaces.
+- Labels and text use a **white halo** by default (`halo_color`, `halo_size`, or `halo=false`).
+- A destination `.gpkg` is created if it does not exist. Shapefiles do not support 64-bit integers; use `.gdb` or `.gpkg`.
+- Without the bridge, `load_layers_in_arcgis` writes an `.aprx` and opens it in Pro.
+- Deleting or overwriting asks for confirmation. Writes are limited to your workspaces.
 
-| Tu Pro | Add-in | Incluido |
+| Your Pro version | Add-in | Included |
 |---|---|---|
-| 3.3 o superior | `AtlasBridge_net8.esriAddinX` (.NET 8) | Sí |
-| 3.1 – 3.2 | `AtlasBridge_net6.esriAddinX` (.NET 6) | No: se compila en un equipo con ese Pro |
+| 3.3 or newer | `AtlasBridge_net8.esriAddinX` (.NET 8) | Yes |
+| 3.1–3.2 | `AtlasBridge_net6.esriAddinX` (.NET 6) | No: it must be compiled on a computer with that Pro version |
 
-`atlasgeo arcgis install-addin` elige el correcto. Tras instalarlo, **reinicia Pro**. Si `arcgis_bridge_status` dice
-*desactualizado*, reinstálalo.
+`atlasgeo arcgis install-addin` chooses the correct add-in. **Restart Pro** after installing it. If `arcgis_bridge_status` reports *outdated*, reinstall it.
 
 ### ENVI
 
-Usa el catálogo nativo de tareas de ENVI (`ENVITask`), leído de tu instalación sin abrir ENVI (240 tareas en 5.6).
+Uses ENVI's native task catalog (`ENVITask`), read from your installation without opening ENVI (240 tasks in version 5.6).
 
-| | **Tu ENVI** | **Abierto por AtlasGeo** | **Sin ventana** |
+| | **Your ENVI** | **Opened by AtlasGeo** | **Windowless** |
 |---|---|---|---|
-| Cuándo | ENVI abierto con la extensión *AtlasGeo Bridge* | No hay ENVI abierto | `ENVI_PERSISTENT=0` en el `.env` |
-| Cómo se ve | En tu ventana | ENVI sin IDL Workbench | Un ENVI por llamada |
-| Cerrar | AtlasGeo nunca lo cierra | `envi_close_session` | Solo |
+| When | ENVI is open with the *AtlasGeo Bridge* extension | ENVI is not open | `ENVI_PERSISTENT=0` in `.env` |
+| What you see | Your window | ENVI without IDL Workbench | A new ENVI process per call |
+| Closing | AtlasGeo never closes it | `envi_close_session` | Only the current session |
 
-| Herramienta | Qué hace |
+| Tool | What it does |
 |---|---|
-| `envi_check` | Versión, tareas clave (FLAASH, QUAC, DOS), sesión y extensión. Llámala primero. |
-| `search_envi_tasks` · `get_envi_task_details` · `run_envi_task` | Buscar (mejor en inglés), ver parámetros y ejecutar |
-| `envi_display` | Abre rasters en la vista de ENVI |
-| `envi_run_model` | Ejecuta un modelo de ENVI Modeler (`.model`) |
-| `prepare_landsat_for_envi` | Copia del MTL de Landsat 9 como Landsat 8, para ENVI que no lo reconoce |
-| `run_idl_code` | IDL libre (último recurso) |
-| `envi_open_session` · `envi_close_session` | Abre o cierra la sesión de AtlasGeo |
+| `envi_check` | Checks the version, key tasks (FLAASH, QUAC, DOS), session, and extension. Run it first. |
+| `search_envi_tasks` · `get_envi_task_details` · `run_envi_task` | Search (English works best), inspect parameters, and run a task |
+| `envi_display` | Opens rasters in the ENVI view |
+| `envi_run_model` | Runs an ENVI Modeler model (`.model`) |
+| `prepare_landsat_for_envi` | Copies a Landsat 9 MTL as Landsat 8 metadata for ENVI versions that do not recognize it |
+| `run_idl_code` | Unrestricted IDL code (last resort) |
+| `envi_open_session` · `envi_close_session` | Opens or closes the AtlasGeo session |
 
-- **Salidas seguras:** sin ruta van a `envi_outputs/` junto a la entrada; nunca sobrescribe sin `overwrite=true` ni
-  escribe sobre una entrada.
-- **FLAASH no existe como tarea en ENVI 5.6:** usa QUAC o DOS.
-- **Un pedido a la vez:** mientras corre una tarea, ENVI no responde. Si supera el `timeout`, AtlasGeo no lo mata.
-- **`run_idl_code`, una sentencia por línea** (ENVI corre en modo runtime). Bloques en una línea:
-  `if n gt 0 then begin & a = 1 & endif`.
-- **Landsat Collection 2 en ENVI 5.6.0:** no abre su MTL. Usa `BuildBandStack` + `ApplyGainOffset` con los coeficientes
-  del MTL, o edita una copia del MTL (`GROUP = LANDSAT_METADATA_FILE` → `END_GROUP =L1_METADATA_FILE`).
-- **Paletas:** para índices con colores y leyenda usa la tarea `ColorSliceClassification`.
-- **La extensión** añade *AtlasGeo Bridge (conectar/desconectar)* al menú de extensiones. Si AtlasGeo abre ENVI y falta,
-  la instala antes. `bridge_alive: False` con ENVI cerrado es normal.
+- **Safe outputs:** without an output path, files go to `envi_outputs/` beside the input. It never overwrites without `overwrite=true` or writes over an input.
+- **FLAASH is not an ENVI 5.6 task:** use QUAC or DOS.
+- **One request at a time:** ENVI does not respond while a task is running. If it exceeds `timeout`, AtlasGeo does not kill it.
+- **`run_idl_code` takes one statement per line** (ENVI runs in runtime mode). Put blocks on one line: `if n gt 0 then begin & a = 1 & endif`.
+- **Landsat Collection 2 in ENVI 5.6.0:** ENVI cannot open its MTL. Use `BuildBandStack` + `ApplyGainOffset` with coefficients from the MTL, or edit a copy of the MTL (`GROUP = LANDSAT_METADATA_FILE` → `END_GROUP =L1_METADATA_FILE`).
+- **Color palettes:** use `ColorSliceClassification` for indices that need colors and a legend.
+- **The extension** adds *AtlasGeo Bridge (connect/disconnect)* to the extensions menu. If AtlasGeo opens ENVI and the extension is missing, it installs it first. `bridge_alive: False` when ENVI is closed is normal.
 
-| ENVI | Estado |
+| ENVI version | Status |
 |---|---|
-| 5.6 (IDL 8.8) | **Probado** |
-| 5.7, 6.x | Debería funcionar (el `.sav` es compatible hacia adelante); no probado |
-| 5.5 o anterior | Recompila la extensión: `python atlasgeo_ai/builtin_mcps/envi/bridge/build.py` |
-| ENVI Classic | No compatible |
+| 5.6 (IDL 8.8) | **Tested** |
+| 5.7, 6.x | Should work (the `.sav` is forward-compatible); not tested |
+| 5.5 or older | Rebuild the extension: `python atlasgeo_ai/builtin_mcps/envi/bridge/build.py` |
+| ENVI Classic | Not supported |
 
-Variables opcionales del `.env`: `ENVI_HOME`, `ENVI_IDL_EXE`, `ENVI_TASK_DIRS`, `ENVI_USER_EXTENSIONS_DIR`,
-`ENVI_PERSISTENT=0`.
+Optional `.env` variables: `ENVI_HOME`, `ENVI_IDL_EXE`, `ENVI_TASK_DIRS`, `ENVI_USER_EXTENSIONS_DIR`, `ENVI_PERSISTENT=0`.
 
 ### Agisoft Metashape
 
-Metashape Pro completo y toda su API. Se detecta en `Program Files\Agisoft\Metashape*` (o `METASHAPE_EXE`). Probado
-con 2.2.1.
+Full Metashape Pro and its API. Detected in `Program Files\Agisoft\Metashape*` (or via `METASHAPE_EXE`). Tested with version 2.2.1.
 
-| | **Tu ventana** | **Sin ventana** |
+| | **Your window** | **Windowless** |
 |---|---|---|
-| Cuándo | Metashape abierto con el puente *AtlasGeo Bridge* | Sin ventana conectada, o si lo pides (`target`) |
-| Seguridad | Nunca descarta cambios ni cierra tu ventana | No toca tu ventana |
+| When | Metashape is open with the *AtlasGeo Bridge* | No connected window, or when requested with `target` |
+| Safety | Never discards changes or closes your window | Does not touch your window |
 
-| Tarea | Herramientas |
+| Task | Tools |
 |---|---|
-| Diagnóstico y sesión | `metashape_check` · `metashape_open_session` · `list_photos` |
-| Proyectos | `metashape_project_info` · `metashape_open_project` · `metashape_create_project` · `metashape_import_raster` |
-| Procesar | `metashape_run_stage` (add_photos, align, optimize, depth_maps, point_cloud, mesh, texture, tiled_model, dem, orthomosaic, classify_ground, export) · `process_photos` (todo de una vez) |
-| Jobs largos | `get_job_status` · `list_jobs` · `cancel_job` |
-| Tus workflows | `metashape_run_workflow` (el `.xml` de tu *Batch Process*, tal cual, retomable) |
-| Puntos de control | `metashape_import_markers` · `metashape_detect_markers` · `metashape_quality` (RMSE de control y chequeo) |
-| Multiespectral | `metashape_calibrate_reflectance` · `metashape_export_index` · `metashape_export_bands` |
-| Toda la API | `search_metashape_api` · `get_metashape_api_details` · `call_metashape_method` · `run_metashape_code` |
+| Diagnostics and session | `metashape_check` · `metashape_open_session` · `list_photos` |
+| Projects | `metashape_project_info` · `metashape_open_project` · `metashape_create_project` · `metashape_import_raster` |
+| Processing | `metashape_run_stage` (add_photos, align, optimize, depth_maps, point_cloud, mesh, texture, tiled_model, dem, orthomosaic, classify_ground, export) · `process_photos` (all at once) |
+| Long-running jobs | `get_job_status` · `list_jobs` · `cancel_job` |
+| Your workflows | `metashape_run_workflow` (your *Batch Process* `.xml`, unchanged and resumable) |
+| Control points | `metashape_import_markers` · `metashape_detect_markers` · `metashape_quality` (control-point RMSE and checks) |
+| Multispectral | `metashape_calibrate_reflectance` · `metashape_export_index` · `metashape_export_bands` |
+| Full API | `search_metashape_api` · `get_metashape_api_details` · `call_metashape_method` · `run_metashape_code` |
 | Tools | `save_atlasgeo_tool_metashape` · `run_metashape_tool` |
 
-**Coordenadas y alturas** (*Workspaces → Configuración → Fotogrametría*):
+**Coordinates and elevations** (*Workspaces → Settings → Photogrammetry*):
 
-| Opción | Cuándo |
+| Option | When to use it |
 |---|---|
-| **Solo UTM** (por defecto) | Las alturas quedan como vienen en las fotos |
-| **UTM + EGM2008** | Tus fotos traen altura **elipsoidal** y necesitas cotas sobre el nivel del mar |
-| **Calibración fija** | Vuelos solo nadir sin puntos de control: evita que la focal aplaste el DEM |
+| **UTM only** (default) | Elevations remain as recorded in the photos. |
+| **UTM + EGM2008** | Your photos have **ellipsoidal** elevations and you need heights above sea level. |
+| **Fixed calibration** | Nadir-only flights without control points: prevents focal length from flattening the DEM. |
 
-- Las cámaras se convierten a UTM al cargarlas: el `crs_epsg` que pidas → el CRS del chunk → la zona UTM del workspace.
-- Si tu dron ya da altura sobre el nivel del mar, usa *Solo UTM*: con EGM2008 se corregiría dos veces.
-- EGM2008 va en `C:\Program Files\Agisoft\Metashape Pro\geoids\` (descarga en agisoft.com → *Geoids*).
-- **GCP:** AtlasGeo importa el CSV y detecta las dianas codificadas de Agisoft; las dianas comunes las ubicas **tú** en
-  4–6 fotos por punto. Con RTK fijo no hacen falta GCP, pero conviene dejar 2–3 de chequeo.
-- **Deriva de la focal:** si supera 25 % respecto del EXIF en un workflow, el paso falla sin guardar y pide calibración fija.
-- Para importar rasters el proyecto debe estar guardado (`.psx`).
-- Al terminar un workflow quedan junto al `.psx` el reporte PDF de Metashape y el resumen de AtlasGeo.
+- Cameras are converted to UTM when loaded: the requested `crs_epsg` → the chunk CRS → the workspace UTM zone.
+- If your drone already reports elevations above sea level, use *UTM only*; EGM2008 would apply the correction twice.
+- EGM2008 belongs in `C:\Program Files\Agisoft\Metashape Pro\geoids\` (download it from agisoft.com → *Geoids*).
+- **GCPs:** AtlasGeo imports the CSV and detects Agisoft coded targets. You must place common targets yourself in 4–6 photos per point. Fixed RTK does not require GCPs, but 2–3 check points are recommended.
+- **Focal length drift:** if it exceeds 25% relative to EXIF in a workflow, the step fails without saving and asks for fixed calibration.
+- The project must be saved as `.psx` before importing rasters.
+- When a workflow finishes, the Metashape PDF report and AtlasGeo summary are saved beside the `.psx`.
 
 ### Google Earth Engine
 
-Todo el cálculo corre en Google; a tu equipo solo llega el **resultado final**.
+All computation runs in Google. Only the **final result** reaches your computer.
 
-| Tarea | Herramientas |
+| Task | Tools |
 |---|---|
-| Estado y catálogo | `gee_status` · `gee_catalog` (ficha de cada colección: bandas, escala, calidad) · `gee_search` |
-| Analizar | `gee_run_code` (código del LLM o un script de tu Code Editor) |
-| Ver antes de bajar | `gee_preview` (capa temporal en el visor del panel) |
-| Exportar | `gee_export` (tif, COG, shp, GeoJSON, CSV, KML, GeoPackage… al workspace, Drive, Cloud Storage o asset) · `gee_task_status` · `gee_download_export` · `gee_validate_output` |
-| Assets | `gee_list_assets` · `gee_upload_asset` · `gee_delete_asset` (irreversible, se aprueba uno a uno) |
-| Scripts del Code Editor | `gee_list_code_editor_scripts` · `gee_push_script` · `gee_move_script` · `gee_delete_script` · `gee_follow_repo` |
+| Status and catalog | `gee_status` · `gee_catalog` (collection details: bands, scale, quality) · `gee_search` |
+| Analyze | `gee_run_code` (LLM-generated code or a script from your Code Editor) |
+| Preview before download | `gee_preview` (temporary layer in the panel viewer) |
+| Export | `gee_export` (TIFF, COG, Shapefile, GeoJSON, CSV, KML, GeoPackage, and more to a workspace, Drive, Cloud Storage, or asset) · `gee_task_status` · `gee_download_export` · `gee_validate_output` |
+| Assets | `gee_list_assets` · `gee_upload_asset` · `gee_delete_asset` (irreversible; approve each one) |
+| Code Editor scripts | `gee_list_code_editor_scripts` · `gee_push_script` · `gee_move_script` · `gee_delete_script` · `gee_follow_repo` |
 
-- **Recorta al AOI dentro de GEE** y reproyecta a WGS84, al UTM del workspace o al EPSG que pidas.
-- **Máscara de nubes** de cualquier sensor con su banda de calidad (o Cloud Score+ en Sentinel-2).
-- **Nodata explícito:** `-9999` fuera del AOI y bajo nubes, nunca ceros falsos.
-- **Sin análisis de fábrica:** índices, compuestos y clasificaciones se escriben en el script y se reutilizan desde ahí.
-- **Estándar de un script:** `var aoi = AOI;`, lo variable en `PARAMS` (fechas, nubes, `scale`) y el resultado en
-  `EXPORT` (`var EXPORT = {ndvi: ndvi};`).
-- **Descarga directa** hasta 48 MiB por archivo; si no cabe, sigue por Drive en `Mi unidad/AtlasGeo-AI/GEE/<nombre>/`.
-- **Vista previa:** teselas temporales de Google (caducan en horas), con la simbología del `Map.addLayer`. El inspector
-  (ⓘ) da el valor de cada capa en un punto. No se descarga nada.
-- **Subir un GeoTIFF como asset** necesita un *bucket* de Cloud Storage tuyo; los vectores no.
+- **Clip to the AOI inside GEE** and reproject to WGS84, the workspace UTM zone, or the EPSG code you specify.
+- **Cloud masking** for any sensor using its quality band (or Cloud Score+ for Sentinel-2).
+- **Explicit nodata:** `-9999` outside the AOI and under clouds; never use false zeros.
+- **No built-in analysis presets:** write indices, composites, and classifications in a script and reuse them there.
+- **Script standard:** `var aoi = AOI;`, put variable values in `PARAMS` (dates, cloud cover, `scale`), and put results in `EXPORT` (`var EXPORT = {ndvi: ndvi};`).
+- **Direct downloads** up to 48 MiB per file; larger exports continue through Drive at `My Drive/AtlasGeo-AI/GEE/<name>/`.
+- **Preview:** temporary Google tiles (expire after hours) using the `Map.addLayer` styling. The inspector (ⓘ) shows each layer's value at a point. Nothing is downloaded.
+- **Uploading a GeoTIFF as an asset** requires your own Cloud Storage bucket; vectors do not.
 
-| En el editor del panel | Qué hace |
+| In the panel editor | What it does |
 |---|---|
-| **Run** | Corre el script sobre el área del workspace y muestra cada `EXPORT` en el mapa (no descarga) |
-| **Descargar** | Corre y baja cada `EXPORT` a `<workspace>/outputs/gee/` |
-| **Exportar** | Corre y exporta cada `EXPORT` a tu Google Drive |
-| **Guardar** | Guarda en tu repositorio del Code Editor (`repo/carpeta/nombre`) |
+| **Run** | Runs the script over the workspace area and shows each `EXPORT` on the map (does not download it). |
+| **Download** | Runs the script and downloads each `EXPORT` to `<workspace>/outputs/gee/`. |
+| **Export** | Runs the script and exports each `EXPORT` to your Google Drive. |
+| **Save** | Saves it in your Code Editor repository (`repo/folder/name`). |
 
-**Conectar:** *Datos → Earth Engine → Conexión → Conectar con Google* (o `atlasgeo gee login`), luego tu proyecto de
-Google Cloud (`atlasgeo gee project <id>` y `atlasgeo gee verify`). El código de Earth Engine se escribe en **JavaScript**
-(como en el Code Editor): necesita [Node.js](https://nodejs.org) y `atlasgeo gee install-js` (o el botón *Instalar cliente JS*).
-Repositorios del Code Editor y tools de JS: [COMANDOS.md](COMANDOS.md#google-earth-engine-gee).
+**Connect:** *Data → Earth Engine → Connection → Connect with Google* (or `atlasgeo gee login`), then set your Google Cloud project (`atlasgeo gee project <id>` and `atlasgeo gee verify`). Earth Engine code is written in **JavaScript**, as in the Code Editor. It needs [Node.js](https://nodejs.org) and `atlasgeo gee install-js` (or the *Install JS client* button). See [COMMANDS.md](/COMMANDS.md#google-earth-engine-gee) for Code Editor repositories and JavaScript tools.
 
 ### Google Colab
 
-Python en **tu** máquina de Colab (basta la cuenta gratuita): análisis espacial, estadística, modelos y Earth Engine
-en Python.
+Python on **your** Colab instance (a free account is enough) for spatial analysis, statistics, models, and Earth Engine in Python.
 
-| Qué | Cómo |
+| Feature | How it works |
 |---|---|
-| **Una máquina compartida** | Tú (panel), el LLM y los workflows usan el mismo kernel; las variables siguen vivas |
-| **Salidas como en Colab** | Texto, errores, gráficos, tablas y mapas en *Teledetección → Colab* |
-| **Celdas de texto** | Markdown entre el código, para que el cuaderno se lea como informe |
-| **Archivos de la máquina** | Navega, sube entradas y baja productos a `outputs/colab` sin sobrescribir |
-| **CPU, GPU o TPU** | Según tu cuenta; el LLM usa CPU salvo que le permitas más |
-| **Apagado automático** | Tras 30 min sin uso (configurable) y al cerrar el panel |
-| **Tus datos al kernel** | «＋ Capa»: de tus bases (solo el subconjunto que filtras), un workspace o la biblioteca, ya en el UTM del workspace |
-| **De vuelta a tu SIG** | «Capas» baja una capa a `outputs/colab` y la abre en QGIS o ArcGIS Pro |
-| **Avisos geoespaciales** | CRS distintos, capa sin CRS, medidas en grados o geometrías inválidas |
-| **Informe técnico** | HTML con texto, código, resultados y linaje, listo para PDF |
-| **De cuaderno a tool** | Las celdas que funcionaron, como tool con `PARAMS` en `~/.atlasgeo/tools/colab` |
-| **Earth Engine listo** | Cada kernel trae `ee` inicializado con tu proyecto |
+| **One shared machine** | You (the panel), the LLM, and workflows use the same kernel; variables stay alive. |
+| **Colab-style outputs** | Text, errors, plots, tables, and maps appear in *Remote Sensing → Colab*. |
+| **Text cells** | Markdown between code cells makes the notebook read like a report. |
+| **Machine files** | Browse, upload inputs, and download products to `outputs/colab` without overwriting. |
+| **CPU, GPU, or TPU** | Depends on your account; the LLM uses CPU unless you allow more. |
+| **Automatic shutdown** | After 30 minutes of inactivity (configurable) and when the panel closes. |
+| **Send your data to the kernel** | Use “＋ Layer” to send data from your databases (only the filtered subset), a workspace, or the library, already in the workspace UTM CRS. |
+| **Back to your GIS** | “Layers” downloads a layer to `outputs/colab` and opens it in QGIS or ArcGIS Pro. |
+| **Geospatial warnings** | Different CRSs, missing CRS, measurements in degrees, or invalid geometries. |
+| **Technical report** | HTML with text, code, results, and lineage, ready to save as PDF. |
+| **Notebook to tool** | Save successful cells as a tool with `PARAMS` in `~/.atlasgeo/tools/colab`. |
+| **Earth Engine ready** | Every kernel has `ee` initialized with your project. |
 
-**Drive** (`Mi unidad/AtlasGeo-AI/colab`): lo que guardas ahí sobrevive al apagado.
+**Drive** (`My Drive/AtlasGeo-AI/colab`): anything you save there persists after shutdown.
 
-| Acción | Qué hace |
+| Action | What it does |
 |---|---|
-| ↥ | Copia un archivo o carpeta de Drive a la máquina |
-| ⬇ | Lo baja al workspace |
-| 👁 | Oculta una carpeta en AtlasGeo (en Drive no cambia nada) |
-| Cuadernos `.ipynb` | Se guardan con sus salidas; **Nuevo**, **Abrir de Drive** o abrir en Colab web |
+| ↥ | Copies a file or folder from Drive to the machine. |
+| ⬇ | Downloads it to the workspace. |
+| 👁 | Hides a folder in AtlasGeo (does not change anything in Drive). |
+| `.ipynb` notebooks | Saved with their outputs; use **New**, **Open from Drive**, or open them in Colab web. |
 
-AtlasGeo solo ve lo que él guardó en esa carpeta y nunca sobrescribe tus originales.
+AtlasGeo only sees what it saved in that folder and never overwrites your originals.
 
-**Conectar:** *Sistema → Configuración → Google Colab → Conectar con Google* (sesión distinta a la de Earth Engine),
-habilita las APIs de Colab y Drive, y en *Teledetección → Colab* pulsa **Conectar**. Los widgets se ven y se manejan,
-pero no ejecutan callbacks de Python.
+**Connect:** *System → Settings → Google Colab → Connect with Google* (a separate session from Earth Engine), enable the Colab and Drive APIs, and click **Connect** in *Remote Sensing → Colab*. Widgets are visible and interactive, but their Python callbacks do not run.
 
-**Herramientas:** `colab_status` · `colab_connect` · `colab_run_code` · `colab_files` · `colab_upload` ·
-`colab_download` · `colab_drive_list` · `colab_drive_save` · `colab_drive_load` · `colab_drive_download` ·
-`colab_send_layer` · `colab_layers` · `colab_get_layer` · `colab_report` · `colab_save_script` · `colab_scripts` ·
-`colab_remove_script` · `colab_run_script` · `colab_interrupt` · `colab_restart` · `colab_stop`.
+**Tools:** `colab_status` · `colab_connect` · `colab_run_code` · `colab_files` · `colab_upload` · `colab_download` · `colab_drive_list` · `colab_drive_save` · `colab_drive_load` · `colab_drive_download` · `colab_send_layer` · `colab_layers` · `colab_get_layer` · `colab_report` · `colab_save_script` · `colab_scripts` · `colab_remove_script` · `colab_run_script` · `colab_interrupt` · `colab_restart` · `colab_stop`.
 
-### Catálogos STAC
+### STAC Catalogs
 
-Busca, descarga y prepara imágenes de catálogos públicos **sin cuenta**. Lee solo la ventana de tu área (COG). Los
-índices los calcula tu GIS con la skill `teledeteccion-optica-preproceso-indices`.
+Search, download, and prepare imagery from public catalogs **without an account**. It reads only the window covering your area (COG). Your GIS calculates indices using the `teledeteccion-optica-preproceso-indices` skill.
 
 | Sensor | earth-search (AWS) | Planetary Computer |
 |---|---|---|
-| Sentinel-2 L2A · L1C | ✔ · ✔ (L1C: bucket de pago) | ✔ L2A |
-| Landsat 8/9 C2 L2 · L1 | ✔ L2 (bucket de pago) | ✔ L2 · L1 |
-| Sentinel-1 GRD · RTC | ✔ GRD (bucket de pago) | ✔ GRD · RTC |
+| Sentinel-2 L2A · L1C | ✔ · ✔ (L1C: paid bucket) | ✔ L2A |
+| Landsat 8/9 C2 L2 · L1 | ✔ L2 (paid bucket) | ✔ L2 · L1 |
+| Sentinel-1 GRD · RTC | ✔ GRD (paid bucket) | ✔ GRD · RTC |
 | HLS L30 · S30 | — | ✔ |
 | MODIS | — | ✔ |
 | DEM (Copernicus, NASADEM, ALOS) | ✔ | ✔ |
 
-| Herramienta | Qué hace |
+| Tool | What it does |
 |---|---|
-| `list_stac_collections` · `search_stac` | Colecciones y escenas por zona, fechas y nubes (indica si cubre tu área) |
-| `download_assets` | Bandas recortadas al bbox, en paralelo y con la misma grilla |
-| `download_scene` | Escena completa con metadatos (MTL, SAFE) para calibrar en ENVI |
-| `apply_cloud_mask` | SCL (Sentinel-2), QA_PIXEL (Landsat), Fmask (HLS) |
-| `merge_rasters` · `clip_raster` | Mosaico (reproyecta si cambia la zona UTM) y recorte |
+| `list_stac_collections` · `search_stac` | Lists collections and scenes by area, dates, and cloud cover (reports whether a scene covers your area). |
+| `download_assets` | Downloads bands clipped to the bounding box, in parallel and on the same grid. |
+| `download_scene` | Downloads the full scene with metadata (MTL, SAFE) for calibration in ENVI. |
+| `apply_cloud_mask` | SCL (Sentinel-2), QA_PIXEL (Landsat), or Fmask (HLS). |
+| `merge_rasters` · `clip_raster` | Mosaics (reprojects if the UTM zone changes) and clips rasters. |
 
-Acepta la URL de **cualquier catálogo STAC**. Para análisis usa productos de nivel 2 (L2A, C2 L2, RTC, HLS).
+Accepts the URL of **any STAC catalog**. For analysis, use Level 2 products (L2A, C2 L2, RTC, HLS).
 
 ### LiDAR
 
-Clasifica nubes de dron o avión y genera **MDT, DSM y CHM**. Extra: `uv tool install --force "atlasgeo-ai[lidar]"`.
+Classifies drone or aircraft point clouds and creates **DTM, DSM, and CHM**. Extra: `uv tool install --force "atlasgeo-ai[lidar]"`.
 
-| Herramienta | Qué hace |
+| Tool | What it does |
 |---|---|
-| `las_info` · `point_density` · `las_preview` | Puntos, CRS, clases, densidad y vista 3D |
-| `classify_ground` (smrf, pmf, csf) · `classify_noise` · `classify_vegetation` | Clasificación clásica |
-| `classify_ml` · `train_lidar_model` · `list_lidar_models` | Machine learning (GPU NVIDIA si la hay) |
-| `generate_dem` · `canopy_height_model` | MDT/DSM por TIN y CHM |
-| `filter_points` · `clip_points` | Filtrar y recortar |
+| `las_info` · `point_density` · `las_preview` | Reports points, CRS, classes, density, and a 3D view. |
+| `classify_ground` (smrf, pmf, csf) · `classify_noise` · `classify_vegetation` | Standard classification. |
+| `classify_ml` · `train_lidar_model` · `list_lidar_models` | Machine learning (uses an NVIDIA GPU if available). |
+| `generate_dem` · `canopy_height_model` | Creates DTM/DSM using TIN and CHM. |
+| `filter_points` · `clip_points` | Filters and clips points. |
 
-| Método | Cómo | Úsalo para |
+| Cloud option | Advantages | Disadvantages |
 |---|---|---|
-| **Calibrado** | Perfila el terreno, prueba varias configuraciones de SMRF y CSF y elige la mejor por validación cruzada | El **MDT** (suelo sin puntos de control) |
-| **Machine learning** | Gradient boosting con ~30 rasgos por punto; modo auto o con un modelo entrenado | Clasificar rápido nubes parecidas a las de entrenamiento |
+| **Thinned** (default) | Fast, low RAM use | Facets at fine resolutions |
+| **Full** | Better DTM | Slower, more RAM |
+| **Tiled** (~500 m) | Bounded RAM for any cloud | Minor differences at tile edges |
 
-| Opción de nube | A favor | En contra |
+| Method | How it works | Use it for |
 |---|---|---|
-| **Adelgazada** (por defecto) | Rápida, poca RAM | Facetas a resoluciones finas |
-| **Completa** | Mejor MDT | Lenta y más RAM |
-| **Por teselas** (~500 m) | RAM acotada con cualquier nube | Diferencias mínimas en los bordes |
+| **Calibrated** | Profiles terrain, tests several SMRF and CSF settings, and chooses the best with cross-validation | The **DTM** (ground without control points) |
+| **Machine learning** | Gradient boosting with about 30 features per point; automatic mode or a trained model | Quickly classifying clouds similar to the training data |
 
-- En el panel (pestaña LiDAR) dibujas **zonas** y se procesan una a una; todo se guarda directo en el workspace, sin
-  sobrescribir. Antes comprueba disco y RAM.
-- La **resolución del MDT** debe ser igual o mayor que la separación media de los puntos de suelo (se informa al terminar).
-- **Límites:** no clasifica agua; edificios es una aproximación geométrica; bajo vegetación muy densa el suelo es
-  interpolado; la nube debe estar en un CRS proyectado en metros.
-- Un modelo ML rinde bien solo con nubes del **mismo tipo de sensor y densidad**; para el MDT usa el suelo *Calibrado*.
-- Completa las **clases ASPRS**: ruido (7), edificios (6), vegetación baja/media/alta (3/4/5) y sin clasificar (1).
-- Un MDT con la nube entera se detiene si estima más del 80 % de la RAM libre: usa teselas.
+- In the panel's LiDAR tab, draw **zones** and process them one at a time. Results go directly to the workspace without overwriting. Check disk space and RAM first.
+- DTM **resolution** should be equal to or larger than the average spacing between ground points (reported at the end).
+- **Limits:** water is not classified; buildings are a geometric approximation; ground under very dense vegetation is interpolated; the cloud must use a projected CRS in meters.
+- An ML model performs well only on clouds from the **same sensor type and density**. Use the *Calibrated* ground method for a DTM.
+- Fills **ASPRS classes**: noise (7), buildings (6), low/medium/high vegetation (3/4/5), and unclassified (1).
+- DTM generation with the full cloud stops if estimated memory use exceeds 80% of free RAM; use tiles instead.
 
 ### RustGIS
 
-Trabaja en la ventana abierta de RustGIS (MCP Relay activo, Ctrl+K). `atlasgeo install rustgis` registra
-`rustgis-cli` y `atlasgeo rustgis install-plugin` añade el plugin AtlasGeo-AI a su caja de herramientas.
-Herramientas: las de RustGIS con prefijo `rustgis_` (las que ofrece su MCP Relay) · `run_rustgis_tool` ·
-`save_atlasgeo_tool_rustgis`.
+Work in the open RustGIS window (MCP Relay active, Ctrl+K). `atlasgeo install rustgis` registers `rustgis-cli`; `atlasgeo rustgis install-plugin` adds the AtlasGeo-AI plugin to its toolbox. Tools: RustGIS MCP Relay tools with the `rustgis_` prefix · `run_rustgis_tool` · `save_atlasgeo_tool_rustgis`.
 
-## Bases de datos
+## Databases
 
-> Guarda, consulta y mueve capas entre archivos, tu PostgreSQL y la nube **sin que las filas pasen por el LLM**.
+> Save, query, and move layers between files, your PostgreSQL server, and the cloud **without sending rows through the LLM**.
 
-| Motor | Para qué | Cómo se conecta |
+| Engine | Use | How to connect |
 |---|---|---|
-| **SpatiaLite / GeoPackage** (`.sqlite`, `.gpkg`) | Un archivo es tu base | *Datos → Local* o `atlasgeo spatialite add` |
-| **Geodatabase** (`.gdb`) | Tus datos de ESRI, **solo lectura**, leídos directo con GDAL (sin copias) | *Datos → Local* o `atlasgeo spatialite add` |
-| **PostGIS** | Mucho volumen o varios usuarios | *Datos → Remoto* o `atlasgeo postgis add` |
-| **Supabase** | PostGIS en la nube | *Datos → Remoto → Supabase* |
+| **SpatiaLite / GeoPackage** (`.sqlite`, `.gpkg`) | One file is your database | *Data → Local* or `atlasgeo spatialite add` |
+| **Geodatabase** (`.gdb`) | Your ESRI data, **read-only**, read directly with GDAL (no copies) | *Data → Local* or `atlasgeo spatialite add` |
+| **PostGIS** | Large volumes or multiple users | *Data → Remote* or `atlasgeo postgis add` |
+| **Supabase** | PostGIS in the cloud | *Data → Remote → Supabase* |
 
-| Tarea | Herramientas |
+| Task | Tools |
 |---|---|
-| Archivos (SpatiaLite, GeoPackage, `.gdb`) | `spatial_db_list` · `spatial_db_schema` · `spatial_db_query` (con `attach` para cruzar bases) · `spatial_db_extent` · `spatial_db_create_index` · `spatial_db_write` |
-| PostGIS y Supabase | `postgis_conn_list` · `postgis_conn_schema` · `postgis_conn_query` · `enable_extension` |
-| Servidor PostGIS por `.env` | `execute_read_query` · `execute_write_query` · `spatial_join` · `spatial_buffer_search` · `find_nearest_neighbors` · `cluster_points_dbscan` · `validate_and_fix_geometries` · `reproject_geometry_column` · `create_spatial_index` … |
-| Entre bases y workspaces | `db_migrate` · `db_extract_layer` · `db_create` · `db_save_layers` |
-| Antes de operar | `geometry_preflight` (geometrías inválidas e índices del subconjunto) |
+| Files (SpatiaLite, GeoPackage, `.gdb`) | `spatial_db_list` · `spatial_db_schema` · `spatial_db_query` (use `attach` to join databases) · `spatial_db_extent` · `spatial_db_create_index` · `spatial_db_write` |
+| PostGIS and Supabase | `postgis_conn_list` · `postgis_conn_schema` · `postgis_conn_query` · `enable_extension` |
+| PostGIS server configured in `.env` | `execute_read_query` · `execute_write_query` · `spatial_join` · `spatial_buffer_search` · `find_nearest_neighbors` · `cluster_points_dbscan` · `validate_and_fix_geometries` · `reproject_geometry_column` · `create_spatial_index` … |
+| Between databases and workspaces | `db_migrate` · `db_extract_layer` · `db_create` · `db_save_layers` |
+| Before operations | `geometry_preflight` (invalid geometries and indexes for the subset) |
 
-- **Migra en cualquier dirección** (archivo ⇄ servidor ⇄ GeoPackage). Primero ves el plan; no se escribe nada sin tu
-  confirmación: `atlasgeo migrate campo supabase --ejecutar`.
-- **Bases globales:** viven donde quieras (no dentro de un workspace) y son de solo lectura para el LLM; escribirlas
-  exige tu autorización y deja un respaldo.
-- **Las contraseñas no llegan al LLM:** solo conoce el nombre de la conexión.
-- **Extensiones de PostGIS** (raster, topología, 3D, pgRouting, H3): *Datos → Remoto → Extensiones* o
-  `atlasgeo postgis extensions`.
-- Una `.gdb` no se puede escribir ni cruzar con otra base en la misma consulta: migra la capa a un GeoPackage.
-- **Supabase para el LLM** (opcional): `atlasgeo supabase connect --project-ref <ID>` (solo lectura salvo
-  `--allow-write`) o el MCP oficial con `atlasgeo mcp connect`. Usa una sola vía.
+- **Migrate in any direction** (file ⇄ server ⇄ GeoPackage). Review the plan first; nothing is written without confirmation: `atlasgeo migrate field supabase --ejecutar`.
+- **Global databases** can live anywhere (outside a workspace) and are read-only to the LLM. Writes require your authorization and create a backup.
+- **Passwords are not sent to the LLM:** it only knows the connection name.
+- **PostGIS extensions** (raster, topology, 3D, pgRouting, H3): *Data → Remote → Extensions* or `atlasgeo postgis extensions`.
+- A `.gdb` cannot be written to or joined with another database in the same query; migrate the layer to a GeoPackage.
+- **Supabase for the LLM** (optional): `atlasgeo supabase connect --project-ref <ID>` (read-only unless `--allow-write`) or the official MCP using `atlasgeo mcp connect`. Use one method only.
 
-## Tools AtlasGeo-AI
+## AtlasGeo-AI Tools
 
-> Un proceso que se repite, guardado con sus parámetros en la caja **AtlasGeo-AI** de su programa. La próxima vez se
-> ejecuta sin volver a programar.
+> A reusable process saved with its parameters in your program's **AtlasGeo-AI** toolbox. Next time, it runs without being programmed again.
 
-| Programa | Dónde la ves | Cómo se ejecuta |
+| Program | Where to find it | How to run it |
 |---|---|---|
-| QGIS | *Caja de herramientas → AtlasGeo-AI* | `run_processing('atlasgeoai:<nombre>')` |
-| ArcGIS Pro | *Catálogo → AtlasGeo-AI.pyt* | `run_arcpy_tool(toolbox='atlasgeoai', tool_name='<nombre>')` |
-| Metashape | Menú *AtlasGeo-AI → Tools* | `run_metashape_tool(tool='<nombre>')` |
-| RustGIS | *Plugins → AtlasGeo-AI* | `run_rustgis_tool(tool='<nombre>')` |
-| Colab | Pestaña Colab | `colab_run_script(script_id='<nombre>')` |
+| QGIS | *Processing Toolbox → AtlasGeo-AI* | `run_processing('atlasgeoai:<name>')` |
+| ArcGIS Pro | *Catalog → AtlasGeo-AI.pyt* | `run_arcpy_tool(toolbox='atlasgeoai', tool_name='<name>')` |
+| Metashape | *AtlasGeo-AI → Tools* menu | `run_metashape_tool(tool='<name>')` |
+| RustGIS | *Plugins → AtlasGeo-AI* | `run_rustgis_tool(tool='<name>')` |
+| Colab | Colab tab | `colab_run_script(script_id='<name>')` |
 
-- **Antes de guardarse se prueba** con datos de prueba; si falla, no se instala.
+- A tool is tested with test data before it is saved; if it fails, it is not installed.
 
-**Ficha obligatoria.** Cada tool declara en su código quién es y qué hace. AtlasGeo la lee **sin ejecutar** el código
-y el cerebro la compara con tu pedido para decidir si la reutiliza:
+**Required tool metadata.** Each tool declares in its code what it is and what it does. AtlasGeo reads this **without running** the code, and the brain compares it with your request to decide whether to reuse it:
 
-| Campo | QGIS | ArcGIS Pro | Metashape | RustGIS | Earth Engine | Colab |
+| Field | QGIS | ArcGIS Pro | Metashape | RustGIS | Earth Engine | Colab |
 |---|---|---|---|---|---|---|
-| **Nombre** (= `script_id`) | `name()` | nombre de la clase | nombre de la clase | nombre de la clase | ruta `repo/carpeta/nombre` | al guardarla |
-| **Nombre visible** | `displayName()` | `self.label` | `label` | `label` | — | — |
-| **Descripción breve** | `shortHelpString()` | `self.description` | `description` | `description` | 1.ª línea `// ...` | `--description` al guardarla |
-| **Tags** | `tags()` | `self.tags` | `tags` | `tags` | línea `// tags: ...` | — |
-| **Parámetros** | `addParameter(...)` en `initAlgorithm` | `arcpy.Parameter(name=...)` en `getParameterInfo` | lista `parameters` (`type`) | lista `parameters` (`kind`) | `PARAMS` | `PARAMS` |
-| **Versión** (opcional) | `VERSION` | `self.version` | `version` | `version` | — | — |
-| **Grupo** (opcional) | `group()` + `groupId()` | `self.group` | `group` | no admite | carpeta del repo | — |
+| **Name** (= `script_id`) | `name()` | class name | class name | class name | `repo/folder/name` path | when saved |
+| **Display name** | `displayName()` | `self.label` | `label` | `label` | — | — |
+| **Short description** | `shortHelpString()` | `self.description` | `description` | `description` | first `// ...` line | `--description` when saved |
+| **Tags** | `tags()` | `self.tags` | `tags` | `tags` | `// tags: ...` line | — |
+| **Parameters** | `addParameter(...)` in `initAlgorithm` | `arcpy.Parameter(name=...)` in `getParameterInfo` | `parameters` list (`type`) | `parameters` list (`kind`) | `PARAMS` | `PARAMS` |
+| **Version** (optional) | `VERSION` | `self.version` | `version` | `version` | — | — |
+| **Group** (optional) | `group()` + `groupId()` | `self.group` | `group` | not supported | repository folder | — |
 
-- **Descripción:** qué hace, en una o dos frases. **Tags:** la operación y sus sinónimos (`polígono`, `entidad`; `bbox`,
-  `rectángulo envolvente`), sin capas, lugares ni valores. **Cada parámetro** lleva su descripción («Capa de polígonos»).
-- El cerebro reutiliza una tool si cubre el **75 %** de la tarea y la muestra como parecida desde el **60 %**.
-- **Lo que escribes manda:** la descripción y los tags que edites a mano no se reescriben al corregir la tool. Sin
-  tags, AtlasGeo deduce los algoritmos que llama.
-- Plantillas: `atlasgeo_tool_template`, `atlasgeo_tool_template_arcgis`, `atlasgeo_tool_template_metashape`,
-  `atlasgeo_tool_template_rustgis`.
-- Se importan, consultan y quitan en *Sistema → Tools AtlasGeo-AI* o con `atlasgeo tools`.
+- **Description:** what it does, in one or two sentences. **Tags:** the operation and its synonyms (`polygon`, `feature`; `bbox`, `bounding rectangle`), without layer names, places, or values. **Each parameter** needs a description (for example, “Polygon layer”).
+- The brain reuses a tool if it covers **75%** of the task and shows it as similar starting at **60%**.
+- **Your edits take precedence:** descriptions and tags you edit manually are not overwritten when a tool is corrected. If there are no tags, AtlasGeo infers the algorithms it calls.
+- Templates: `atlasgeo_tool_template`, `atlasgeo_tool_template_arcgis`, `atlasgeo_tool_template_metashape`, `atlasgeo_tool_template_rustgis`.
+- Import, inspect, and remove tools in *System → AtlasGeo-AI Tools* or with `atlasgeo tools`.
 
-**Scripts de otros servidores** (ENVI, LiDAR, STAC…), cuando pides guardarlos: llevan esta cabecera de contrato.
+**Scripts for other servers** (ENVI, LiDAR, STAC, and others), when you ask to save them, use this contract header:
 
 ```python
-# ==============================================================================
-# SCRIPT_ID: ndvi_desde_bandas
-# DESCRIPTION: Calcula el NDVI a partir de las bandas roja e infrarroja de un raster.
-# INPUTS: {"raster": "str ruta del raster multibanda", "banda_roja": "int", "banda_nir": "int"}
-# OUTPUTS: {"ndvi": "str ruta del GeoTIFF resultante"}
+# ============================================================================
+# SCRIPT_ID: ndvi_from_bands
+# DESCRIPTION: Calculates NDVI from the red and near-infrared bands of a raster.
+# INPUTS: {"raster": "str path to a multiband raster", "red_band": "int", "nir_band": "int"}
+# OUTPUTS: {"ndvi": "str path to the output GeoTIFF"}
 # DEPENDENCIES: [rasterio, numpy]
-# EPSG_TARGET: el del raster de entrada
-# ==============================================================================
+# EPSG_TARGET: same as the input raster
+# ============================================================================
 ```
 
-### Estructura de una tool
+### Tool Structure
 
-Todo lo que cambia entre usos es un **parámetro**: nada de rutas, fechas ni nombres de capas escritos en el código.
-Cada programa tiene su forma:
+Everything that changes between uses must be a **parameter**: do not hard-code paths, dates, or layer names. Each program has its own format:
 
 <details>
-<summary><b>QGIS</b>: una clase <code>QgsProcessingAlgorithm</code></summary>
+<summary><b>QGIS</b>: a <code>QgsProcessingAlgorithm</code> class</summary>
 
 ```python
 from qgis.core import (QgsFeatureSink, QgsProcessing, QgsProcessingAlgorithm,
                        QgsProcessingParameterFeatureSink, QgsProcessingParameterFeatureSource)
 
 
-class CopiarEntidades(QgsProcessingAlgorithm):
-    VERSION = "1.0"                      # opcional
+class CopyFeatures(QgsProcessingAlgorithm):
+    VERSION = "1.0"                      # optional
     INPUT, OUTPUT = "INPUT", "OUTPUT"
 
-    def name(self):            return "copiar_entidades"          # = script_id; id: atlasgeoai:copiar_entidades
-    def displayName(self):     return "Copiar entidades"
-    def group(self):           return "Vectores"                  # opcional (con groupId)
-    def groupId(self):         return "vectores"
-    def shortHelpString(self): return "Copia las entidades de una capa vectorial a una capa nueva."
-    def tags(self):            return ["copiar", "duplicar", "entidades", "vector"]
-    def createInstance(self):  return CopiarEntidades()
+    def name(self):            return "copy_features"          # = script_id; id: atlasgeoai:copy_features
+    def displayName(self):     return "Copy features"
+    def group(self):           return "Vectors"                 # optional (with groupId)
+    def groupId(self):         return "vectors"
+    def shortHelpString(self): return "Copies features from one vector layer to a new layer."
+    def tags(self):            return ["copy", "duplicate", "features", "vector"]
+    def createInstance(self):  return CopyFeatures()
 
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterFeatureSource(
-            self.INPUT, "Capa de entrada", [QgsProcessing.SourceType.TypeVectorAnyGeometry]))
-        self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, "Resultado"))
+            self.INPUT, "Input layer", [QgsProcessing.SourceType.TypeVectorAnyGeometry]))
+        self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, "Output"))
 
     def processAlgorithm(self, parameters, context, feedback):
         source = self.parameterAsSource(parameters, self.INPUT, context)
@@ -590,81 +547,81 @@ class CopiarEntidades(QgsProcessingAlgorithm):
         return {self.OUTPUT: dest_id}
 ```
 
-Se ejecuta con `run_processing(algorithm='atlasgeoai:copiar_entidades', parameter={...})`.
+Run it with `run_processing(algorithm='atlasgeoai:copy_features', parameter={...})`.
 </details>
 
 <details>
-<summary><b>ArcGIS Pro</b>: una clase de caja de Python (<code>getParameterInfo</code> + <code>execute</code>)</summary>
+<summary><b>ArcGIS Pro</b>: a Python toolbox class (<code>getParameterInfo</code> + <code>execute</code>)</summary>
 
 ```python
 import arcpy
 
 
-class copiar_entidades(object):                # la clase se llama como la tool
+class copy_features(object):                  # the class name matches the tool
     def __init__(self):
-        self.label = "Copiar entidades"
-        self.group = "Vectores"                  # opcional
-        self.description = "Copia las entidades de una capa a una clase de entidad nueva."
-        self.tags = ["copiar", "duplicar", "entidades"]
-        self.version = "1.0"                     # opcional
+        self.label = "Copy features"
+        self.group = "Vectors"                # optional
+        self.description = "Copies features from a layer to a new feature class."
+        self.tags = ["copy", "duplicate", "features"]
+        self.version = "1.0"                   # optional
         self.canRunInBackground = False
 
     def getParameterInfo(self):
-        entrada = arcpy.Parameter(name="in_features", displayName="Capa de entrada", datatype="GPFeatureLayer",
+        entrada = arcpy.Parameter(name="in_features", displayName="Input layer", datatype="GPFeatureLayer",
                                   parameterType="Required", direction="Input")
-        salida = arcpy.Parameter(name="out_features", displayName="Resultado", datatype="DEFeatureClass",
+        salida = arcpy.Parameter(name="out_features", displayName="Output", datatype="DEFeatureClass",
                                  parameterType="Required", direction="Output")
         return [entrada, salida]
 
     def execute(self, parameters, messages):
         in_features, out_features = (p.valueAsText for p in parameters)
         arcpy.management.CopyFeatures(in_features, out_features)
-        arcpy.AddMessage("Listo")
+        arcpy.AddMessage("Done")
 ```
 
-Se ejecuta con `run_arcpy_tool(toolbox='atlasgeoai', tool_name='copiar_entidades', params={...})`.
+Run it with `run_arcpy_tool(toolbox='atlasgeoai', tool_name='copy_features', params={...})`.
 </details>
 
 <details>
 <summary><b>Metashape</b>: <code>parameters</code> + <code>execute(self, ctx, params)</code></summary>
 
 ```python
-class revisar_alineacion(object):
-    label = "Revisar alineación"
-    group = "Calidad"                          # opcional: submenú AtlasGeo-AI > Tools > Calidad
-    description = "Indica si el chunk tiene suficientes cámaras alineadas."
-    tags = ["alineacion", "camaras", "calidad"]
-    version = "1.0"                            # opcional
-    writes = False                             # True si modifica el proyecto (solo entonces se guarda)
+class check_alignment(object):
+    label = "Check alignment"
+    group = "Quality"                       # optional: AtlasGeo-AI > Tools > Quality submenu
+    description = "Reports whether the chunk has enough aligned cameras."
+    tags = ["alignment", "cameras", "quality"]
+    version = "1.0"                          # optional
+    writes = False                            # True if it modifies the project (only then can it be saved)
     parameters = [
         {"name": "min_pct", "type": "float", "default": 80.0,
-         "description": "Porcentaje mínimo de cámaras alineadas."},
+         "description": "Minimum percentage of aligned cameras."},
     ]
 
-    def execute(self, ctx, params):            # ctx.Metashape, ctx.doc, ctx.chunk, ctx.progress(pct)
+    def execute(self, ctx, params):           # ctx.Metashape, ctx.doc, ctx.chunk, ctx.progress(pct)
         cams = list(ctx.chunk.cameras)
         ok = [c for c in cams if c.transform is not None]
         pct = 100.0 * len(ok) / len(cams) if cams else 0.0
         return {"aligned_pct": round(pct, 1), "ok": pct >= params["min_pct"]}
 ```
 
-Tipos de parámetro: `str`, `path`, `int`, `float`, `bool`. Se ejecuta con `run_metashape_tool(tool='revisar_alineacion', params={...})`.
+Parameter types: `str`, `path`, `int`, `float`, `bool`. Run it with `run_metashape_tool(tool='check_alignment', params={...})`.
 </details>
 
 <details>
-<summary><b>RustGIS</b>: <code>parameters</code> con <code>kind</code> + <code>execute(self, ctx, params)</code></summary>
+<summary><b>RustGIS</b>: <code>parameters</code> with <code>kind</code> + <code>execute(self, ctx, params)</code></summary>
 
 ```python
-class contar_por_campo:
-    label = "Contar por campo"
-    description = "Cuenta las entidades de una capa por los valores de un campo."
-    tags = ["contar", "agrupar", "campo"]
+class count_by_field:
+    label = "Count by field"
+    description = "Counts layer features by the values in a field."
+    tags = ["count", "group", "field"]
     parameters = [
-        {"name": "capa", "kind": "vectorLayer", "label": "Capa", "description": "Capa a resumir"},
-        {"name": "campo", "kind": "field", "label": "Campo", "description": "Campo para agrupar"},
+        {"name": "capa", "kind": "vectorLayer", "label": "Layer", "description": "Layer to summarize"},
+        {"name": "campo", "kind": "field", "label": "Field", "description": "Field used for grouping"},
     ]
 
-    def execute(self, ctx, params):            # ctx.features(nombre) da GeoJSON en EPSG:4326
+    def execute(self, ctx, params):           # ctx.features(name) returns GeoJSON in EPSG:4326
         conteo = {}
         for f in ctx.features(params["capa"]):
             clave = (f.get("properties") or {}).get(params["campo"])
@@ -672,37 +629,35 @@ class contar_por_campo:
         return {"messages": [f"{k}: {n}" for k, n in sorted(conteo.items(), key=str)]}
 ```
 
-`kind`: `layer`, `vectorLayer`, `polygonLayer`, `pointLayer`, `field`, `numericField`, `number`, `text`, `choice`,
-`bool`, `file`. Solo biblioteca estándar de Python.
+`kind`: `layer`, `vectorLayer`, `polygonLayer`, `pointLayer`, `field`, `numericField`, `number`, `text`, `choice`, `bool`, `file`. Python standard library only.
 </details>
 
 <details>
-<summary><b>Earth Engine</b>: un análisis (<code>AOI</code> · <code>PARAMS</code> · <code>EXPORT</code>) y una tool (<code>exports.</code>)</summary>
+<summary><b>Earth Engine</b>: an analysis (<code>AOI</code> · <code>PARAMS</code> · <code>EXPORT</code>) and a tool (<code>exports.</code>)</summary>
 
-Un **análisis** vive en tu repositorio del Code Editor. AtlasGeo le pone el área (`AOI`) y los `PARAMS`:
+An **analysis** lives in your Code Editor repository. AtlasGeo sets the area (`AOI`) and `PARAMS`:
 
 ```javascript
-// NDVI medio del periodo sobre el área
-// tags: ndvi, vegetacion, indice
+// Mean NDVI for the period over the area
+// tags: ndvi, vegetation, index
 var PARAMS = (typeof PARAMS !== 'undefined') ? PARAMS : {"date_start": "2024-01-01", "date_end": "2024-03-31", "cloud_max": 20, "scale": 10};
-var aoi = AOI;                                 // en el Code Editor cámbiala por tu geometría
+var aoi = AOI;                                 // in the Code Editor, replace with your geometry
 
-var nubes = require('users/<usuario>/AtlasGeo-AI:preproceso/nubes');
+var nubes = require('users/<user>/AtlasGeo-AI:preproceso/nubes');
 var img = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
   .filterBounds(aoi).filterDate(PARAMS.date_start, PARAMS.date_end)
   .map(nubes.sentinel2.preparar).median().clip(aoi);
 var ndvi = img.normalizedDifference(['nir', 'red']).rename('ndvi');
 
-Map.addLayer(ndvi, {min: 0, max: 1, palette: ['brown', 'yellow', 'green']}, 'NDVI');   // solo simbología
-var EXPORT = {ndvi: ndvi};                     // lo que AtlasGeo muestra, descarga o exporta
+Map.addLayer(ndvi, {min: 0, max: 1, palette: ['brown', 'yellow', 'green']}, 'NDVI');   // styling only
+var EXPORT = {ndvi: ndvi};                     // what AtlasGeo displays, downloads, or exports
 ```
 
-Una **tool** es un módulo con `exports.` (y sin `EXPORT`) en el repositorio `AtlasGeo-AI`, que los análisis importan
-con `require`:
+A **tool** is a module with `exports.` (and without `EXPORT`) in the `AtlasGeo-AI` repository. Analyses import it with `require`:
 
 ```javascript
-// Quita nubes y sombras de Sentinel-2 con la banda SCL
-// tags: nubes, mascara, sentinel-2
+// Mask Sentinel-2 clouds and shadows using the SCL band
+// tags: clouds, mask, sentinel-2
 exports.preparar = function (img) {
   var scl = img.select('SCL');
   var limpio = scl.neq(3).and(scl.neq(8)).and(scl.neq(9)).and(scl.neq(10));
@@ -712,43 +667,41 @@ exports.preparar = function (img) {
 </details>
 
 <details>
-<summary><b>Colab</b>: un diccionario literal <code>PARAMS</code></summary>
+<summary><b>Colab</b>: a literal <code>PARAMS</code> dictionary</summary>
 
 ```python
-PARAMS = {"capa": "parcelas", "distancia_m": 50}      # lo que cambia entre corridas
+PARAMS = {"capa": "parcelas", "distancia_m": 50}      # values that change between runs
 
-gdf = globals()[PARAMS["capa"]]                         # una capa enviada con «＋ Capa»
+gdf = globals()[PARAMS["capa"]]                         # a layer sent with “＋ Layer”
 zona = gdf.to_crs(gdf.estimate_utm_crs()).buffer(PARAMS["distancia_m"])
-print(f"Área total: {zona.area.sum() / 10_000:.1f} ha")
+print(f"Total area: {zona.area.sum() / 10_000:.1f} ha")
 ```
 
-Se guarda desde las celdas que funcionaron y se ejecuta con `colab_run_script(script_id='...', params={...})`,
-cambiando solo los valores indicados de `PARAMS`.
+Save it from the cells that worked and run it with `colab_run_script(script_id='...', params={...})`, changing only the specified `PARAMS` values.
 </details>
 
-## Workflows - Fase experimental
+## Workflows — Experimental
 
-> Lo que ya te salió bien, repetido siempre igual y **sin gastar tokens**: AtlasGeo ejecuta la receta paso a paso.
+> Repeat what already worked the same way every time, **without spending tokens**: AtlasGeo runs the recipe step by step.
 
-| Clase | Qué es | Dónde se crea |
+| Type | What it is | Where it is created |
 |---|---|---|
-| **Del programa** | *Batch Process* de Metashape (`.xml`), modelo de QGIS (`.model3`), caja de ArcGIS Pro (`.atbx`/`.tbx`), modelo de ENVI (`.model`) | En ese programa |
-| **Receta de AtlasGeo** (`.atlas.json`) | Encadena herramientas de **uno o varios programas** | La arma el LLM, la dibujas en la pestaña **Workflows** o la escribes |
+| **Program workflow** | Metashape *Batch Process* (`.xml`), QGIS model (`.model3`), ArcGIS Pro toolbox (`.atbx`/`.tbx`), or ENVI model (`.model`) | In that program |
+| **AtlasGeo recipe** (`.atlas.json`) | Chains tools from **one or more programs** | The LLM builds it, you draw it in the **Workflows** tab, or you write it |
 
-- **Créala** pidiéndosela al LLM o en el editor visual: cajas por programa y control de flujo (Switch, AND/OR, For,
-  Notify, Stop, Timer, Script).
-- **Ejecútala** con **▶ Ejecutar** o desde el chat. Corre en el gateway; las ramas de programas distintos van en paralelo.
-- **Si falla un paso**, se retoma desde ahí reutilizando lo que ya salió bien.
-- **Procesos largos:** el modo vigilante (cero tokens) despierta al LLM solo ante un error, un atasco o al terminar.
+- **Create it** by asking the LLM or using the visual editor: boxes by program and flow control (Switch, AND/OR, For, Notify, Stop, Timer, Script).
+- **Run it** with **▶ Run** or from chat. It runs in the gateway; branches for different programs run in parallel.
+- **If a step fails**, resume from that step and reuse earlier successful results.
+- **Long processes:** token-free watch mode wakes the LLM only when a step fails, gets stuck, or finishes.
 
-Guía completa (editor, referencias `${...}`, cajas, formato y ejemplos): [WORKFLOWS.md](WORKFLOWS.md).
+Full guide (editor, `${...}` references, boxes, format, and examples): [WORKFLOWS.md](/WORKFLOWS.md).
 
-## Arquitectura
+## Architecture
 
 ```text
-  Claude · Codex · Cursor · Gemini · opencode · Antigravity · …        (tu cliente LLM)
+  Claude · Codex · Cursor · Gemini · opencode · Antigravity · …        (your LLM client)
                           │   MCP (stdio)
-                   atlasgeo-gateway   ← un daemon compartido: varias ventanas, un solo árbol de backends
+                   atlasgeo-gateway   ← one shared daemon: multiple windows, one backend tree
                           │
    ┌──────────┬───────────┼──────────┬───────────┬────────────┐
   QGIS   ArcGIS Pro    ENVI      LiDAR      PostGIS     Metashape · Earth Engine · Colab · STAC · RustGIS
@@ -756,46 +709,43 @@ Guía completa (editor, referencias `${...}`, cajas, formato y ejemplos): [WORKF
 
 ```text
 atlasgeo_ai/
-  gateway/        servidor MCP, daemon compartido, router y herramientas locales
+  gateway/        MCP server, shared daemon, router, and local tools
   builtin_mcps/   qgis · arcgispro · envi · metashape · gee · colab · remote_sensing · lidar · postgis · rustgis
-  brain/          cerebro (grafo JSONL), búsqueda e ingesta
-  executor/       sandbox, inspector AST y guard SQL
-  tools/          instalador, clientes LLM, configuración, workspaces, workflows
-  views/          cli/ (atlasgeo) y webui/ (FastAPI + JS sin framework)
-  paths.py        única fuente de las rutas del perfil
+  brain/          brain (JSONL graph), search, and ingestion
+  executor/       sandbox, AST inspector, and SQL guard
+  tools/          installer, LLM clients, configuration, workspaces, workflows
+  views/          cli/ (atlasgeo) and webui/ (FastAPI + framework-free JS)
+  paths.py        single source of profile paths
 ```
 
-## Comandos
+## Commands
 
-`atlasgeo <comando> --help` muestra las opciones. Referencia completa: [COMANDOS.md](COMANDOS.md).
+`atlasgeo <command> --help` shows available options. Full reference: [COMMANDS.md](COMMANDS.md).
 
-| Grupo | Comandos principales |
+| Group | Main commands |
 |---|---|
-| Instalación | `init` · `doctor` · `detect` · `setup` · `install` · `uninstall` |
-| Gateway y panel | `ui` · `gateway status\|start\|stop\|restart\|reload` |
-| Workspaces | `workspace create\|add\|list\|rescan\|config\|remove` · `biblioteca` (también `biblioteca scripts`) · `vigilante` · `confirmacion` |
-| Datos | `spatialite` · `postgis` · `migrate` · `preflight` · `supabase` · `mcp` |
-| Nube | `gee` · `colab` |
-| Escritorio | `arcgis` · `envi` · `metashape` · `rustgis` · `lidar` |
-| Conocimiento | `memory` · `brains` · `skill` · `ingest` · `experts` · `capabilities` |
-| Reutilización | `tools` · `workflow` |
+| Installation | `init` · `doctor` · `detect` · `setup` · `install` · `uninstall` |
+| Gateway and panel | `ui` · `gateway status\|start\|stop\|restart\|reload` |
+| Workspaces | `workspace create\|add\|list\|rescan\|config\|remove` · `biblioteca` (also `biblioteca scripts`) · `vigilante` · `confirmacion` |
+| Data | `spatialite` · `postgis` · `migrate` · `preflight` · `supabase` · `mcp` |
+| Cloud | `gee` · `colab` |
+| Desktop | `arcgis` · `envi` · `metashape` · `rustgis` · `lidar` |
+| Knowledge | `memory` · `brains` · `skill` · `ingest` · `experts` · `capabilities` |
+| Reuse | `tools` · `workflow` |
 
-## Contribuir
+## Contributing
 
-Lee [CONTRIBUTING.md](CONTRIBUTING.md): cómo funciona por dentro, cómo preparar el entorno y cómo añadir
-herramientas, skills y soporte para otros sistemas.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to learn how the project works, how to prepare the environment, and how to add tools, skills, and support for other systems.
 
 ```bash
 git clone https://github.com/LeoDev2p/AtlasGeo-AI && cd AtlasGeo-AI
-uv sync --extra dev                  # añade --extra lidar … según lo que toques
-uv run pytest -q -p no:cacheprovider # suite completa (~5 min)
+uv sync --extra dev                  # add --extra lidar … depending on your changes
+uv run pytest -q -p no:cacheprovider # full suite (~5 min)
 uv run ruff check atlasgeo_ai        # lint
 ```
 
-Los cambios para Linux y macOS son bienvenidos (el CI corre en Windows). Lo aprendido va al cerebro de aprendizaje;
-el BASE solo recibe skills y documentos.
+Linux and macOS changes are welcome (CI runs on Windows). Learned knowledge goes to the learning brain; BASE receives only skills and documents.
 
-## Licencia
+## License
 
-AtlasGeo AI: [Apache 2.0](LICENSE). El plugin de QGIS (`atlasgeo_ai/builtin_mcps/qgis/plugin_mcp_qgis`):
-GPL-2.0-or-later, requisito del repositorio de plugins de QGIS. Componentes de terceros: [NOTICE](NOTICE).
+AtlasGeo AI: [Apache 2.0](LICENSE). The QGIS plugin (`atlasgeo_ai/builtin_mcps/qgis/plugin_mcp_qgis`) is GPL-2.0-or-later, as required by the QGIS plugin repository. Third-party components: [NOTICE](NOTICE).

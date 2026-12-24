@@ -1,130 +1,117 @@
-# Contribuir a AtlasGeo AI
+> [Espanish](/docs/i18n/es/CONTRIBUTING.es.md) | **English**
 
-Gracias por querer ayudar. Esta guía explica cómo funciona AtlasGeo AI por dentro, cómo preparar el entorno y qué
-esperamos de un cambio. Si algo no queda claro, abre un issue antes de empezar.
+# Contributing to AtlasGeo AI
 
-## AtlasGeo AI en dos minutos
+Thanks for wanting to help. This guide explains how AtlasGeo AI works, how to prepare your environment, and what we expect from a change. If anything is unclear, open an issue before getting started.
 
-AtlasGeo AI es un **gateway MCP**: una sola conexión entre tu cliente LLM (Claude, Codex, Antigravity, Gemini, opencode) y el
-software GIS y de teledetección. La idea central es **gastar pocos tokens**: el LLM usa herramientas ya hechas y solo
-programa cuando ninguna sirve.
+## AtlasGeo AI in Two Minutes
+
+AtlasGeo AI is an **MCP gateway**: a single connection between your LLM client (Claude, Codex, Antigravity, Gemini, opencode) and GIS and remote sensing software. The main idea is to **use fewer tokens**: the LLM uses existing tools and only writes code when none of them can do the job.
 
 ```text
-cliente LLM ── MCP (stdio) ──► relay ──► daemon compartido (atlasgeo-gateway) ──► backends MCP
+LLM client ── MCP (stdio) ──► relay ──► shared daemon (atlasgeo-gateway) ──► MCP backends
                                           │                                    QGIS · ArcGIS Pro · ENVI · LiDAR
-                                          ├─ router, reintentos, circuit        PostGIS · SpatiaLite · Metashape · …
-                                          ├─ herramientas locales (memoria, workspaces)
-                                          └─ cerebro (grafo de conocimiento)
+                                          ├─ router, retries, circuit breaker   PostGIS · SpatiaLite · Metashape · …
+                                          ├─ local tools (memory, workspaces)
+                                          └─ brain (knowledge graph)
 ```
 
-| Pieza | Dónde vive | Qué hace |
+| Component | Location | What it does |
 |---|---|---|
-| **Gateway y daemon** | `atlasgeo_ai/gateway/` | Un daemon atiende a todas las ventanas; cada ventana (relay) es una sesión con su workspace. |
-| **Backends MCP** | `atlasgeo_ai/builtin_mcps/` | Un servidor por software. Cada herramienta tiene un JSON Schema estricto. |
-| **Cerebro** | `atlasgeo_ai/brain/`, `atlasgeo_ai/brain_base/` | Grafo en JSONL con dos capas: **BASE** (solo skills y documentos, viaja con el paquete) y **APRENDIZAJE** (lo que aprende cada usuario, en `~/.atlasgeo`). |
-| **Skills** | `atlasgeo_ai/builtin_skills/` | Procedimientos con fuentes citadas, validados con `atlasgeo skill validate`. |
-| **Sandbox** | `atlasgeo_ai/executor/` | Valida con AST los scripts que escribe el LLM antes de ejecutarlos o guardarlos. |
-| **CLI y panel** | `atlasgeo_ai/views/` | `atlasgeo` (determinista, sin LLM) y el panel web local (`atlasgeo ui`). |
+| **Gateway and daemon** | `atlasgeo_ai/gateway/` | One daemon serves all windows; each window (relay) is a session with its own workspace. |
+| **MCP backends** | `atlasgeo_ai/builtin_mcps/` | One server per software package. Each tool has a strict JSON Schema. |
+| **Brain** | `atlasgeo_ai/brain/`, `atlasgeo_ai/brain_base/` | A JSONL graph with two layers: **BASE** (skills and documents only, shipped with the package) and **LEARNING** (what each user learns, in `~/.atlasgeo`). |
+| **Skills** | `atlasgeo_ai/builtin_skills/` | Procedures with cited sources, validated with `atlasgeo skill validate`. |
+| **Sandbox** | `atlasgeo_ai/executor/` | Validates LLM-generated scripts with AST before running or saving them. |
+| **CLI and panel** | `atlasgeo_ai/views/` | `atlasgeo` (deterministic, no LLM) and the local web panel (`atlasgeo ui`). |
 
-### Los workspaces
+### Workspaces
 
-Un **workspace** es la carpeta de un proyecto. Cada sesión del LLM debe elegir o crear uno antes de usar el resto de
-las herramientas, para que nada se guarde fuera de él. Ejemplo:
+A **workspace** is the folder for a project. Each LLM session must choose or create one before using other tools, so nothing is saved outside it. For example:
 
 ```bash
-# 1. Crea un workspace (la zona UTM sirve para los cálculos métricos)
+# 1. Create a workspace (the UTM zone is used for metric calculations)
 atlasgeo workspace create demo --path D:/proyectos/demo --utm 18S
 
-# 2. Copia datos dentro de él: AtlasGeo los cataloga (vectores, rasters, BDs, documentos…)
+# 2. Copy data into it: AtlasGeo catalogs vectors, rasters, databases, documents, and more
 atlasgeo workspace put demo capas.gpkg ortofoto.tif
 
-# 3. Compruébalo
+# 3. Check it
 atlasgeo workspace list
 atlasgeo workspace files demo
 ```
 
-En tu cliente LLM puedes indicar el workspace escribiendo `/demo` (o `//demo`) en cualquier parte del mensaje; el
-LLM lo elige con la herramienta `workspace_select`. Si no lo haces, AtlasGeo se lo pedirá antes de seguir.
+In your LLM client, you can specify the workspace by writing `/demo` (or `//demo`) anywhere in your message; the LLM selects it with the `workspace_select` tool. If you do not, AtlasGeo will ask you before continuing.
 
-## Preparar el entorno
+## Prepare the Environment
 
-Requisitos: Python 3.12+ y [uv](https://docs.astral.sh/uv/).
+Requirements: Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/LeoDev2p/AtlasGeo-AI && cd AtlasGeo-AI
-uv sync --extra dev                    # añade --extra lidar --extra geo --extra remote_sensing según lo que toques
-atlasgeo init --default                # crea ~/.atlasgeo (no toca nada del repo)
-atlasgeo doctor                        # qué falta en tu equipo
+uv sync --extra dev                    # add --extra lidar --extra geo --extra remote_sensing as needed
+atlasgeo init --default                # creates ~/.atlasgeo (does not touch the repo)
+atlasgeo doctor                        # shows what is missing on your computer
 
-uv run pytest -q -p no:cacheprovider   # suite completa (~3 min); un módulo: uv run pytest atlasgeo_ai/gateway -q
-uv run ruff check atlasgeo_ai             # lint
+uv run pytest -q -p no:cacheprovider   # full suite (~3 min); one module: uv run pytest atlasgeo_ai/gateway -q
+uv run ruff check atlasgeo_ai          # lint
 ```
 
-Los tests no necesitan QGIS, ArcGIS ni ENVI: usan dobles. El CI ejecuta la suite en Windows.
+Tests do not require QGIS, ArcGIS, or ENVI: they use test doubles. CI runs the suite on Windows.
 
-## Cómo contribuir
+## How to Contribute
 
-1. Abre un issue (o comenta uno existente) para acordar el cambio, sobre todo si es grande.
-2. Crea una rama desde `master`: `feat/<tema>`, `fix/<tema>`, `docs/<tema>`.
-3. Haz commits pequeños, con mensajes tipo `feat(gateway): …`, `fix(rustgis): …`, `docs: …`, `test: …`, `chore: …`.
-4. Antes de abrir el pull request: `uv run pytest -q` y `uv run ruff check atlasgeo_ai` en verde.
-5. En el PR cuenta **qué** cambia y **por qué**, y cómo lo probaste (qué sistema, qué software).
+1. Open an issue (or comment on an existing one) to agree on the change, especially if it is large.
+2. Create a branch from `master`: `feat/<topic>`, `fix/<topic>`, or `docs/<topic>`.
+3. Make small commits with messages such as `feat(gateway): …`, `fix(rustgis): …`, `docs: …`, `test: …`, or `chore: …`.
+4. Before opening a pull request, make sure `uv run pytest -q` and `uv run ruff check atlasgeo_ai` pass.
+5. In the pull request, explain **what** changed and **why**, and how you tested it (which system and software).
 
-## Reglas del proyecto
+## Project Rules
 
-- **No rompas Windows.** Es la plataforma probada. Un cambio para otro sistema va en ramas específicas y no altera el
-  comportamiento de Windows.
-- **Herramientas MCP:** cada herramienta nueva lleva un JSON Schema estricto. Las coordenadas son `[longitud, latitud]`.
-- **GIS:** valida las geometrías (`is_valid`) antes de operaciones pesadas y proyecta a UTM para medir distancias o áreas.
-- **Scripts generados:** llevan la cabecera de contrato (`SCRIPT_ID`, `DESCRIPTION`, `INPUTS`, `OUTPUTS`,
-  `DEPENDENCIES`, `EPSG_TARGET`) y limpian sus temporales.
-- **Cerebro:** lo aprendido (lecciones, errores, jobs, scripts) va siempre a APRENDIZAJE. Al BASE solo entran skills y
-  documentos, con `atlasgeo skill sync-brain` o `atlasgeo ingest --base`. No subas nodos con datos personales, rutas
-  de tu equipo o nombres de proyectos.
-- **Datos de usuario fuera del repo:** scripts generados, logs y notas viven en `~/.atlasgeo`. No los versiones.
-- **Privacidad:** antes de subir capturas, logs o ejemplos, quita rutas con tu usuario, claves y datos de terceros.
+- **Do not break Windows.** It is the tested platform. Changes for another system belong in dedicated branches and must not change Windows behavior.
+- **MCP tools:** every new tool must have a strict JSON Schema. Coordinates use `[longitude, latitude]`.
+- **GIS:** validate geometries (`is_valid`) before heavy operations and project to UTM to measure distances or areas.
+- **Generated scripts:** include the contract header (`SCRIPT_ID`, `DESCRIPTION`, `INPUTS`, `OUTPUTS`, `DEPENDENCIES`, `EPSG_TARGET`) and clean up temporary files.
+- **Brain:** learned information (lessons, errors, jobs, scripts) always goes to LEARNING. Only skills and documents go to BASE, using `atlasgeo skill sync-brain` or `atlasgeo ingest --base`. Do not upload nodes containing personal data, paths from your computer, or project names.
+- **User data stays outside the repo:** generated scripts, logs, and notes live in `~/.atlasgeo`. Do not commit them.
+- **Privacy:** before uploading screenshots, logs, or examples, remove paths containing your username, keys, and third-party data.
 
-## Añadir cosas
+## Adding Things
 
 <details>
-<summary><b>Una herramienta a un backend existente</b></summary>
+<summary><b>A tool for an existing backend</b></summary>
 
-1. Añádela en el `server.py` del backend (`atlasgeo_ai/builtin_mcps/<backend>/`) como función `async` con su esquema.
-2. Si llama a algo bloqueante (disco, subprocesos, red), ejecútalo con `asyncio.to_thread`.
-3. Añade pruebas en la carpeta `tests/` del backend.
-4. Si cubre una tarea nueva, regístrala para que `atlasgeo capabilities` la vea.
+1. Add it to the backend's `server.py` (`atlasgeo_ai/builtin_mcps/<backend>/`) as an `async` function with its schema.
+2. If it calls anything blocking (disk, subprocesses, network), run it with `asyncio.to_thread`.
+3. Add tests to the backend's `tests/` folder.
+4. If it covers a new task, register it so `atlasgeo capabilities` can find it.
 </details>
 
 <details>
-<summary><b>Una skill</b></summary>
+<summary><b>A skill</b></summary>
 
-1. Crea el archivo en `atlasgeo_ai/builtin_skills/<área>/` con el encabezado YAML (`name`, `description`, `version`,
-   `actualizado`, `revisar_antes`, `confianza`, `areas`) y las secciones obligatorias.
-2. Describe el **método**, no un programa concreto; cita al menos tres fuentes (una fuerte) y marca como
-   `(criterio práctico)` las cifras sin fuente.
-3. `atlasgeo skill validate` debe pasar sin errores. Si eres mantenedor: `atlasgeo skill sync-brain`.
+1. Create the file in `atlasgeo_ai/builtin_skills/<area>/` with a YAML header (`name`, `description`, `version`, `actualizado`, `revisar_antes`, `confianza`, `areas`) and the required sections.
+2. Describe the **method**, not a specific program; cite at least three sources (including one authoritative source) and mark figures without a source as `(practical rule of thumb)`.
+3. `atlasgeo skill validate` must pass without errors. If you are a maintainer, run `atlasgeo skill sync-brain`.
 </details>
 
 <details>
-<summary><b>Soporte para Linux o macOS</b></summary>
+<summary><b>Linux or macOS support</b></summary>
 
-Es la contribución más útil ahora mismo. Empieza por ejecutar la suite en tu sistema, elige un fallo y arréglalo sin
-cambiar el comportamiento en Windows. Las diferencias de sistema se concentran en pocas funciones auxiliares, no
-repartidas por el código. Indica en el PR qué sistema y qué versión usaste.
+This is the most useful contribution right now. Start by running the suite on your system, choose a failure, and fix it without changing Windows behavior. System differences are concentrated in a few helper functions rather than spread throughout the code. State the system and version you used in the pull request.
 </details>
 
 <details>
-<summary><b>Un cliente LLM nuevo</b></summary>
+<summary><b>A new LLM client</b></summary>
 
-Se declara en `atlasgeo_ai/tools/clients.py` (`CLIENTS`): nombre, binarios a buscar, rutas de configuración y formato
-(JSON, TOML o YAML). Añade una prueba con un `HOME` simulado.
+Declare it in `atlasgeo_ai/tools/clients.py` (`CLIENTS`): name, binaries to look for, configuration paths, and format (JSON, TOML, or YAML). Add a test with a simulated `HOME`.
 </details>
 
-## Qué incluir al reportar un fallo
+## What to Include When Reporting a Bug
 
-Sistema operativo y versión de Python, salida de `atlasgeo doctor`, el comando o la tarea que fallaba y el fragmento
-relevante de `~/.atlasgeo/logs/gateway.log` (sin rutas privadas ni claves).
+Operating system and Python version, output from `atlasgeo doctor`, the command or task that failed, and the relevant excerpt from `~/.atlasgeo/logs/gateway.log` (with private paths and keys removed).
 
-## Licencia
+## License
 
-Al contribuir aceptas que tu aporte se publique bajo la licencia [Apache 2.0](LICENSE) del proyecto.
+By contributing, you agree that your contribution will be published under the project's [Apache 2.0 license](LICENSE).

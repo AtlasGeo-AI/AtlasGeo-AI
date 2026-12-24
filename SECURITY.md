@@ -1,63 +1,64 @@
-# Política de seguridad
+> [Espanish](/docs/i18n/es/SECURITY.es.md) | **English**
 
-## Versiones con soporte
+# Security Policy
 
-AtlasGeo AI está en desarrollo temprano. Solo recibe correcciones de seguridad la rama `master`; cuando existan versiones etiquetadas, la última publicada.
+## Supported Versions
 
-| Versión | Soporte |
+AtlasGeo AI is in early development. Only the `master` branch receives security fixes; once tagged releases are available, only the latest published release will be supported.
+
+| Version | Supported |
 |---|---|
-| Última (`master`) | Sí |
-| Anteriores | No |
+| Latest (`master`) | Yes |
+| Earlier versions | No |
 
-## Cómo reportar una vulnerabilidad
+## Reporting a Vulnerability
 
-**No abras un issue público** para una vulnerabilidad.
+**Do not open a public issue** for a vulnerability.
 
-Usa el reporte privado de GitHub: en la pestaña **Security** del repositorio, pulsa **Report a vulnerability**. Así solo lo ve el equipo mantenedor del proyecto.
+Use GitHub's private vulnerability reporting feature: in the repository's **Security** tab, select **Report a vulnerability**. This makes the report visible only to the project maintainers.
 
-Si no puedes usar el reporte privado de GitHub, escribe a [@LeoDev2p](https://github.com/LeoDev2p) pidiendo un canal privado, **sin incluir los detalles de la vulnerabilidad** en ese primer mensaje.
+If possible, include:
 
-Incluye, si puedes:
-- Qué componente afecta (gateway, WebUI, un MCP, el sandbox, el instalador…).
-- Pasos para reproducirlo y la versión o el commit.
-- El impacto que crees que tiene.
+- The affected component (gateway, WebUI, an MCP, the sandbox, installer, and so on).
+- Steps to reproduce the issue and the relevant version or commit.
+- The impact you believe it may have.
 
-## Qué esperar
+## What to Expect
 
-- Acusamos recibo en unos 7 días, aunque puede tardar más si el equipo está ocupado.
-- Te contamos si lo confirmamos como vulnerabilidad y por qué, y cómo lo vamos a tratar.
-- Trabajamos contigo en la corrección y, si quieres, te damos el crédito al publicarla.
-- Practicamos la divulgación coordinada: te pedimos que esperes a que haya un arreglo antes de hacer público el detalle, para proteger a quienes ya usan AtlasGeo AI. Te mantendremos al tanto del avance y, si el arreglo se demora más de lo razonable, podemos acordar juntos una fecha de divulgación.
-- Si investigas y reportas de buena fe, no emprenderemos acciones contra ti.
+- We will acknowledge your report within about 7 days, though it may take longer if the team is busy.
+- We will tell you whether we confirmed a vulnerability, why, and how we plan to address it.
+- We will work with you on a fix and, if you wish, credit you when it is published.
+- We follow coordinated disclosure. We ask you to wait until a fix is available before making details public, to protect people already using AtlasGeo AI. We will keep you updated and, if the fix takes longer than is reasonable, we can agree on a disclosure date together.
+- We will not take action against you for good-faith security research and reporting.
 
-## Qué cuenta como vulnerabilidad
+## What Counts as a Vulnerability
 
-Sirven de ejemplo estos casos, por la forma en que funciona AtlasGeo AI:
+Examples related to how AtlasGeo AI works include:
 
-- Escapar del sandbox de scripts (el validador AST y el guard de SQL).
-- Leer o escribir fuera de un workspace.
-- Acceder a la WebUI desde fuera de `127.0.0.1`, o saltarse su token o la comprobación de `Host`.
-- Fugas de credenciales (por ejemplo, `.env` o conexiones PostGIS y Supabase).
-- Ejecución de comandos del sistema no prevista por parte de un MCP.
+- Escaping the script sandbox (the AST validator and SQL guard).
+- Reading or writing outside a workspace.
+- Accessing the WebUI from outside `127.0.0.1`, or bypassing its token or `Host` check.
+- Leaking credentials (for example, `.env` or PostGIS and Supabase connections).
+- An MCP running system commands that it was not supposed to run.
 
-## Riesgos conocidos
+## Known Risks
 
-AtlasGeo AI deja que un LLM ejecute herramientas y código sobre tu equipo. Estos son los riesgos mínimos que debes asumir al usarlo:
+AtlasGeo AI lets an LLM run tools and code on your computer. Assume at least the following risks when using it:
 
-| Riesgo | Qué puede pasar | Cómo reducirlo |
+| Risk | What can happen | How to reduce it |
 |---|---|---|
-| **Código generado por el LLM** | Un script puede hacer más de lo que pediste. El sandbox (validación AST y guard de SQL) reduce el riesgo, pero no es un aislamiento total. | Revisa los scripts antes de aprobarlos y ejecuta con un usuario sin privilegios. |
-| **Acceso a archivos** | Un script o un MCP que salga del workspace puede leer o sobrescribir datos. | Trabaja siempre dentro de un workspace y sobre copias de tus datos originales. |
-| **Acciones destructivas** | Borrar capas o datasets, `DROP` en PostGIS, o cerrar QGIS o ArcGIS Pro con trabajo sin guardar. | Haz respaldos y guarda tu proyecto antes de lanzar una tarea. |
-| **Credenciales** | El `.env`, las conexiones PostGIS y Supabase o el login de Earth Engine pueden acabar en logs, scripts o notas. | No compartas tu carpeta `~/.atlasgeo`, usa cuentas con permisos mínimos y no subas el `.env` al repositorio. |
-| **Prompt injection** | Un documento, una nota importada o los metadatos de una capa pueden traer instrucciones que el LLM obedezca. | Importa solo contenido de fuentes confiables y revisa lo que el LLM propone hacer. |
-| **WebUI local** | Otro programa del mismo equipo podría intentar usar el panel. Solo escucha en `127.0.0.1` y exige token. | No expongas el puerto a la red ni compartas el token. |
-| **Software de terceros** | MCPs externos, skills importadas y dependencias pueden tener sus propias vulnerabilidades. | Instala solo lo que conoces y mantén las dependencias al día. |
-| **Resultados automáticos** | Un análisis geoespacial puede salir mal sin avisar (CRS, geometrías inválidas, datos incompletos). | Revisa los resultados antes de usarlos en decisiones reales. |
+| **LLM-generated code** | A script may do more than you asked. The sandbox (AST validation and SQL guard) reduces the risk, but does not provide complete isolation. | Review scripts before approving them, and run them as an unprivileged user. |
+| **File access** | A script or MCP that leaves the workspace may read or overwrite data. | Always work inside a workspace and use copies of your original data. |
+| **Destructive actions** | Layers or datasets may be deleted, `DROP` may be run in PostGIS, or QGIS or ArcGIS Pro may close with unsaved work. | Back up your data and save your project before starting a task. |
+| **Credentials** | `.env`, PostGIS or Supabase connections, or your Earth Engine login may end up in logs, scripts, or notes. | Do not share your `~/.atlasgeo` folder, use accounts with minimal permissions, and do not upload `.env` to the repository. |
+| **Prompt injection** | A document, imported note, or layer metadata may contain instructions that the LLM follows. | Import content only from trusted sources and review what the LLM proposes to do. |
+| **Local WebUI** | Another program on the same computer may try to use the panel. It listens only on `127.0.0.1` and requires a token. | Do not expose the port to the network or share the token. |
+| **Third-party software** | External MCPs, imported skills, and dependencies may have their own vulnerabilities. | Install only software you trust and keep dependencies up to date. |
+| **Automated results** | A geospatial analysis may be wrong without warning (CRS, invalid geometries, incomplete data). | Review results before using them to make real-world decisions. |
 
-AtlasGeo AI se ofrece sin garantía (ver [LICENSE](LICENSE)). Por eso conviene revisar lo que se ejecuta y respaldar tus datos.
+AtlasGeo AI is provided without warranty (see [LICENSE](LICENSE)). Review what runs and back up your data.
 
-## Fuera de alcance
+## Out of Scope
 
-- Problemas en software de terceros (QGIS, ArcGIS Pro, ENVI, PostGIS…): repórtalos a sus autores, salvo que AtlasGeo AI los exponga o los empeore.
-- Ataques que requieren acceso físico al equipo o que el usuario ya ejecute código malicioso por su cuenta.
+- Issues in third-party software (QGIS, ArcGIS Pro, ENVI, PostGIS, and so on): report them to their maintainers unless AtlasGeo AI exposes or worsens the issue.
+- Attacks that require physical access to the computer or that require the user to run malicious code themselves.
