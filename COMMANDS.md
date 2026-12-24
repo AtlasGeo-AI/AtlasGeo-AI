@@ -548,7 +548,7 @@ ArcGIS Pro, bases espaciales, Metashape...) y se repite siempre igual. La ejecut
   subcarpeta `atlas` de tu carpeta de workflows se registra solo; si no, regístralo con `atlasgeo workflow add`.
 
 Todas las llaves van en inglés (la guía completa y ejemplos: [WORKFLOWS.md](WORKFLOWS.md); los parámetros
-de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):
+de cada herramienta para `arguments`: [TOOLS.md](TOOLS.md)):
 
 ```json
 {
@@ -580,7 +580,7 @@ de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):
   exportación de Earth Engine, espera a que termine) y `timeout_min` (tope del paso). Un paso puede llamar a un workflow ya
   registrado de un programa con `"tool": "workflow_run"` y `"arguments": {"name": "<alias>"}`.
 - **Referencias**: `${inputs.<nombre>}`, `${steps.<id>.<campo>}` (campo de la respuesta JSON de esa tool, ver
-  [HERRAMIENTAS.md](HERRAMIENTAS.md); una respuesta en lista queda en `items`; si el paso
+  [TOOLS.md](TOOLS.md); una respuesta en lista queda en `items`; si el paso
   esperó un job, su estado final queda en `${steps.<id>.job...}`) y `${workspace.path}` / `${workspace.name}`. Una
   cadena que es solo una referencia conserva el tipo del valor (número, lista...). Si el campo no existe, el paso falla
   y dice qué campos tenía la respuesta.

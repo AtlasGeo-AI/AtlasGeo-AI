@@ -1,46 +1,48 @@
-<p align="center"><img src="docs/assets/workflow.png" alt="AtlasGeo AI en acción" width="800px"></p>
+> [Espanish](/docs/i18n/es/WORKFLOWS.es.md) | **English**
 
-# Workflows de AtlasGeo
+<p align="center"><img src="docs/assets/workflow.png" alt="AtlasGeo AI in action" width="800px"></p>
 
-> **Lo que ya te salió bien, repetido siempre igual y sin gastar tokens.** Un workflow es una receta de
-> procesamiento: AtlasGeo la ejecuta paso a paso con los parámetros guardados, sin que el LLM vuelva a razonar cada paso.
+# AtlasGeo Workflows
 
-Esta guía explica todo lo de los workflows: cómo se crean, cómo corren, cómo se pasan datos de una caja a otra, cada
-caja de control, el formato del archivo `.atlas.json` y los comandos. Los parámetros de cada herramienta (lo que va
-dentro de `arguments`) y lo que devuelve cada una están en [HERRAMIENTAS.md](HERRAMIENTAS.md).
+> **What already worked for you, repeated in exactly the same way and without spending tokens.** A workflow is a processing recipe:
+> processing: AtlasGeo executes it step by step with the saved parameters, without the LLM having to reason through each step again.
 
-## Contenido
+This guide explains everything about workflows: how they are created, how they run, how data is passed from one box to another, each
+control box, the format of the `.atlas.json` file, and the commands. The parameters of each tool (what goes
+inside `arguments`) and what each one returns can be found in [TOOLS.md](TOOLS.md).
 
-1. [Dos clases de workflow](#1-dos-clases-de-workflow)
-2. [Primeros pasos](#2-primeros-pasos)
-3. [El editor visual](#3-el-editor-visual)
-4. [Cómo corre una receta](#4-cómo-corre-una-receta)
-5. [Pasar datos entre cajas: las referencias](#5-pasar-datos-entre-cajas-las-referencias)
-6. [Cajas de control de flujo](#6-cajas-de-control-de-flujo)
-7. [Cajas que ejecutan código](#7-cajas-que-ejecutan-código)
-8. [El archivo `.atlas.json`](#8-el-archivo-atlasjson)
-9. [Ejemplos completos](#9-ejemplos-completos)
-10. [Errores frecuentes](#10-errores-frecuentes)
-11. [Comandos y tools del LLM](#11-comandos-y-tools-del-llm)
+## Contents
+
+1. [Two types of workflows](#1-dos-clases-de-workflow)
+2. [Getting started](#2-primeros-pasos)
+3. [The visual editor](#3-el-editor-visual)
+4. [How a recipe runs](#4-cómo-corre-una-receta)
+5. [Passing data between boxes: References](#5-pasar-datos-entre-cajas-las-referencias)
+6. [Flow control boxes](#6-cajas-de-control-de-flujo)
+7. [Boxes that execute code](#7-cajas-que-ejecutan-código)
+8. [The `.atlas.json` file](#8-el-archivo-atlasjson)
+9. [Complete examples](#9-ejemplos-completos)
+10. [Common errors](#10-errores-frecuentes)
+11. [LLM commands and tools](#11-comandos-y-tools-del-llm)
 
 ---
 
-## 1. Dos clases de workflow
+## 1. Two types of workflow
 
-| Clase | Qué es | Dónde se crea |
+| Class | What it is | Where it is created |
 |---|---|---|
-| **Del programa** | El *Batch Process* de Metashape (`.xml`), un modelo de QGIS (`.model3`), una caja de ArcGIS Pro (`.atbx`/`.tbx`) o un modelo de ENVI Modeler (`.model`) | En ese programa, como siempre |
-| **Receta de AtlasGeo** (`.atlas.json`) | Encadena herramientas de **uno o varios programas**: Earth Engine → RustGIS, Metashape → QGIS, una base PostGIS... | La arma el LLM, la dibujas en el editor o la escribes tú |
+| **From the program** | The Metashape *Batch Process* (`.xml`), a QGIS model (`.model3`), an ArcGIS Pro toolbox (`.atbx`/`.tbx`), or an ENVI Modeler model (`.model`) | In that program, as always |
+| **AtlasGeo recipe** (`.atlas.json`) | It links tools from **one or more programs**: Earth Engine → RustGIS, Metashape → QGIS, a PostGIS database... | The LLM puts it together, you draw it in the editor, or you write it yourself |
 
-El resto de esta guía trata de las **recetas de AtlasGeo**. Un workflow del programa se usa dentro de una receta con
-`"tool": "workflow_run"` y `"arguments": {"name": "<alias>"}`.
+The rest of this guide deals **with AtlasGeo recipes**. A workflow from the program is used within a recipe with
+`"tool": "workflow_run"` and `"arguments": {"name": "<alias>"}`.
 
-## 2. Primeros pasos
+## 2. Getting started
 
-### Elige tu carpeta de workflows
+### Choose your workflows folder
 
-Una vez, en **Workflows → Archivo → Carpeta de workflows** (o `atlasgeo workflow carpeta`). Puede ser una que ya
-tengas o una nueva, incluso en OneDrive, Drive o un repositorio git. AtlasGeo crea una subcarpeta por programa:
+Once in **Workflows → File → Workflows folder** (or `atlasgeo workflow folder`). It can be one that you already
+already have or a new one, even in OneDrive, Drive or a Git repository. AtlasGeo creates a subfolder for each program:
 
 ```text
 D:\Mis workflows\
@@ -51,155 +53,155 @@ D:\Mis workflows\
 └── envi\        modelos de ENVI Modeler (.model)
 ```
 
-Lo que guardes ahí se registra solo. Si un archivo está en la subcarpeta equivocada se registra igual (se reconoce por
-su contenido) y se avisa. Un workflow fuera de la carpeta se registra con **Archivo → Registrar workflow** o
+Whatever you save there is automatically recorded. If a file is in the wrong subfolder, it is still registered (it is recognized by
+its content) and a warning is issued. A workflow outside the folder is registered with **File → Register workflow** or
 `atlasgeo workflow add`.
 
-### Crea la receta
+### Create the recipe
 
-- **Pidiéndosela al LLM:** tras un procesamiento que salió bien, *«guarda esto como receta»*. La arma con las
-  herramientas y parámetros exactos que funcionaron; lo que cambia entre corridas (área, fechas, umbrales) queda como
-  entrada.
-- **Dibujándola** en la pestaña **Workflows** ([sección 3](#3-el-editor-visual)).
-- **Con el LLM y el editor abierto:** pídele que cree o cambie la receta que tienes en pantalla. Cualquier LLM
-  conectado a AtlasGeo la arma **en vivo**: ves aparecer y unirse cada caja, parte de lo que tienes en pantalla
-  (incluso con cambios sin guardar) y solo guarda cuando tú lo apruebas. Si el editor está cerrado, te pide que lo
-  abras antes de empezar.
-- **Escribiéndola a mano** ([sección 8](#8-el-archivo-atlasjson)): `atlasgeo workflow template <archivo>` crea un
-  ejemplo para editar. **Archivo → Mis workflows → Abrir** la abre con tu editor; al guardar, AtlasGeo la vuelve a leer
-  sola y avisa si quedó con algún problema.
+- **Asking the LLM:** After a successful processing run, *"save this as a recipe."* It builds it with the
+   the exact tools and parameters that worked; what changes between runs (area, dates, thresholds) remains as
+   input.
+- **Drawing it** in the **Workflows tab** ([Section 3](#3-el-editor-visual)).
+- **With the LLM and the editor open:** Ask it to create or change the recipe you have on the screen. Any LLM
+   connected to AtlasGeo builds it **live**: you see each box appear and connect, part of what you have on the screen
+   (even with unsaved changes) and only saves when you approve it. If the editor is closed, it asks you to
+   open it before starting.
+- **Writing it by hand** ([section 8](#8-el-archivo-atlasjson)): `atlasgeo workflow template <file>` creates an
+   example to edit. **File → My workflows → Open opens** it with your editor; when you save, AtlasGeo reads it again
+   on its own and notifies you if there are any problems.
 
-### Ejecútala
+### Run it
 
-Con **▶ Ejecutar** (eliges el workspace y los valores de las entradas) o pidiéndosela al LLM: *«ejecuta la receta
-NDVI agosto con el área aoi/rio.geojson»*. Antes de lanzarla se valida: que estén las entradas, que las referencias
-entre pasos sean correctas y que cada herramienta exista y su programa esté conectado.
+With **▶ Run** (you choose the workspace and the input values) or by asking the LLM: *"Run the recipe
+NDVI August with the area aoi/rio.geojson"*. Before running it, it is validated: that the inputs are present, that the references
+between steps are correct, and that each tool exists and its program is connected.
 
-**Qué necesita:** un **workspace** elegido (ahí quedan el avance, en `.atlasgeo/workflow_jobs/`, y los productos) y
-**los programas de cada paso conectados** al gateway.
+**What you need:** a selected **workspace** (where the progress, in `.atlasgeo/workflow_jobs/`, and the products are stored) and
+**the programs for each step connected** to the gateway.
 
-## 3. El editor visual
+## 3. The visual editor
 
-La pestaña **Workflows** funciona como una aplicación de dibujo:
+The **Workflows tab** functions like a drawing application:
 
-- **Menús** Archivo, Editar, Ver y Receta, con una barra de iconos.
-- **Paleta** (izquierda): arriba las cajas de **control de flujo**; debajo las herramientas agrupadas por servidor,
-  cada servidor con su color. Arrastras al lienzo o haces clic.
-- **Lienzo** (centro): cada caja lleva una franja con el color de su servidor (QGIS verde, ArcGIS Pro azul, RustGIS
-  naranja, Earth Engine verde azulado, ENVI morado, Metashape rojo...).
-- **Propiedades** (derecha): **Receta** (nombre, descripción, entradas que se piden al ejecutar, salidas, problemas) y
-  **Parámetros** (la caja seleccionada).
+- **File**, Edit, View and Recipe menus, with an icon bar.
+- **Palette** (left): **Flow control** boxes at the top; tools grouped by server at the bottom,
+   each server with its own color. Drag to the canvas or click.
+- **Canvas** (center): Each box has a strip with the color of its server (QGIS green, ArcGIS Pro blue, RustGIS
+   orange, Earth Engine teal, ENVI purple, Metashape red...).
+- **Properties** (right): **Recipe** (name, description, inputs requested when running, outputs, issues) and
+   **Parameters** (the selected box).
 
-### Unir cajas
+### Connecting boxes
 
-Arrastra desde el punto de salida de una caja y suelta en **cualquier parte** de la caja siguiente. Las líneas rodean
-las demás cajas y salen por el lado más directo (si la siguiente está abajo, salen por abajo). Al unir, la primera
-entrada de datos de la segunda caja toma sola el resultado principal de la primera.
+Drag from the output point of one box and drop **anywhere** on the next box. The lines surround
+the other boxes and exit on the most direct side (if the next box is below, they exit at the bottom). When linking, the first
+data input of the second box automatically takes the main result of the first.
 
-### Parámetros de una caja, en orden
+### Parameters of a box, in order
 
-1. **Algoritmo** (`run_processing`, `run_envi_task`, `rustgis_run_tool`, `run_arcpy_tool`): un buscador que solo
-   muestra los algoritmos de ese programa. Al elegirlo aparecen sus parámetros.
-2. **Código** (cajas que ejecutan código): escribirlo, cargar un archivo con el explorador o elegir un script guardado
-   ([sección 7](#7-cajas-que-ejecutan-código)).
-3. **Datos de entrada:** cada capa, ráster o archivo se elige como **Archivo** (con explorador), **Base de datos** (una
-   base registrada, la tabla y un filtro: solo ese subconjunto se copia al workspace, en su UTM), **Resultado** de una
-   caja conectada antes, o **Valor**.
-4. **CRS:** por defecto el del workspace (UTM); también del archivo de entrada, del resultado anterior o manual (EPSG o
-   zona, p. ej. `18S`). Si la herramienta tiene su propio parámetro de CRS se le pasa; si no, las entradas en otro CRS
-   se reproyectan solas a `outputs/_crs/` antes de ejecutarla.
-5. **Obligatorios**, luego **Opcionales** (plegados) y **Avanzado**.
+1. **Algorithm** (`run_processing`, `run_envi_task`, `rustgis_run_tool`, `run_arcpy_tool`): a search engine that only
+   displays the algorithms of that program. When you select it, its parameters appear.
+2. **Code** (boxes that execute code): Write it, upload a file using the browser, or select a saved script
+   ([Section 7](#7-cajas-que-ejecutan-código)).
+3. **Input data:** Each layer, raster or file is selected as **File** (with browser), **Database (**a
+   registered database, the table and a filter: only that subset is copied to the workspace, in its UTM), **Result** of a
+   previously connected box, or **Value**.
+4. **CRS:** By default, the one from the workspace (UTM); also from the input file, from the previous result, or manual (EPSG or
+   zone, e.g. `18S`). If the tool has its own CRS parameter, it is passed to it; if not, the inputs in another CRS
+   are reprojected on their own to `outputs/_crs/`before running the tool.
+5. **Mandatory**, then **Optional** (collapsed) and **Advanced**.
 
-**Área como rectángulo (`bbox`):** en las cajas que piden un rectángulo (`search_stac`, `download_assets`,
-`clip_raster`...) cargas tu **polígono** como cualquier dato de entrada: un archivo (shp, kml, kmz, gpkg, geojson), una
-base (una `.gdb` o un `.gpkg` registrados) o el resultado de otra caja. Al ejecutar, la receta calcula su rectángulo en
-longitud/latitud; también puedes escribir los 4 números. En `search_stac` la **colección** tiene buscador (sentinel,
-landsat, hls, modis, dem...) y, al elegirla, la caja fija sola el catálogo donde está (earth-search o Planetary
+**Area as a rectangle (`bbox`):** In the boxes that require a rectangle (`search_stac`, `download_assets`,
+`clip_raster`...) you load your **polygon** like any other input data: a file (shp, kml, kmz, gpkg, geojson), a
+database (a registered `.gdb` or `.gpkg`) or the output of another box. When run, the recipe calculates its rectangle in
+longitude/latitude; you can also enter the 4 numbers. In `search_stac`, the **collection** has a search engine (Sentinel,
+Landsat, HLS, MODIS, DEM...) and, when you select it, the box only sets the catalog where it is located (Earth Search or Planetary
 Computer).
 
-**Nada se escribe en JSON:** las listas (las capas de `load_layers`, `export_layers_to_gpkg`) se arman con
-**＋ Agregar**, y los parámetros libres (los de un comando de RustGIS o de arcpy) con filas **nombre / valor**. Los
-campos con opciones fijas son listas, y los de Earth Engine (colección, imagen, banda) tienen buscador. Lo que maneja la
-receta sola (workspace, confirmaciones) no se muestra.
+**Nothing is written in JSON:** The lists (the layers of `load_layers`, `export_layers_to_gpkg`) are created with
+**＋ Add**, and the free parameters (those of a RustGIS or arcpy command) with **name/value** rows. The
+fields with fixed options are lists, and those in Earth Engine (collection, image, band) have a search function. What the recipe itself handles
+recipe itself (workspace, confirmations) is not displayed.
 
-### Lo que cada caja hace sola
+### What each box does on its own
 
-- **Listas en vez de escribir:** colecciones y bandas de los catálogos STAC y de Earth Engine, bases y tablas
-  registradas, conexiones PostGIS, clases ASPRS, modelos LiDAR entrenados, scripts validados, workflows, rampas de color,
-  formatos y tipos de geometría.
-- **Salidas propuestas:** al crear la caja, su salida ya apunta al workspace (`outputs/<caja>.tif`, `.laz`, `.pdf`...;
-  en ArcGIS, `outputs/arcgis.gpkg/<caja>`) y el CRS al del workspace. Puedes cambiarlas.
-- **Enlace al unir:** cada caja sabe qué tomar de la anterior. Por ejemplo, `download_assets` toma las bandas de
-  `search_stac`; las cajas de capa de QGIS, la capa que cargó o creó la anterior; las de Metashape, su proyecto `.psx`;
-  las del layout de ArcGIS, el nombre del layout; `gee_download_export`, la tarea exportada a Drive.
-- **Resultados con nombre propio:** el menú ofrece cada salida por su nombre: las bandas de una descarga
-  (`assets.qa_pixel.output_path`), las salidas del algoritmo elegido en `run_processing` o `run_envi_task`
-  (`output.OUTPUT_RASTER`) y los archivos de `EXPORT`.
-- **Colores** con selector, en vez de `[r, g, b]`.
-- **Lo que no aporta**, como el catálogo STAC (`stac_url`), que lo fija la colección, o el `bbox` repetido de Earth
-  Engine, no se muestra; las opciones poco usadas van a **Avanzado**.
+- **Lists instead of typing:** collections and bands from the STAC and Earth Engine catalogs, registered databases and tables,
+   registered, PostGIS connections, ASPRS classes, trained LiDAR models, validated scripts, workflows, color ramps,
+   formats and geometry types.
+- **Proposed outputs:** When creating the box, its output already points to the workspace (`outputs/<box>.tif`, `.laz`, `.pdf`...;
+   in ArcGIS, `outputs/arcgis.gpkg/<box>`) and the CRS to that of the workspace. You can change them.
+- **Link when joining:** Each box knows what to take from the previous one. For example, `download_assets` takes the bands from
+   `search_stac`; the QGIS layer boxes, the layer that the previous one loaded or created; the Metashape boxes, their `.psx` project;
+   the ArcGIS layout boxes, the name of the layout; `gee_download_export`, the task exported to Drive.
+- **Results with their own name:** The menu lists each output by name: the bands of a download
+   (`assets.qa_pixel.output_path`), the outputs of the algorithm chosen in `run_processing` or `run_envi_task`
+   (`output.OUTPUT_RASTER`) and the `EXPORT` files.
+- **Colors** with selector, instead of `[r, g, b]`.
+- **What it does not provide**, such as the STAC catalog (`stac_url`), which is set by the collection, or the repeated `bbox` from Earth
+   Engine, is not displayed; rarely used options are moved to **Advanced**.
 
-### Elegir el resultado de otra caja
+### Choose the result from another box
 
-El botón 🔗 de cada campo, el selector `↤` de cada fila y la pestaña **Resultado** muestran, en este orden:
+The 🔗 button for each field, the `↤` selector for each row, and the **Result tab** display, in this order:
 
-1. **For (esta vuelta)**: solo dentro del cuerpo de un For (archivo de esta vuelta, número de vuelta, total).
-2. **Caja anterior: `<id>`**: lo que devuelve la caja unida justo antes. Las cajas de control que solo dejan pasar el
-   flujo (Switch, AND, Notify...) se atraviesan, así que después de un Switch ves los datos de la caja que hay antes de él.
-3. **Cajas más atrás**: el resto, plegado.
+1. **For (this iteration)**: Only within the body of a For (file of this iteration, iteration number, total).
+2. **Previous box: `<id>`**: What the box linked immediately before returns. The control boxes that only let the
+   flow (Switch, AND, Notify...) are crossed, so after a Switch you see the data from the box that comes before it.
+3. **Boxes further back**: the rest, collapsed.
 
-En las cajas de código que exportan varios archivos, el menú ofrece uno por archivo (`export.files.ndvi.output_path`...),
-leído del propio script.
+In code boxes that export multiple files, the menu offers one per file (`export.files.ndvi.output_path`...),
+read from the script itself.
 
-### Durante la corrida
+### During the run
 
-Cada caja tiene una luz: gris esperando, **ámbar parpadeando** ejecutándose, **verde** terminada, **roja** error o
-Stop. La línea que entra en la caja que trabaja se anima, y por donde ya pasó el flujo queda verde. El panel
-**Receta → Última corrida** muestra el paso actual, el error, los avisos o los productos (y **⏹ Cancelar**).
+Each box has a light: gray for waiting, **flashing amber for** running, **green** for completed, **red** for error or
+Stop. The line entering the box that is running is animated, and the line where the flow has already passed turns green. The
+**Recipe → Last run** panel shows the current step, the error, the warnings or the outputs (and **⏹ Cancel**).
 
-## 4. Cómo corre una receta
+## 4. How a recipe runs
 
-- **En segundo plano, dentro del gateway**, sin el LLM: cero tokens por paso.
-- **Por dependencias:** cada caja arranca apenas terminan las cajas unidas a su entrada o las que usa con
-  `${steps...}`.
-- **Ramas en paralelo:** cuando el flujo se divide, las ramas de **programas distintos** corren a la vez (una de QGIS
-  y otra de RustGIS); las cajas de **un mismo programa** van en fila, una a la vez, porque cada programa tiene una sola
-  ventana.
-- **El cuerpo de un For** corre vuelta por vuelta, en el orden de la receta.
-- **Una caja suelta** (sin ninguna línea) espera a la anterior de la lista. Una receta sin ninguna línea (escrita a
-  mano o por el LLM) corre en el orden de la lista.
-- **Espera los procesos largos:** si un paso lanza un job de Metashape o una exportación de Earth
-  Engine a Drive, Cloud Storage o asset, espera a que termine (`wait`, por defecto activado). La caja muestra
-  «esperando N exportaciones (RUNNING)»; si Google la marca FAILED, el paso falla con su mensaje.
-- **Mismas protecciones que el LLM:** nada fuera del workspace, y reemplazar una salida que ya existe solo si tú lo
-  confirmas.
-- **Deja registro:** cada corrida queda en tu cerebro, enlazada al workflow.
+- **In the background, within the gateway**, without the LLM: zero tokens per step.
+- **By dependencies:** Each box starts as soon as the boxes connected to its input or the ones it uses with
+   `${steps...}` are finished.
+- **Parallel branches:** When the flow splits, the branches of **different programs** run at the same time (one from QGIS
+   and another from RustGIS); the boxes of **the same program** run in sequence, one at a time, because each program has only one
+   window.
+- **The body of a For loop** runs iteration by iteration, in the order of the recipe.
+- **A standalone box** (without any lines) waits for the one before it in the list. A recipe without any lines (written by
+   hand or by the LLM) runs in the order of the list.
+- **Wait for long processes:** If a step launches a Metashape job or an export from Earth
+   Engine to Drive, Cloud Storage or asset, wait for it to finish (`wait`, enabled by default). The box shows
+   "waiting for N exports (RUNNING)"; if Google marks it as FAILED, the step fails with its message.
+- **Same protections as the LLM:** nothing outside the workspace, and replace an existing output only if you
+   confirm it.
+- **It keeps a record:** each run is stored in your brain, linked to the workflow.
 
-### Si algo falla
+### If something goes wrong
 
-- **Las ramas son independientes:** solo se saltan las cajas que dependen del paso que falló (por una línea o porque
-  usan su resultado); las demás terminan.
-- **Un paso que no hace nada falla:** si una herramienta que procesa una lista (p. ej. `load_layers`) no logra ningún
-  elemento, el paso queda en error; si logra una parte, queda hecho con el aviso.
-- **Retomar:** **Retomar desde el paso N**, clic derecho → **Retomar desde aquí**, o `from_step`. Se reutiliza lo que
-  ya salió bien, también lo de otras ramas.
-- **Stop o Cancelar** cortan toda la receta; una rama que estaba a medias queda **cancelada**.
-- Lo que hace el LLM ante un error (corregir solo o pedirte confirmación) lo decide la configuración del workspace
-  (`atlasgeo workspace config`).
+- **The branches are independent:** only the boxes that depend on the failed step are skipped (either because of a line or because
+   they use its result); the others are completed.
+- **A step that does nothing fails:** If a tool that processes a list (e.g. `load_layers`) does not return any
+   element, the step remains in error; if it succeeds for part of it, it is completed with a warning.
+- **Resume:** **Resume from step N**, right-click → **Resume from here**, or `from_step`. What has already been successful is reused,
+   has already been successful is reused, including that from other branches.
+- **Stop or Cancel** stops the entire recipe; a branch that was halfway through is **canceled**.
+- What the LLM does in the event of an error (correct it alone or ask you for confirmation) is determined by the workspace configuration
+   (`atlasgeo workspace config`).
 
-## 5. Pasar datos entre cajas: las referencias
+## 5. Passing data between boxes: references
 
-Un valor `${...}` se reemplaza al ejecutar. Hay cuatro:
+A `${...}` value is replaced when executed. There are four:
 
-| Referencia | Qué es | Cuándo usarla |
+| Reference | What it is | When to use it |
 |---|---|---|
-| `${inputs.<nombre>}` | Un valor que se pide al ejecutar | Para que la misma receta sirva con otra zona, fechas o umbrales |
-| `${steps.<id>.<campo>}` | Un dato que **produjo una caja anterior** | Para **usar lo que ya se hizo**: el tif exportado, la capa cargada, la base creada |
-| `${workspace.path}` · `${workspace.name}` · `${workspace.epsg}` | Carpeta, nombre y EPSG UTM del workspace con el que ejecutas | Para **armar una ruta nueva** donde guardar algo que todavía no existe |
-| `${loop.item}` · `${loop.index}` · `${loop.count}` | El elemento de esta vuelta, su número (desde 0) y el total | Solo dentro del cuerpo de un For |
+| `${inputs.<name>}` | A value that is requested when running | So that the same recipe can be used with another zone, dates or thresholds |
+| `${steps.<id>.<field>}` | A piece of data **produced by a previous box** | To **use what has already been done**: the exported TIF, the loaded layer, the created database |
+| `${workspace.path}` · `${workspace.name}` · `${workspace.epsg}` | Folder, name and EPSG UTM of the workspace with which you are running | To **create a new path** where you can save something that does not yet exist |
+| `${loop.item}` · `${loop.index}` · `${loop.count}` | The item in this loop, its number (starting from 0) and the total | Only within the body of a For |
 
-**La regla rápida:** si el archivo **ya lo creó otra caja**, usa `steps`; si **vas a crear uno nuevo**, arma su ruta
-con `workspace.path`.
+**The quick rule:** If the file **has already been created by another box**, use `steps`; if **you are going to create a new one**, set up its path
+with `workspace.path`.
 
 ```text
 Guardar el proyecto de QGIS como archivo nuevo   →  ${workspace.path}/proyecto.qgz
@@ -210,60 +212,60 @@ Usar la base que creó la caja db_create          →  ${steps.db_create.path}
 Un nombre distinto por cada vuelta de un For     →  ${workspace.path}/outputs/poligonos_${loop.index}.gpkg
 ```
 
-Detalles que importan:
+Details that matter:
 
-- **`<id>` es el id de la caja, no el nombre de la herramienta.** En `${steps.run_code.export.count}`, `run_code` es la
-  caja; su herramienta es `gee_run_code`. Al crear una caja su id parte del nombre de la herramienta, y puedes cambiarlo.
-- **`<campo>` es lo que devuelve esa herramienta:** está en [HERRAMIENTAS.md](HERRAMIENTAS.md), en el «Devuelve» de
-  cada una. Se entra en los datos con puntos: `output.OUTPUT`, `layersAdded.0` (el primer elemento de una lista),
-  `export.files.ndvi.output_path`.
-- **Si la respuesta es una lista**, queda en `items` (`items.0.id`). Si el paso esperó un job, su estado final está en
-  `${steps.<id>.job...}`.
-- **Una referencia sola conserva su tipo:** `"${steps.search.count}"` llega como número, no como texto, y una lista
-  llega como lista. Dentro de un texto más largo se convierte a texto.
-- **Si el campo no existe, el paso falla** y dice qué campos tenía la respuesta.
-- **Los resultados de un For** (`items`, `count`, `iterations`...) son el resumen del bucle: solo existen cuando
-  termina. Dentro del cuerpo usa `${loop.item}`.
+- **`<id>` is the ID of the box, not the name of the tool.** In `${steps.run_code.export.count}`, `run_code` is the
+   box; its tool is `gee_run_code`. When you create a box, its ID is based on the name of the tool, and you can change it.
+- **`<field>` is what that tool returns:** it is in [TOOLS.md](/TOOLS.md), under "Returns" for
+   each one. You access the data with dots: `output.OUTPUT`, `layersAdded.0` (the first item in a list),
+   `export.files.ndvi.output_path`.
+- **If the response is a list**, it is stored in `items` (`items.0.id`). If the step waited for a job, its final status is in
+   `${steps.<id>.job...}`.
+- **A single reference retains its type:** `"${steps.search.count}"` comes through as a number, not as text, and a list
+   comes through as a list. Within a longer text, it is converted to text.
+- **If the field does not exist, the step fails** and indicates which fields the response had.
+- **The results of a For** (`items`, `count`, `iterations`...) are the summary of the loop: they only exist when
+   it ends. Within the body, use `${loop.item}`.
 
-## 6. Cajas de control de flujo
+## 6. Flow control boxes
 
-Van arriba en la paleta. En el archivo son pasos con `"tool": "atlas_control"` y `"control": "<tipo>"`.
+They go at the top of the palette. In the file, they are steps with `"tool": "atlas_control"` and `"control": "<type>"`.
 
-| Caja | `control` | Qué hace |
+| Box | `control` | What it does |
 |---|---|---|
-| **Switch** | `if` | Una condición: sigue por **Sí** o por **No** |
-| **AND** · **OR** · **XOR** | `and` · `or` · `xor` | Varias condiciones, una por línea: se cumple con **todas**, con **al menos una** o con **exactamente una** |
-| **NOT** | `not` | Se cumple cuando su condición **no** se cumple |
-| **For** | `for` | Repite su cuerpo N veces o una vez por archivo |
-| **Notify** | `notify` | Te avisa en AtlasGeo y en Windows con un mensaje |
-| **Timer** | `timer` | Espera un tiempo, hasta una hora del día o hasta que aparezca un archivo |
-| **Stop** | `stop` | Termina la receta como **Detenida** (no es un error) y te avisa con el motivo |
-| **Script** | `script` | Tu propio Python (escrito o de un `.py`) en el sandbox de AtlasGeo, tras la revisión de seguridad |
-| **Workspace** | `workspace` | Copia un archivo a otro workspace para entregarlo a otro programa |
+| **Switch** | `if` | A condition: continues with **Yes** or **No** |
+| **AND** · **OR** · **XOR** | `and` · `or` · `xor` | Multiple conditions, one per line: **all** are met, **at least one** is met, or **exactly one is met** |
+| **NOT** | `not` | It is met when its condition is **not** met |
+| **For** | `for` | Repeats its body N times or once per file |
+| **Notify** | `notify` | Notifies you in AtlasGeo and in Windows with a message |
+| **Timer** | `timer` | Waits for a period of time, until a time of day, or until a file appears |
+| **Stop** | `Stop` | Ends the recipe as **Stopped** (not an error) and notifies you of the reason |
+| **Script** | `script` | Your own Python (written or from a `.py file`) in the AtlasGeo sandbox, after the security review |
+| **Workspace** | `workspace` | Copy a file to another workspace to deliver it to another program |
 
-`elif` y `else` se siguen aceptando en recetas anteriores; hoy se reemplazan uniendo otra decisión a la salida **No**.
+`elif` and `else` are still accepted in previous recipes; today they are replaced by linking another decision to the **No** output.
 
-### Decisiones: Switch, AND, OR, XOR, NOT
+### Decisions: Switch, AND, OR, XOR, NOT
 
-- Tienen dos salidas: **Sí** (`output_1`, se cumple) y **No** (`output_2`, no se cumple). Si no se cumple y **No**
-  está libre, la receta **se detiene y te avisa**.
-- **Encadenar** («si no, prueba otra»): une otra caja de decisión a la salida **No**.
-- **Condición sugerida:** el selector arma la condición según lo que devuelve la caja anterior, sin escribirla:
+- They have two outputs: **Yes** (`output_1`, fulfilled) and **No** (`output_2`, not fulfilled). If it is not met and **No**
+   is free, **the recipe stops and notifies you**.
+- **Chain** ("if not, try another"): links another decision box to the **No** output.
+- **Suggested condition:** The selector sets the condition based on what the previous box returns, without writing it:
 
-  | Tipo de dato | Condición que escribe |
-  |---|---|
-  | Cantidad (`count`, `export.count`, `iterations`...) | `${...} >= 1` (hay al menos 1) |
-  | Lista (`loaded`, `layersAdded`, `scenes`...) | `${...}` (no está vacía) |
-  | Ruta (`path`, `output_path`, `OUTPUT`) | `${...} != ""` (generó el archivo) |
-  | Verdadero/falso (`ok`, `valid`, `result`...) | `${...}` (es verdadero) |
+   | Data type | Condition that it writes |
+   |---|---|
+   | Quantity (`count`, `export.count`, `iterations`...) | `${...} >= 1` (there is at least 1) |
+   | List (`loaded`, `layersAdded`, `scenes`...) | `${...}` (not empty) |
+   | Path (`path`, `output_path`, `OUTPUT`) | `${...} != ""` (generated the file) |
+   | True/false (`ok`, `valid`, `result`...) | `${...}` (is true) |
 
-**Cómo se escribe una condición:**
+**How to write a condition:**
 
-- Compara con `==  !=  >  >=  <  <=`.
-- En un **Switch** también vale unir con `and`, `or`, `xor`, `not` y paréntesis. Con condiciones cortas basta un
-  Switch; con tres o más, una caja AND/OR se lee mejor (una por línea).
-- Los textos van entre comillas (`'Lima'`); una lista vacía es `[]`. Un dato solo se cumple si es verdadero (un número
-  distinto de 0, una lista o un texto no vacíos).
+- Compare with `==  !=  >  >=  <  <=`.
+- In a **Switch**, it is also possible to combine with `and`, `or`, `xor`, `not` and parentheses. With short conditions, a
+   Switch; with three or more, an AND/OR box is easier to read (one per line).
+- Texts go in single quotes (`'Lima'`); an empty list is `[]`. A data point is only fulfilled if it is true (a number
+   other than 0, a non-empty list or text).
 
 ```text
 ${steps.search.count} >= 1
@@ -274,47 +276,47 @@ not (${steps.validar.ok})
 
 ### For
 
-- **Modo:** un número de veces (`count`) o una vez por cada archivo de una lista (`items`, p. ej. los archivos que
-  exportó una caja anterior). Máximo 100 vueltas.
-- **Salidas:** la **primera** (`output_1`) es el **cuerpo**, lo que se repite; la **segunda** (`output_2`) es
-  **«al terminar»**, lo que sigue cuando acaban todas las vueltas. La segunda salida **no** es una rama de error: se
-  ejecuta siempre que el bucle termina.
-- **Dentro del cuerpo:** `${loop.item}` (el archivo de esta vuelta), `${loop.index}` (desde 0) y `${loop.count}`.
-- **Después del bucle:** su resumen, `${steps.<for>.items}`, `count`, `results.<caja>.items` (lo que devolvió cada
-  caja del cuerpo en cada vuelta), y si el cuerpo valida algo, `valid_items`, `invalid_items`, `valid_count`,
-  `invalid_count`, `all_valid`, `any_valid`.
-- Un fallo dentro de una vuelta salta las cajas que dependen de él **en esa vuelta**; la siguiente vuelta empieza limpia.
+- **Mode:** a number of times (`count`) or once for each file in a list (`items`, e.g. the files that
+   exported by a previous box). Maximum 100 iterations.
+- **Outputs:** The **first** (`output_1`) is the **body**, what is repeated; the **second** (`output_2`) is
+   **"when finished"**, what follows when all the loops have finished. The second output is **not** an error branch: it
+   is executed whenever the loop ends.
+- **Inside the body:** `${loop.item}` (the file for this iteration), `${loop.index}` (from 0) and `${loop.count}`.
+- **After the loop:** its summary, `${steps.<for>.items}`, `count`, `results.<box>.items` (what each
+   box in the body returned on each iteration), and if the body validates something, `valid_items`, `invalid_items`, `valid_count`,
+   `invalid_count`, `all_valid`, `any_valid`.
+- An error within a loop skips the boxes that depend on it **in that loop**; the next loop starts fresh.
 
-### Notify y Stop
+### Notify and Stop
 
-El mensaje admite referencias: `Terminó ${workspace.name}: ${steps.search.count} escenas`. Notify sigue con la
-receta; Stop la termina.
+The message supports references: `${workspace.name} finished: ${steps.search.count} scenes`. Notify continues with the
+recipe; Stop ends it.
 
 ### Timer
 
-Detiene esa rama hasta que se cumpla su espera y luego sigue por su única salida. Las demás ramas siguen corriendo.
-Tiene tres modos, en la llave `timer`:
+It stops that branch until its wait time is up and then continues along its single output. The other branches continue to run.
+It has three modes, in the `timer key`:
 
-| Modo | Llaves | Sigue cuando |
+| Mode | Keys | Continue when |
 |---|---|---|
-| Esperar un tiempo | `{"mode": "duration", "seconds": 300}` | Pasan esos segundos (el editor los pide en segundos, minutos u horas) |
-| Hasta una hora | `{"mode": "until", "time": "22:30"}` | El reloj del equipo marca esa hora; si ya pasó hoy, espera a mañana |
-| Hasta un archivo | `{"mode": "file", "path": "${steps.x.output_path}", "timeout_min": 60}` | El archivo existe y su tamaño deja de cambiar; si no aparece antes del tope, la caja falla |
+| Wait a while | `{"mode": "duration", "seconds": 300}` | Those seconds elapse (the editor requests them in seconds, minutes or hours) |
+| Up to one hour | `{"mode": "until", "time": "10:30 PM"}` | The computer clock shows that time; if it has already passed today, wait until tomorrow. |
+| Until a file | `{"mode": "file", "path": "${steps.x.output_path}", "timeout_min": 60}` | The file exists and its size stops changing; if it does not appear before the deadline, the box fails |
 
-La espera máxima es de 24 h. Se puede cancelar la receta mientras espera. Su resultado `waited_s` dice cuántos
-segundos esperó (y `path` en el modo archivo).
+The maximum wait time is 24 hours. The recipe can be canceled while waiting. Its `waited_s` result tells you how many
+seconds it waited (and `path` in file mode).
 
 ### Script
 
-Tu propio **Python**, escrito en la caja o cargado de un `.py` (se lee al ejecutar). No pide servidor y no necesita
-estar validado: antes de correr pasa la **misma revisión de seguridad** que `run_generated_script` (sin comandos del
-sistema, procesos, red no declarada ni `eval`/`exec`) y luego corre en el sandbox de AtlasGeo con tope de tiempo.
-Sirve para probar un script antes de validarlo. Recibe:
+Your own **Python**, written in the box or loaded from a `.py file` (read when run). It does not require a server and does not need to
+to be validated: Before running, it undergoes the **same security check** as `run_generated_script` (no system commands,
+system commands, processes, undeclared network or `eval`/`exec`) and then runs in the AtlasGeo sandbox with a time limit.
+It is used to test a script before validating it. It receives:
 
-- `ARGS`: sus datos, como filas nombre/valor (cada valor puede ser el resultado de otra caja).
-- `WORKSPACE` y `OUTPUTS`: carpeta del workspace y carpeta de salidas.
+- `ARGS`: its data, as name/value rows (each value can be the result of another box).
+- `WORKSPACE` and `OUTPUTS`: workspace folder and outputs folder.
 
-Si la **última línea que imprime** es un JSON, sus campos son el resultado de la caja:
+If the **last line it prints** is a JSON, its fields are the output of the box:
 
 ```python
 out = OUTPUTS + '/resultado.gpkg'
@@ -324,32 +326,31 @@ print(json.dumps({'path': out}))        # la caja siguiente usa ${steps.<id>.pat
 
 ### Workspace
 
-Copia un archivo (o varios) que ya está dentro de un workspace registrado a otro workspace, para entregarlo a una
-herramienta que trabaja allí. Llaves: `workspace` (destino), `artifact` (el archivo, normalmente un `${steps...}`) y
-`filename` (opcional). Su resultado `path` es la copia.
+Copies a file (or several files) that is already inside a registered workspace to another workspace, to deliver it to a
+tool that works there. Keys: `workspace` (destination), `artifact` (the file, usually a `${steps...}`) and
+`filename` (optional). Its `path` result is the copy.
 
 ### run_generated_script
 
-Ejecuta un script **ya validado** que guardaste (la carpeta de scripts de tu Biblioteca o el cerebro) por su `script_id`: no lo valida
-otra vez, lo revisa y lo corre en el sandbox. En la caja lo eliges con el buscador o con el botón de carpeta: si
-eliges un `.py`, la caja toma el script validado de ese archivo. Si el archivo aún no está validado, pruébalo en una
-caja **Script**.
+Runs an **already validated** script that you saved (the scripts folder in your Library or the brain) by its `script_id`: it does not validate it
+again, checks it and runs it in the sandbox. In the box, you choose it using the search tool or the folder button: if
+you choose a `.py`, the box takes the validated script from that file. If the file has not yet been validated, test it in a **Script** box.
 
-## 7. Cajas que ejecutan código
+## 7. Boxes that run code
 
-`gee_run_code` (Earth Engine), `run_qgis_code` (QGIS), `run_arcpy_code` (ArcGIS Pro), `run_metashape_code` (Metashape) y `run_idl_code` (ENVI). El
-código sale de **una sola fuente**:
+`gee_run_code` (Earth Engine), `run_qgis_code` (QGIS), `run_arcpy_code` (ArcGIS Pro), `run_metashape_code` (Metashape) and `run_idl_code` (ENVI). The
+code comes from **a single source**:
 
-| Fuente | Llave | Cuándo |
+| Source | Key | When |
 |---|---|---|
-| Escrito en la caja | `code` | Un proceso corto o propio de esta receta |
-| Archivo de tu PC | `code_file` | Un script que mantienes aparte o te pasó un colega; se lee al ejecutar, así siempre se usa su versión actual |
-| Script guardado (solo Earth Engine) | `script_id` | Un script de tu Code Editor (`<repo>/<carpeta>/<nombre>`) con sus `params` |
+| Written in the box | `code` | A short process or one specific to this recipe |
+| File from your PC | `code_file` | A script that you keep separate or that a colleague gave you; it is read when executed, so its current version is always used |
+| Saved script (Earth Engine only) | `script_id` | A script from your Code Editor (`<repo>/<folder>/<name>`) with its `params` |
 
-### Plantilla: entradas y salida del script
+### Template: Script inputs and output
 
-Para que un mismo script sirva en cualquier zona, no escribas en él la ruta del área: usa `AOI`, que trae el polígono
-que configuras en la caja (`region`). Los valores que cambian van en `params` y el script los lee de `PARAMS`.
+For the same script to work in any area, do not enter the path of the area in it: use `AOI`, which brings up the polygon
+that you configure in the box (`region`). The values that change go in `params`, and the script reads them from `PARAMS`.
 
 ```python
 if AOI is None:
@@ -359,14 +360,14 @@ zona = AOI                    # o una ruta fija, si prefieres: zona = r"C:\datos
 result = {"salida": ruta_de_salida}      # las cajas siguientes leen ${steps.<id>.result.salida}
 ```
 
-### En Earth Engine: entrada `AOI`, salida `EXPORT`
+### In Earth Engine: `AOI` input, `EXPORT` output
 
-En `gee_run_code`, `AOI` ya llega como **geometría de Earth Engine**: úsala directo en `filterBounds`, `clip` o
-`reduceRegion`. No pongas la ruta de un archivo de tu PC: Earth Engine corre en Google y no puede leerla.
+In `gee_run_code`, `AOI` already arrives as **an Earth Engine geometry**: use it directly in `filterBounds`, `clip` or
+`reduceRegion`. Do not enter the path of a file on your PC: Earth Engine runs on Google and cannot read it.
 
-Para exportar, deja el resultado en `EXPORT` y llena la sección **Exportar resultado** de la caja (destino, formato,
-escala, CRS, nombre). No hace falta escribir la exportación en el código y se calcula una sola vez. El código de Earth
-Engine es siempre JavaScript.
+To export, leave the result in `EXPORT` and fill in the **Export result** section of the box (destination, format,
+scale, CRS, name). There is no need to write the export in the code, and it is calculated only once. Earth Engine code
+Engine code is always JavaScript.
 
 ```js
 var nubes = require('users/<usuario>/AtlasGeo-AI:preproceso/nubes');   // tool de AtlasGeo-AI: mascara de nubes
@@ -378,87 +379,87 @@ var ndvi = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
 var EXPORT = ndvi;                    // sale ndvi.tif → ${steps.<id>.export.output_path}
 ```
 
-**Varios resultados, ráster y vector juntos:** un diccionario; cada clave es el nombre de su archivo.
+**Multiple results, raster and vector together:** a dictionary; each key is the name of its file.
 
 ```js
 var EXPORT = {ndvi: ndvi, ndwi: ndwi, agua: poligonos_agua};
 // → ${steps.<id>.export.files.ndvi.output_path}, ...files.agua.output_path y ${steps.<id>.export.count} = 3
 ```
 
-El formato de la sección se aplica a lo que le
-sirve y el resto sale en su formato por defecto:
+The format of the section applies to what is
+is useful and the rest comes out in its default format:
 
-| Formato elegido | Ráster | Vector |
+| Chosen format | Raster | Vector |
 |---|---|---|
 | `tif` | tif | geojson |
 | `gpkg` | tif | gpkg |
-| vacío | tif | geojson |
+| empty | tif | geojson |
 
-- Conviene elegir el formato del **vector**: el ráster ya sale en `tif`.
-- La escala solo afecta a los rásters. `gpkg` solo sirve con destino `local`; para Drive usa `shp`, `geojson` o `kml`.
-- **Límite de `local`:** la descarga directa de Earth Engine admite **48 MB por archivo**. El tamaño es píxeles ×
-  bandas × bytes por banda: un distrito de ~1000 km² a 10 m (~10 millones de píxeles) cabe con un índice (1 banda
-  decimal, ~43 MB) o con un RGB de 8 bits de `visualize` (3 bandas de 1 byte, ~32 MB), pero no con un RGB en
-  reflectancia (3 bandas decimales, ~130 MB). Las imágenes enteras conservan su tipo al bajar (8 bits, 16 bits).
-- **Áreas grandes:** `export_destination = drive`. La receta espera a que Google termine y la caja siguiente,
-  `gee_download_export` con `task_id = ${steps.<id>.export.files.<clave>.task_id}`, lo baja al workspace
-  (`${steps.<descarga>.files.0.output_path}`).
-- Si escribes un nombre en la sección, se antepone a cada archivo (`agosto_ndvi.tif`).
-- Si una entrada falla, las demás igual se guardan y el paso indica cuál falló.
+- It is advisable to choose the **vector** format: the raster already comes out in `TIF`.
+- The scale only affects rasters. `gpkg` only works with a `local` destination; for Drive, use `shp`, `geojson` or `kml`.
+- **`Local` limit:** Direct download from Earth Engine supports **48 MB per file**. The size is pixels ×
+   bands × bytes per band: a district of ~1000 km² at 10 m (~10 million pixels) fits with an index (1 decimal band,
+   band, ~43 MB) or with an 8-bit RGB from `visualize` (3 bands of 1 byte, ~32 MB), but not with an RGB in
+   reflectance (3 decimal bands, ~130 MB). Entire images retain their type when downloaded (8-bit, 16-bit).
+- **Large areas:** `export_destination = drive`. The recipe waits for Google to finish, and the next box,
+   `gee_download_export` with `task_id = ${steps.<id>.export.files.<key>.task_id}`, downloads it to the workspace
+   (`${steps.<download>.files.0.output_path}`).
+- If you enter a name in the section, it is prefixed to each file (`agosto_ndvi.tif`).
+- If one entry fails, the others are still saved and the step indicates which one failed.
 
-`gee_export` es otra cosa: baja un dato del catálogo o un asset **tal cual, sin código** (p. ej. el DEM
-`USGS/SRTMGL1_003` recortado a tu área).
+`gee_export` is something else: it downloads data from the catalog or an asset **as is, without code** (e.g., the DEM
+`USGS/SRTMGL1_003` cropped to your area).
 
-## 8. El archivo `.atlas.json`
+## 8. The `.atlas.json` file
 
-Una receta tiene **dos capas de llaves**:
+A recipe has **two layers of keys**:
 
-1. **Las llaves fijas de AtlasGeo**: siempre las mismas y en inglés. Cualquier otra se rechaza.
-2. **Los parámetros de cada herramienta**: van **dentro de `arguments`** y los define esa herramienta
-   ([HERRAMIENTAS.md](HERRAMIENTAS.md)).
+1. **AtlasGeo's fixed keys**: Always the same and in English. Any others are rejected.
+2. **The parameters of each tool**: they go **inside `arguments`** and are defined by that tool
+   ([TOOLS.md](TOOLS.md)).
 
-### Raíz
+### Root
 
-| Llave | Obligatoria | Valor |
+| Key | Required | Value |
 |---|---|---|
-| `atlasgeo_workflow` | sí | `1` (versión del formato) |
-| `name` · `description` | | Nombre y qué hace |
-| `inputs` | | `{nombre: definición}`: lo que cambia entre corridas |
-| `steps` | sí | Los pasos (máx. 50) |
-| `outputs` | | `{nombre: referencia}`: los productos finales, que aparecen en el estado del job al terminar |
-| `layout` | | El diagrama del editor: `nodes` (posición de cada caja) y `links` (las líneas) |
+| `atlasgeo_workflow` | yes | `1` (format version) |
+| `name` · `description` | | Name and what it does |
+| `inputs` | | `{name: definition}`: what changes between runs |
+| `steps` | yes | The steps (max. 50) |
+| `outputs` | | `{nombre: referencia}`: the final outputs, which appear in the job status upon completion |
+| `layout` | | The editor diagram: `nodes` (position of each box) and `links` (the lines) |
 
-### `inputs.<nombre>`
+### `inputs.<name>`
 
-| Llave | Obligatoria | Valor |
+| Key | Required | Value |
 |---|---|---|
-| `type` | sí | `string`, `path`, `layer`, `number`, `integer`, `boolean`, `object` o `array` |
-| `default` | | Valor por defecto; con él la entrada es opcional |
-| `required` · `description` | | `false` la hace opcional sin valor por defecto; ayuda para quien la ejecuta |
+| `type` | yes | `string`, `path`, `layer`, `number`, `integer`, `boolean`, `object` or `array` |
+| `default` | | Default value; with it, the input is optional |
+| `required` · `description` | | `false` makes it optional with no default value; help for whoever runs it |
 
-`layer` es una ruta o un subconjunto de una base que se extrae al workspace al empezar:
-`{"source": "spatial_db" | "postgis", "db" | "conn": "<nombre registrado>", "table": "...", "where": "..."}`.
+`layer` is a path or a subset of a database that is extracted to the workspace at startup:
+`{"source": "spatial_db" | "postgis", "db" | "conn": "<registered name>", "table": "...", "where": "..."}`.
 
 ### `steps[]`
 
-| Llave | Para | Valor |
+| Key | For | Value |
 |---|---|---|
-| `id` | todos (obligatoria) | Minúsculas, números y `_`, empezando por letra (p. ej. `ndvi`); sin repetir |
-| `tool` | todos (obligatoria) | Nombre de la herramienta, o `atlas_control` para una caja de control |
-| `server` | herramientas | Servidor (`gee`, `qgis`, `rustgis`...); comprueba que la herramienta sea de ese programa |
-| `arguments` | herramientas, Script | Parámetros de la herramienta (o `ARGS` del Script) |
-| `crs` | herramientas | `{"mode": "workspace" \| "input" \| "previous" \| "manual", "epsg": 4326}`. Sin `crs`, el del workspace |
-| `wait` · `timeout_min` | herramientas | Esperar jobs largos (`true` por defecto) y tope del paso en minutos |
-| `when` | herramientas | Condición para ejecutar el paso (como en un Switch); si no se cumple, se salta |
-| `repeat` | herramientas | Llamar a la herramienta N veces seguidas |
-| `description` | todos | Ayuda |
+| `id` | all (required) | Lowercase letters, numbers and `_`, starting with a letter (e.g. `ndvi`); no repetition |
+| `tool` | all (mandatory) | Tool name, or `atlas_control` for a control box |
+| `server` | tools | Server (`gee`, `qgis`, `rustgis`...); check that the tool is from that program |
+| `arguments` | Tools, Script | Tool parameters (or Script `ARGS`) |
+| `crs` | tools | `{"mode": "workspace" \| "input" \| "previous" \| "manual", "epsg": 4326}`. Without `crs`, the one from the workspace |
+| `wait` · `timeout_min` | tools | Wait for long jobs (`true` by default) and step limit in minutes |
+| `when` | tools | Condition for executing the step (as in a Switch); if not met, it is skipped |
+| `repeat` | tools | Call the tool N times in a row |
+| `description` | all | Help |
 | `control` | control | `if`, `and`, `or`, `xor`, `not`, `for`, `notify`, `stop`, `script`, `workspace`, `timer` |
-| `expression` | decisiones | Texto (`if`, `not`) o lista de condiciones (`and`, `or`, `xor`) |
-| `count` · `items` | For | Número de vueltas, o lista de rutas a recorrer |
-| `message` | Notify, Stop | El mensaje (admite referencias) |
-| `code` · `file` | Script | El código Python o la ruta de su `.py` (uno de los dos) |
-| `workspace` · `artifact` · `filename` | Workspace | Destino, archivo a copiar y nombre opcional |
-| `timer` | Timer | `{"mode": "duration" \| "until" \| "file", ...}`: ver [Timer](#timer) |
+| `expression` | decisions | Text (`if`, `not`) or list of conditions (`and`, `or`, `xor`) |
+| `count` · `items` | For | Number of laps, or list of routes to follow |
+| `message` | Notify, Stop | The message (supports references) |
+| `code` · `file` | Script | The Python code or the path to its `.py file` (one of the two) |
+| `workspace` · `artifact` · `filename` | Workspace | Destination, file to be copied, and optional name |
+| `timer` | Timer | `{"mode": "duration" \| "until" \| "file", ...}`: see [Timer](#timer) |
 
 ### `layout`
 
@@ -469,25 +470,25 @@ Una receta tiene **dos capas de llaves**:
 }
 ```
 
-Cada línea es `[origen, destino, salida]`: en decisiones `output_1` = Sí y `output_2` = No; en un For `output_1` =
-cuerpo y `output_2` = al terminar. Las líneas deciden las ramas, el cuerpo de los For y el orden de ejecución.
+Each line is `[source, destination, output]`: in decisions `output_1` = Yes and `output_2` = No; in a For `output_1` =
+body and `output_2` = when finished. The lines determine the branches, the body of the For loops, and the order of execution.
 
-### Qué no se permite en una receta
+### What is not allowed in a recipe
 
-Borrar, cambiar de workspace, lanzar otra receta, validar scripts (`validate_script`) ni dejar confirmaciones puestas
-(`confirm_destructive`...). Si un paso reemplazaría una salida que ya existe, se te pregunta antes. Las herramientas
-prohibidas están marcadas en [HERRAMIENTAS.md](HERRAMIENTAS.md).
+Deleting, changing workspaces, launching another recipe, validating scripts (`validate_script`), or leaving confirmations enabled
+(`confirm_destructive`...). If a step would replace an output that already exists, you will be asked beforehand. Prohibited tools
+are marked in [TOOLS.md](TOOLS.md).
 
-> La validación revisa las llaves fijas, las referencias, las entradas y que cada herramienta exista, pero **no**
-> compara las llaves de `arguments` con los parámetros de la herramienta: cópialas tal cual de
-> [HERRAMIENTAS.md](HERRAMIENTAS.md). Un nombre mal escrito puede ignorarse y usar el valor por defecto.
+> Validation checks the fixed keys, the references, the inputs and that each tool exists, but **it does not**
+> compare the `argument` keys with the tool parameters: copy them as they are from
+> [TOOLS.md](TOOLS.md). A misspelled name can be ignored and the default value used.
 
-## 9. Ejemplos completos
+## 9. Complete examples
 
-### NDVI de agosto vectorizado (Earth Engine → RustGIS)
+### Vectorized August NDVI (Earth Engine → RustGIS)
 
-Earth Engine calcula el NDVI de Sentinel-2 de agosto recortado a tu área; RustGIS lo carga, lo clasifica en 5 zonas,
-lo vectoriza y guarda los polígonos en el workspace.
+Earth Engine calculates the Sentinel-2 NDVI for August, clipped to your area; RustGIS loads it, classifies it into 5 zones,
+vectorizes it and saves the polygons in the workspace.
 
 ```json
 {
@@ -531,23 +532,23 @@ lo vectoriza y guarda los polígonos en el workspace.
 }
 ```
 
-- **`ndvi`**: tu script del Code Editor `MiRepo/Analisis/ndvi_compuesto` (compuesto sin nubes del periodo, con el NDVI en
-  `EXPORT`) con estos `params`, que el script lee de `PARAMS`;
-  su sección Exportar (`export_*`) baja el GeoTIFF a `outputs/gee/`. Se exporta en longitud/latitud porque la
-  vectorización de RustGIS lo necesita ([sección 10](#10-errores-frecuentes)).
-- **`load`**: en RustGIS las herramientas reciben **capas por nombre**, así que primero se carga el archivo; la capa
-  nueva viene en `layersAdded`.
-- **`classes`** y **`vectorize`**: cada paso usa la capa que creó el anterior. Se clasifica antes porque vectorizar un
-  NDVI continuo daría un polígono por píxel.
-- **`export`**: guarda los polígonos; la ruta es nueva, así que se arma con `${workspace.path}`. Sin la ventana de
-  RustGIS abierta, la capa solo vive en memoria.
+- **`ndvi`**: your Code Editor script `MyRepo/Analysis/ndvi_composite` (cloud-free composite for the period, with the NDVI in
+   `EXPORT`) with these `parameters`, which the script reads from `PARAMS`;
+   Its Export section (`export_*`) downloads the GeoTIFF to `outputs/gee/`. It is exported in longitude/latitude because
+   RustGIS vectorization requires it ([Section 10](#10-errores-frecuentes)).
+- **`load`**: In RustGIS, the tools receive **layers by name**, so the file is loaded first; the new layer
+   new layer comes in `layersAdded`.
+- **`classes`** and **`vectorize`**: Each step uses the layer created by the previous one. It is classified beforehand because vectorizing a
+   continuous NDVI would result in one polygon per pixel.
+- **`export`**: saves the polygons; the path is new, so it is created with `${workspace.path}`. Without the RustGIS window
+   RustGIS window open, the layer only exists in memory.
 
-Para ejecutarla: *«ejecuta NDVI agosto vectorizado con el área aoi/rio.geojson»*, o *«…con 30 % de nubes y 7 zonas»*.
+To run it: *"Run vectorized August NDVI with the area aoi/rio.geojson"*, or *"...with 30% cloud cover and 7 zones"*.
 
-### Decisión, bucle y dos ramas en paralelo
+### Decision, loop and two parallel branches
 
-Busca escenas; si hay, calcula NDVI y NDWI en Earth Engine. Desde ahí dos ramas corren a la vez: QGIS carga los
-rásters y RustGIS vectoriza cada uno en un For. Al terminar, avisa.
+Search for scenes; if there are any, calculate NDVI and NDWI in Earth Engine. From there, two branches run simultaneously: QGIS loads the
+rasters and RustGIS vectorizes each one in a For loop. When finished, it sends a notification.
 
 ```json
 {
@@ -581,61 +582,61 @@ rásters y RustGIS vectoriza cada uno en un For. Al terminar, avisa.
 }
 ```
 
-- `hay_escenas` usa una condición sugerida; su salida **No** avisa en vez de detener la receta.
-- `ver_qgis` (QGIS) y `cada_indice` (RustGIS) salen de la misma caja: corren **a la vez**.
-- Dentro del For, `carga` usa `${loop.item}` y `vector` usa la capa que creó `carga` en esa vuelta.
-- `fin` está en la salida **al terminar** del For: se ejecuta una vez, después de las dos vueltas.
-- El script `indices.js` termina con `var EXPORT = {ndvi: ndvi, ndwi: ndwi};`.
+- `hay_escenas` uses a suggested condition; its output is **No** notification instead of stopping the recipe.
+- `ver_qgis` (QGIS) and `cada_indice` (RustGIS) come out of the same box: they run **at the same time**.
+- Within the For loop, `load` uses `${loop.item}` and `vector` uses the layer that `load` created in that iteration.
+- `end` is in the output **at the end** of the For loop: it runs once, after the two iterations.
+- The `indices.js` script ends with `var EXPORT = {ndvi: ndvi, ndwi: ndwi};`.
 
-## 10. Errores frecuentes
+## 10. Common errors
 
-| Síntoma | Causa | Arreglo |
+| Symptom | Cause | Fix |
 |---|---|---|
-| `Total request size (...) must be less than or equal to 50331648 bytes` | El archivo supera los 48 MB de la descarga directa | RGB en 8 bits (`imagen.visualize(...)`), más `export_scale` o destino `drive` + `gee_download_export` ([sección 7](#7-cajas-que-ejecutan-código)) |
-| `Invalid GeoJSON geometry` en un script de Earth Engine | El script pone la ruta de un archivo como área | Usa `AOI` (la geometría que llega de la caja) |
-| `'steps.X' no tiene 'result'` en un Switch | Esa caja no devuelve `result` (un script JS solo devuelve `export`, `stdout`...) | Elige la condición sugerida, p. ej. `${steps.run_code.export.count} >= 1` |
-| `path is required` dentro de un For | Se usó `${steps.<for>.items}` (la lista entera) | Dentro del cuerpo usa `${loop.item}` |
-| `'${loop.items}' no válida` | Error de escritura | Es `${loop.item}`, sin s |
-| `The path {...} does not exist` en `load_layers` | Se pasó `export.files` (todos los archivos) como una ruta | Un elemento por archivo: `export.files.ndvi.output_path` |
-| RustGIS: `couldn't be converted to longitude/latitude` | La vectorización de RustGIS no puede con un ráster en UTM | CRS manual `4326` en la caja que carga el ráster (o expórtalo en `EPSG:4326`) |
-| RustGIS: `is a raster layer; it has no rows` | `rustgis_read_features` apunta al ráster cargado | Apúntalo a la capa vectorial, p. ej. `${steps.vector.layersAdded.0}` |
-| Cientos de miles de polígonos | Se vectorizó un índice continuo (NDVI, NDWI) | Clasifícalo antes en pocas clases |
-| `save_project`: `Ruta de salida rechazada` | Su `path` apuntaba a una capa temporal | `path` vacío = guarda el proyecto abierto en su archivo; uno nuevo: `${workspace.path}/proyecto.qgz` |
-| Una base llamada `2.gpkg` | `db_create` tenía `name = ${steps.<for>.iterations}` (el número de vueltas) | Un nombre fijo, p. ej. `resultados` |
-| La segunda vuelta de un For choca con la primera | Las dos guardan con el mismo nombre | Usa `${loop.index}` en el nombre o la ruta |
-| Un Notify «falló» se envía siempre | Está en la salida 2 del For, que es «al terminar», no «error» | Para avisar de errores mira la luz roja o el estado del job |
-| `Connection closed` en RustGIS | Se perdió la conexión con su programa; AtlasGeo la reconecta solo | Vuelve a ejecutar; si se repite, revisa que RustGIS esté abierto con su MCP Relay |
+| `Total request size (...) must be less than or equal to 50331648 bytes` | The file exceeds the 48 MB limit for direct download | 8-bit RGB (`image.visualize(...)`), plus `export_scale` or destination `drive` + `gee_download_export` ([Section 7](#7-cajas-que-ejecutan-código)) |
+| `Invalid GeoJSON geometry` in an Earth Engine script | The script sets the path of a file as an area | Use `AOI` (the geometry that comes from the box) |
+| `'steps.X' does not have 'result'` in a Switch | That box does not return `result` (a JS script only returns `export`, `stdout`...) | Choose the suggested condition, e.g. `${steps.run_code.export.count} >= 1` |
+| `path is required` within a For | `${steps.<for>.items}` (the entire list) was used | Within the body, use `${loop.item}` |
+| `'${loop.items}' invalid` | Writing error | It is `${loop.item}`, without an s |
+| `The path {...} does not exist` in `load_layers` | `export.files` (all files) was passed as a path | One item per file: `export.files.ndvi.output_path` |
+| RustGIS: `couldn't be converted to longitude/latitude` | RustGIS vectorization cannot handle a raster in UTM | Manual CRS `4326` in the box that loads the raster (or export it in `EPSG:4326`) |
+| RustGIS: `is a raster layer; it has no rows` | `rustgis_read_features` points to the loaded raster | Point it to the vector layer, e.g. `${steps.vector.layersAdded.0}` |
+| Hundreds of thousands of polygons | A continuous index (NDVI, NDWI) was vectorized | First classify it into a few classes |
+| `save_project`: `Output path rejected` | Its `path` pointed to a temporary layer | Empty `path` = saves the open project in its file; a new one: `${workspace.path}/proyecto.qgz` |
+| A database called `2.gpkg` | `db_create` had `name = ${steps.<for>.iterations}` (the number of iterations) | A fixed name, e.g. `results` |
+| The second iteration of a For loop conflicts with the first | Both are saved with the same name | Use `${loop.index}` in the name or path |
+| A "failed" Notify is always sent | It is in output 2 of the For, which is "on completion", not "error" | To be notified of errors, check the red light or the status of the job |
+| `Connection closed` in RustGIS | The connection to your program was lost; AtlasGeo reconnects it automatically | Run again; if it happens again, check that RustGIS is open with its MCP Relay |
 
-## 11. Comandos y tools del LLM
+## 11. LLM commands and tools
 
-Los comandos completos, con todas sus opciones, están en [COMANDOS.md](COMANDOS.md#workflows-workflow).
+The full commands, with all their options, can be found in [COMMANDS.md](COMMANDS.md#workflows-workflow).
 
-| Comando | Qué hace |
+| Command | What it does |
 |---|---|
-| `atlasgeo workflow carpeta "<ruta>"` | Elige la carpeta de workflows y crea sus subcarpetas |
-| `atlasgeo workflow template <archivo>` | Crea una receta de ejemplo para editar |
-| `atlasgeo workflow add <archivo>` | Registra un workflow que está fuera de la carpeta |
-| `atlasgeo workflow list` · `show <nombre>` | Lista los workflows / muestra los pasos de uno |
-| `atlasgeo workflow validate <nombre>` | Revisa llaves, referencias y entradas antes de ejecutar |
-| `atlasgeo workflow abrir <nombre>` | Lo abre en tu editor (`workflow editor code` para elegir VS Code, Cursor...) |
-| `atlasgeo workflow job` · `job <id>` · `job <id> --cancelar` | Últimas corridas / pasos, error y productos de una / cancelarla |
-| `atlasgeo workflow remove <nombre>` | Lo quita del registro (no borra el archivo) |
+| `atlasgeo workflow folder "<path>"` | Select the workflows folder and create its subfolders |
+| `atlasgeo workflow template <file>` | Creates a sample recipe to edit |
+| `atlasgeo workflow add <file>` | Registers a workflow that is outside the folder |
+| `atlasgeo workflow list` · `show <name>` | Lists workflows / shows the steps of one |
+| `atlasgeo workflow validate <name>` | Check keys, references and inputs before running |
+| `atlasgeo workflow open <name>` | Opens it in your editor (`workflow editor code` to choose VS Code, Cursor...) |
+| `atlasgeo workflow job` · `job <id>` · `job <id> --cancel` | Latest runs / steps, error and outputs of a run / cancel it |
+| `atlasgeo workflow remove <name>` | Removes it from the registry (does not delete the file) |
 
-Una receta de AtlasGeo se **lanza** desde la WebUI o desde el LLM, porque usa los programas conectados al gateway. El
-LLM usa estas tools:
+An AtlasGeo recipe is **launched** from the WebUI or from the LLM, because it uses the programs connected to the gateway. The
+LLM uses these tools:
 
-| Tool | Qué hace |
+| Tool | What it does |
 |---|---|
-| `workflow_list` · `workflow_info` | Lista los workflows y muestra uno |
-| `workflow_validate` | Valida una receta |
-| `workflow_run` | La ejecuta (`parameters` para las entradas, `from_step` para retomar) |
-| `workflow_canvas` | Crea o edita una receta **en vivo** en el editor abierto (la forma de crear o editar) |
-| `workflow_save` | Guarda como receta lo que acaba de salir bien en el chat, cuando el editor no está abierto |
-| `workflow_job` | Consulta las últimas corridas o el avance de una receta; también permite cancelarla con `action="cancel"` |
-| `job_watch` · `job_events` | Deja una corrida larga vigilada o consulta eventos pendientes del vigilante |
-| `job_confirmation` | Deja un arreglo propuesto para que lo apruebes antes de relanzar |
+| `workflow_list` · `workflow_info` | Lists the workflows and displays one |
+| `workflow_validate` | Validates a recipe |
+| `workflow_run` | Runs it (`parameters` for inputs, `from_step` to resume) |
+| `workflow_canvas` | Create or edit a recipe **live in** the open editor (the way to create or edit) |
+| `workflow_save` | Saves as a recipe what has just worked well in the chat, when the editor is not open |
+| `workflow_job` | Check the latest runs or the progress of a recipe; it also allows you to cancel it with `action="cancel"` |
+| `job_watch` · `job_events` | Leave a long run under watch or check pending events from the watcher |
+| `job_confirmation` | Leaves a proposed fix for you to approve before relaunching |
 
-`workspace_settings` informa la política de errores y el estado del vigilante del workspace. En las recetas se puede
-usar `colab_run_code` para ejecutar Python en el kernel de Colab; sus parámetros y su respuesta están en
-[HERRAMIENTAS.md](HERRAMIENTAS.md#google-colab). Las demás tools de Colab se usan desde el chat o la CLI; los
-comandos están en [COMANDOS.md](COMANDOS.md#google-colab-colab).
+`workspace_settings` reports the error policy and the status of the workspace monitor. In the recipes, you can
+use `colab_run_code` to run Python in the Colab kernel; its parameters and its response are in
+[TOOLS.md](TOOLS.md#google-colab). The other Colab tools are used from the chat or the CLI; the
+commands are in [COMMANDS.md](COMMANDS.md#google-colab-colab).

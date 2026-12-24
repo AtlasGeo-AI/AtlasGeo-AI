@@ -53,3 +53,6 @@ PLAN_*
 
 # Cerrojo del grafo del cerebro (runtime): no se versiona ni viaja en el paquete
 atlasgeo_ai/brain_base/.graph.lock
+
+# Archivos de idiomas de documentación
+/docs/i18n/en/
