@@ -114,7 +114,7 @@ def render(state: dict[str, Any]) -> str:
                  else ("Elige una nube…" if options else "Sin nubes en este workspace: sube un .las/.laz"))
     missing = "" if importlib.util.find_spec("laspy") else (
         "<div class='lidar-missing'>LiDAR es un extra y no está instalado: ejecuta "
-        "<code>atlasgeo install extras lidar</code> y reinicia AtlasGeo.</div>"
+        "<code>uv tool install --force 'atlasgeo-ai[lidar]'</code> y reinicia AtlasGeo.</div>"
     )
 
     product_buttons = "".join(_btn(i) for i in _PRODUCTS)

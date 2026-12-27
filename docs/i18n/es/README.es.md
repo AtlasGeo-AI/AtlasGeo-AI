@@ -25,7 +25,7 @@
   <img alt="MCP" src="https://img.shields.io/badge/protocol-MCP-6E56CF">
   <img alt="Plataforma: Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white">
   <img alt="Licencia Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-D22128">
-  <img alt="Versión 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue">
+  <img alt="PyPI version" src="https://img.shields.io/pypi/v/atlasgeo-ai">
   <img alt="uv" src="https://img.shields.io/badge/built%20with-uv-DE5FE9">
 </p>
 
@@ -41,7 +41,7 @@
   <a href="#comandos">Comandos</a>
 </p>
 
-> **Proyecto en desarrollo (v0.1.0).** AtlasGeo AI puede cometer errores o cambiar entre versiones.
+> **Proyecto en desarrollo (v0.1.1).** AtlasGeo AI puede cometer errores o cambiar entre versiones.
 > Revisa los resultados antes de usarlos y trabaja sobre copias de tus datos.
 
 <p align="center"><img src="https://raw.githubusercontent.com/AtlasGeo-AI/AtlasGeo-AI/master/docs/assets/demo.gif" alt="AtlasGeo AI en acción" width="800px"></p>
@@ -103,6 +103,22 @@ Metashape. Lo que pide datos tuyos (PostGIS, Supabase, Earth Engine, colab) qued
 | **Plugin de RustGIS** | `atlasgeo rustgis install-plugin` |
 
 **Extras** (no todos los necesitan):
+> **Instalación del extra LiDAR con uv**
+>
+> Si instalaste AtlasGeo AI mediante `uv tool`, ejecuta en PowerShell
+>
+> ```powershell
+> uv tool install --force "atlasgeo-ai[lidar]"
+> ```
+>
+> Si ya tienes otros extras instalados, inclúyelos para conservarlos.
+> Por ejemplo
+>
+> ```powershell
+> uv tool install --force "atlasgeo-ai[lidar,lidar-pdal]"
+> ```
+>
+> Reinicia AtlasGeo AI después de la instalación.
 
 | Extra | Para qué | Comando |
 |---|---|---|
