@@ -566,14 +566,10 @@ def run_server(port: int = WEBUI_DEFAULT_PORT, host: str = HOST) -> None:
 
     threading.Thread(target=tempfiles.sweep_quietly, name="atlasgeo-limpieza", daemon=True).start()
     chosen = pick_port(host, port)
-    code_dir = Path(__file__).resolve().parents[3]
     url = f"http://{host}:{chosen}/"
     login_url = f"{url}?{_security.LOGIN_PARAM}={_security.TOKEN}"   # abrirlo deja la sesion en el navegador
     if chosen != port:
         print(f"[aviso] el puerto {port} ya está en uso (¿otra AtlasGeo AI UI o un servidor viejo?): uso {chosen}.")
     print(f"AtlasGeo AI UI en {login_url}  (abrelo en tu navegador; Ctrl+C para salir)")
-    print(f"Código servido desde: {code_dir}")
-    if "site-packages" in str(code_dir).lower():
-        print("[aviso] es una copia INSTALADA (snapshot): no verás cambios del repo hasta reinstalar con "
-              "`uv tool install --editable . --force` desde la carpeta del proyecto.")
+    log.debug("Código servido desde: %s", Path(__file__).resolve().parents[3])
     uvicorn.run(app, host=host, port=chosen, log_level="warning", loop=WEB_EVENT_LOOP, log_config=None)

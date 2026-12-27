@@ -1,19 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: pyproject
-# DESCRIPTION: Empaquetado del paquete AtlasGeo AI (Fase 5). Define los datos del
-#   paquete (metadatos, dependencias) y el script ejecutable instalable:
-#       atlasgeo = "atlasgeo_ai.views.cli:app"
-#   El entry point apunta al paquete atlasgeo_ai.views.cli (función app en
-#   __init__.py) que delega en main.main. Así, tras `pip install -e .` o
-#   `uv sync`, `atlasgeo` queda disponible en el PATH del entorno.
-# INPUTS: {"pip/uv": "instalador del paquete"}
-# OUTPUTS: {"wheel": "atlasgeo_ai-0.1.0-py3-none-any.whl + entry point atlasgeo"}
-# DEPENDENCIES: [hatchling]
-# ==============================================================================
-
 [project]
 name = "atlasgeo-ai"
-version = "0.1.0"
+version = "0.1.1"
 description = "AtlasGeo AI: a geospatial AI agent orchestrator with an MCP gateway and a deterministic CLI that works without an LLM"
 readme = "README.md"
 requires-python = ">=3.12"

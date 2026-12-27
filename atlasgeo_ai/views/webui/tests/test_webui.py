@@ -18,6 +18,26 @@ from atlasgeo_ai.views.webui.routes import connections
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 
+def test_inicio_webui_no_muestra_diagnostico_de_instalacion(monkeypatch, capsys):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    import uvicorn
+
+    from atlasgeo_ai.core import logs
+    from atlasgeo_ai.views.webui import server
+
+    monkeypatch.setattr(logs, "setup_process_logging", lambda *args, **kwargs: None)
+    monkeypatch.setattr(server, "threading", SimpleNamespace(Thread=MagicMock()))
+    monkeypatch.setattr(server, "pick_port", lambda host, port: port)
+    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: None)
+    server.run_server()
+    output = capsys.readouterr().out
+    assert "AtlasGeo AI UI en " in output
+    assert "Código servido desde" not in output
+    assert "--editable" not in output
+
+
 def test_all_views_registered():
     keys = [v["key"] for v in registry.all_views()]
     for expected in ("dashboard", "skills", "databases", "files",

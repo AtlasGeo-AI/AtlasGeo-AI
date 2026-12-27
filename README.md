@@ -24,7 +24,7 @@
   <img alt="MCP" src="https://img.shields.io/badge/protocol-MCP-6E56CF">
   <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white">
   <img alt="Apache 2.0 License" src="https://img.shields.io/badge/license-Apache%202.0-D22128">
-  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue">
+  <img alt="PyPI version" src="https://img.shields.io/pypi/v/atlasgeo-ai">
   <img alt="uv" src="https://img.shields.io/badge/built%20with-uv-DE5FE9">
 </p>
 
@@ -40,7 +40,7 @@
   <a href="#commands">Commands</a>
 </p>
 
-> **Early development (v0.1.0).** AtlasGeo AI can make mistakes or change between versions.
+> **Early development (v0.1.1).** AtlasGeo AI can make mistakes or change between versions.
 > Review results before using them and work with copies of your data.
 
 <p align="center"><img src="https://raw.githubusercontent.com/AtlasGeo-AI/AtlasGeo-AI/master/docs/assets/demo.gif" alt="AtlasGeo AI demo" width="800px"></p>
@@ -100,11 +100,27 @@ atlasgeo doctor          # checks servers, dependencies, and binaries
 | **RustGIS plugin** | `atlasgeo rustgis install-plugin` |
 
 **Extras** (not everyone needs them):
+> **Installation of the LiDAR add-on with UV**
+>
+> If you install AtlasGeo AI using `uv tool`, run it in PowerShell
+>
+> ```powershell
+> uv tool install --force "atlasgeo-ai[lidar]"
+> ```
+>
+> If you already have other add-ons installed, include them to keep them.
+> For example
+>
+> ```powershell
+> uv tool install --force "atlasgeo-ai[lidar,lidar-pdal]"
+> ```
+>
+> Restart AtlasGeo AI after installation.
 
 | Extra | Purpose | Command |
 |---|---|---|
 | `lidar` | `.las`/`.laz` point clouds and ML on NVIDIA GPUs (laspy, lazrs, xgboost) | `uv tool install --force "atlasgeo-ai[lidar]"` |
-| `lidar-pdal` | PDAL Python API (requires native `libpdal`) | `uv tool install --force "atlasgeo-ai[lidar-pdal]"` |
+| `lidar-pdal` | PDAL Python API (requires native `libpdal`) (opcional) | `uv tool install --force "atlasgeo-ai[lidar-pdal]"` |
 
 Rasters, geopandas, scikit-learn, and STAC support are included. With the `lidar` extra, NVIDIA GPUs are detected automatically. The `pdal` executable is searched for in `ATLASGEO_PDAL_EXE`, PATH, your QGIS/OSGeo4W installation, and conda.
 
